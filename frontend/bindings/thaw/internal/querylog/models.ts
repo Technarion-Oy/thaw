@@ -38,6 +38,14 @@ export enum Source {
 };
 
 /**
+ * StatePayload is the Wails event payload for "querylog:state", emitted when
+ * query logging is toggled on or off.
+ */
+export interface StatePayload {
+    "enabled": boolean;
+}
+
+/**
  * Status represents the execution status of a logged query.
  */
 export enum Status {
@@ -51,3 +59,15 @@ export enum Status {
     StatusFail = "FAIL",
     StatusCanceled = "CANCELED",
 };
+
+/**
+ * UpdatePayload is the Wails event payload for "querylog:update", emitted when
+ * an in-flight RUNNING query log entry reaches its final status.
+ */
+export interface UpdatePayload {
+    "id": number;
+    "status": Status;
+    "durationMs": number;
+    "error"?: string;
+    "queryID"?: string;
+}

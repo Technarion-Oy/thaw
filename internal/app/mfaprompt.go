@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+// MFAPromptPayload is the Wails event payload for "mfa:prompt-code", emitted
+// when a passcode-authenticated MFA session must re-login and needs a fresh
+// one-time passcode from the user.
+type MFAPromptPayload struct {
+	RequestID string `json:"requestId"`
+	User      string `json:"user"`
+	Account   string `json:"account"`
+}
+
 // mfaPromptTimeout bounds how long a re-login waits for the user to enter a fresh
 // one-time code. Generous enough to open an authenticator app, short enough that
 // a forgotten prompt doesn't pin the connection indefinitely.
@@ -40,10 +49,10 @@ func (a *App) promptMFACode(ctx context.Context) (string, error) {
 	if p := a.currentConnectParams(); p != nil {
 		user, account = p.User, p.Account
 	}
-	a.emit("mfa:prompt-code", map[string]string{
-		"requestId": id,
-		"user":      user,
-		"account":   account,
+	a.emit("mfa:prompt-code", MFAPromptPayload{
+		RequestID: id,
+		User:      user,
+		Account:   account,
 	})
 
 	timer := time.NewTimer(mfaPromptTimeout)

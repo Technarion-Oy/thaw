@@ -192,7 +192,7 @@ func (s *Service) StartStreamlitPreview(appDir, mainFile string) (StreamlitPrevi
 		}
 		streamlitMu.Unlock()
 		if wasCurrent {
-			s.emitPreview(streamlitPreviewStopped, "")
+			s.emitPreview(streamlitPreviewStopped, nil)
 		}
 	}()
 

@@ -28,7 +28,7 @@ export default function UpdateNotification() {
 
   // Background check found a newer version — surface the banner.
   useEffect(() => {
-    const off = EventsOn("update:available", (res: updater.CheckResult) => {
+    const off = EventsOn("update:available", (res) => {
       if (!res?.available) return;
       setResult(res);
       setBannerVisible(true);

@@ -50,11 +50,6 @@ interface Props {
   onClose: () => void;
 }
 
-interface MigrationAnalyzeProgress {
-  done: number;
-  total: number;
-}
-
 // ─── multi-db types ───────────────────────────────────────────────────────────
 
 interface SourceMapping {
@@ -196,7 +191,7 @@ export default function MigrationModal({ onClose }: Props) {
     setAnalyzing(true);
     setAnalyzeProgress({ done: 0, total: scanObjects.length });
 
-    const off = EventsOn("migration:analyze:progress", (data: MigrationAnalyzeProgress) => {
+    const off = EventsOn("migration:analyze:progress", (data) => {
       setAnalyzeProgress({ done: data.done, total: data.total });
     });
 
@@ -383,7 +378,7 @@ export default function MigrationModal({ onClose }: Props) {
 
     const fallbackDB = mappings[0]?.targetDB || "";
 
-    const off = EventsOn("migration:exec:progress", (evt: MigrationExecEvent) => {
+    const off = EventsOn("migration:exec:progress", (evt) => {
       setExecEvents((prev) => [...prev, evt]);
       setLatestProgress({ done: evt.done, total: evt.total });
     });

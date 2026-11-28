@@ -57,16 +57,16 @@ export class DapClient {
   /** Register the backend event listener. Call before initialize(). */
   start() {
     // We now receive Base64 strings from Go to ensure raw bytes survive the IPC bridge
-    this.offListener = EventsOn("dap:backend-to-client", (b64Chunk: string) => {
+    this.offListener = EventsOn("dap:backend-to-client", (b64Chunk) => {
       this.receive(b64Chunk);
-    }) as () => void;
+    });
 
     // If the TCP proxy drops, reject all pending DAP requests immediately.
     this.offDisconnected = EventsOn("dap:disconnected", () => {
       const err = new Error("DAP connection lost");
       for (const handler of this.pending.values()) handler.reject(err);
       this.pending.clear();
-    }) as () => void;
+    });
   }
 
   /** Unregister the backend event listener. */

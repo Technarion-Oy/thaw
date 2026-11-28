@@ -24,14 +24,7 @@ export interface MigrationDiffItem {
   remoteDDL: string;
 }
 
-export interface MigrationExecEvent {
-  done: number;
-  total: number;
-  object: string;
-  status: "running" | "success" | "failed" | "skipped";
-  error: string;
-  pass: number;
-}
+export type { MigrationExecEvent } from "../../../bindings/thaw/internal/migration/models";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 

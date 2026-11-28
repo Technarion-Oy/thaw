@@ -44,6 +44,22 @@ type Entry struct {
 	TabID   string `json:"tabID"`
 }
 
+// UpdatePayload is the Wails event payload for "querylog:update", emitted when
+// an in-flight RUNNING query log entry reaches its final status.
+type UpdatePayload struct {
+	ID         int    `json:"id"`
+	Status     Status `json:"status"`
+	DurationMs int64  `json:"durationMs"`
+	Error      string `json:"error,omitempty"`
+	QueryID    string `json:"queryID,omitempty"`
+}
+
+// StatePayload is the Wails event payload for "querylog:state", emitted when
+// query logging is toggled on or off.
+type StatePayload struct {
+	Enabled bool `json:"enabled"`
+}
+
 const defaultMaxEntries = 5000
 
 // Log is a thread-safe, session-scoped query log with FIFO eviction.

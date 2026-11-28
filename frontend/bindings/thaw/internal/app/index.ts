@@ -8,5 +8,9 @@ export {
 
 export type {
     AppInfo,
-    DDLExportOptions
+    DDLExportOptions,
+    DDLProgressPayload,
+    MFAPromptPayload,
+    QueryStatementQIDPayload,
+    QueryStatementStartPayload
 } from "./models.js";

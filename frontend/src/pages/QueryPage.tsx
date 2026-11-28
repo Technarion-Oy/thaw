@@ -10,7 +10,7 @@ import { StartQuery, WaitForQueryResult, CancelQuery, Disconnect, SaveFile, Pick
 import { GetSqlStatementRanges } from "../../bindings/thaw/internal/sqleditor/service";
 import type * as snowflake from "../../bindings/thaw/internal/snowflake/models";
 import { usePanelLayoutStore } from "../store/panelLayoutStore";
-import SqlEditor, { type DiagMarker, pendingMcpMarkers, clearMetadataCaches } from "../components/editor/SqlEditor";
+import SqlEditor, { pendingMcpMarkers, clearMetadataCaches } from "../components/editor/SqlEditor";
 import TabBar from "../components/editor/TabBar";
 import { DiffEditor } from "@monaco-editor/react";
 import { ensureMonacoSetup } from "../components/editor/monacoSetup";
@@ -443,7 +443,7 @@ export default function QueryPage() {
         message.error(String(e));
       }
     });
-    return () => (off as () => void)();
+    return () => off();
   }, [openNotebook]);
 
   // New notebook from Snowpark menu — open a blank tab immediately, no file dialog
@@ -460,21 +460,21 @@ export default function QueryPage() {
       }, null, 1);
       openNotebookUnsaved("Untitled Notebook", blank);
     });
-    return () => (off as () => void)();
+    return () => off();
   }, [openNotebookUnsaved]);
 
   // Listen for per-statement progress events emitted by the Go backend while
   // executing a multi-statement script.  Update the spinner label and highlight
   // the active statement in the editor.
   useEffect(() => {
-    const cleanupStart = EventsOn("query:statement-start", (data: { index: number; total: number }) => {
+    const cleanupStart = EventsOn("query:statement-start", (data) => {
       setStmtProgress({ index: data.index, total: data.total });
       // Map the backend's selection-relative index to the full-buffer index so
       // the editor decorator highlights the correct statement in both full-buffer
       // and selection runs.
       setActiveStmtIdx(selectionBaseStmtIdxRef.current + data.index);
     });
-    const cleanupQid = EventsOn("query:statement-qid", (data: { index: number; queryID: string }) => {
+    const cleanupQid = EventsOn("query:statement-qid", (data) => {
       // Update queryID unconditionally — for fast statements the qid can
       // arrive after the next statement-start has already advanced the index,
       // so a strict index guard would silently discard it.
@@ -483,7 +483,7 @@ export default function QueryPage() {
       // is cleared before the next render.
       setRunningQueryId(data.queryID);
     });
-    return () => { (cleanupStart as () => void)(); (cleanupQid as () => void)(); };
+    return () => { cleanupStart(); cleanupQid(); };
   }, []);
 
   // Vertical drag handle mouse handlers (for split editor width).
@@ -1106,7 +1106,7 @@ export default function QueryPage() {
   // pane is otherwise hidden behind that flag and the action would look like a
   // no-op. Uses the store's getState() so the handler never goes stale.
   useEffect(() => {
-    const off = EventsOn("menu:query-log-toggle", async (enabled: boolean) => {
+    const off = EventsOn("menu:query-log-toggle", async (enabled) => {
       const store = useFeatureFlagsStore.getState();
       if (enabled && !store.flags.queryLog) {
         if (store.locked.queryLog) {
@@ -1185,7 +1185,7 @@ export default function QueryPage() {
   // All six Snowpark → Container Services items emit this one event; the payload
   // names the tab to open.
   useEffect(() => {
-    const off = EventsOn("menu:container-services", (tab: unknown) => {
+    const off = EventsOn("menu:container-services", (tab) => {
       openContainerSvc(toContainerTab(tab));
     });
     return () => off();
@@ -1203,12 +1203,11 @@ export default function QueryPage() {
 
   // MCP open_sql_tab — opens a new tab with AI-generated SQL and pre-seeded diagnostics.
   useEffect(() => {
-    const off = EventsOn("mcp:open-sql-tab", (payload: {
-      title: string; sql: string; markers: DiagMarker[];
-    }) => {
+    const off = EventsOn("mcp:open-sql-tab", (payload) => {
       const tabId = useQueryStore.getState().openMcpTab(payload.title, payload.sql);
-      if (payload.markers?.length > 0) {
-        pendingMcpMarkers.set(tabId, payload.markers);
+      const markers = payload.markers ?? [];
+      if (markers.length > 0) {
+        pendingMcpMarkers.set(tabId, markers);
       }
     });
     return () => off();
@@ -1216,9 +1215,7 @@ export default function QueryPage() {
 
   // MCP open_notebook_tab — opens a new notebook tab with AI-generated cells.
   useEffect(() => {
-    const off = EventsOn("mcp:open-notebook-tab", (payload: {
-      title: string; content: string;
-    }) => {
+    const off = EventsOn("mcp:open-notebook-tab", (payload) => {
       useQueryStore.getState().openMcpNotebookTab(payload.title, payload.content);
     });
     return () => off();

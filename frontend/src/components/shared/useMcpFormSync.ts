@@ -37,12 +37,13 @@ export function useMcpFormSync(
 
   useEffect(() => () => { ClearOpenFormState().catch(() => {}); }, []);
 
-  useEffect(() => EventsOn("mcp:fill-form", (p: { form: string; fields: Record<string, unknown> }) => {
+  useEffect(() => EventsOn("mcp:fill-form", (p) => {
     if (p.form !== formId) return;
-    form.setFieldsValue(p.fields);
+    const fields = p.fields ?? {};
+    form.setFieldsValue(fields);
     // Fields behind a provider switch mount on the next render — highlight after it.
     setTimeout(() => {
-      for (const name of Object.keys(p.fields)) {
+      for (const name of Object.keys(fields)) {
         const item = document.getElementById(name)?.closest(".ant-form-item");
         if (!item) continue;
         item.classList.add("mcp-ai-filled");

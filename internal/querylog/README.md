@@ -15,6 +15,8 @@ issue reporting via the "Query Log" result pane tab.
 |------|---------|
 | `Log` | Thread-safe log container with FIFO eviction (default 5 000 entries). |
 | `Entry` | A single log record: timestamp, SQL, query ID, status, duration, error, source, feature, tab ID. |
+| `UpdatePayload` | Typed Wails event payload for `querylog:update` (final status, duration, optional error/query ID). |
+| `StatePayload` | Typed Wails event payload for `querylog:state` (`enabled` toggle). |
 | `Status` | `RUNNING`, `SUCCESS`, `FAIL`, `CANCELED`. |
 | `Source` | `user` (editor), `internal` (object listing, DDL fetch, etc.). |
 | `Feature` | Free-form label of the Thaw feature that issued the query (e.g. `"Object Browser"`, `"SQL Editor"`, `"DDL Export"`). Empty when unknown. |

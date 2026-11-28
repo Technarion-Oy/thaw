@@ -18,6 +18,20 @@ import (
 	sf "github.com/snowflakedb/gosnowflake/v2"
 )
 
+// QueryStatementStartPayload is the Wails event payload for "query:statement-start",
+// emitted before each statement in a multi-statement script begins executing.
+type QueryStatementStartPayload struct {
+	Index int `json:"index"`
+	Total int `json:"total"`
+}
+
+// QueryStatementQIDPayload is the Wails event payload for "query:statement-qid",
+// emitted once Snowflake assigns a query ID to a statement in a multi-statement script.
+type QueryStatementQIDPayload struct {
+	Index   int    `json:"index"`
+	QueryID string `json:"queryID"`
+}
+
 // ExecuteQuery runs a SQL statement and returns the result set.
 // Used by context-menu shortcuts (e.g. "Select Top 1000"). For the main editor
 // flow use StartQuery + WaitForQueryResult to surface the query ID early.
@@ -174,8 +188,10 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 	go func() {
 		result, err := ts.client.Execute(ctx, sql, func(idx, total int, stmtQidChan <-chan string) {
 			// Notify the frontend which statement is about to run.
-			a.emit("query:statement-start",
-				map[string]int{"index": idx, "total": total})
+			a.emit("query:statement-start", QueryStatementStartPayload{
+				Index: idx,
+				Total: total,
+			})
 			// Watch for the per-statement query ID.  The channel is closed
 			// by Execute once queryOnConn returns, so this goroutine always
 			// terminates without needing ctx.Done().
@@ -194,8 +210,10 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 						ts.queryMu.Lock()
 						ts.queryID = qid
 						ts.queryMu.Unlock()
-						a.emit("query:statement-qid",
-							map[string]interface{}{"index": i, "queryID": qid})
+						a.emit("query:statement-qid", QueryStatementQIDPayload{
+							Index:   i,
+							QueryID: qid,
+						})
 					}
 				case <-ctx.Done():
 				}
@@ -331,10 +349,10 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 			if stuckLogID > 0 {
 				durationMs := time.Since(stuckLogStart).Milliseconds()
 				a.queryLog.UpdateStatus(stuckLogID, querylog.StatusCanceled, durationMs, "", "")
-				a.emit("querylog:update", map[string]interface{}{
-					"id":         stuckLogID,
-					"status":     querylog.StatusCanceled,
-					"durationMs": durationMs,
+				a.emit("querylog:update", querylog.UpdatePayload{
+					ID:         stuckLogID,
+					Status:     querylog.StatusCanceled,
+					DurationMs: durationMs,
 				})
 			}
 			return nil, context.Canceled
@@ -406,12 +424,12 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 			status = querylog.StatusSuccess
 		}
 		a.queryLog.UpdateStatus(logEntryID, status, durationMs, errMsg, queryID)
-		a.emit("querylog:update", map[string]interface{}{
-			"id":         logEntryID,
-			"status":     status,
-			"durationMs": durationMs,
-			"error":      errMsg,
-			"queryID":    queryID,
+		a.emit("querylog:update", querylog.UpdatePayload{
+			ID:         logEntryID,
+			Status:     status,
+			DurationMs: durationMs,
+			Error:      errMsg,
+			QueryID:    queryID,
 		})
 	}
 

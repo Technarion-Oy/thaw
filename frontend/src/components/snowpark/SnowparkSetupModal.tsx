@@ -309,14 +309,14 @@ export default function SnowparkSetupModal({ onClose }: Props) {
 
   // Stream install output from Go backend.
   useEffect(() => {
-    const off = EventsOn("snowpark:install-output", (line: string) => {
+    const off = EventsOn("snowpark:install-output", (line) => {
       setSteps((prev) => {
         const next = [...prev];
         next[current] = { ...next[current], log: [...next[current].log, line] };
         return next;
       });
     });
-    return () => (off as () => void)();
+    return () => off();
   }, [current]);
 
   // Auto-scroll install log.
@@ -326,10 +326,10 @@ export default function SnowparkSetupModal({ onClose }: Props) {
 
   // Stream package operation output.
   useEffect(() => {
-    const off = EventsOn("snowpark:package-output", (line: string) => {
+    const off = EventsOn("snowpark:package-output", (line) => {
       setPackageLog((prev) => [...prev, line]);
     });
-    return () => (off as () => void)();
+    return () => off();
   }, []);
 
   // Auto-scroll package log.

@@ -576,7 +576,7 @@ export default function FileBrowser() {
   // ── File system change listener ────────────────────────────────────────────
   useEffect(() => {
     if (!exportDir || !fileWatcherEnabled) return;
-    const off = EventsOn("fs:changed", (evt: { dir: string }) => {
+    const off = EventsOn("fs:changed", (evt) => {
       // Any disk change may alter git status — refresh colors even for the app's
       // own mutations (which suppress the tree update below to avoid flicker).
       scheduleGitRefresh();
