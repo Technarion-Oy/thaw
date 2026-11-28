@@ -2468,6 +2468,12 @@ func (s *Service) StopDapProxy() {
 	}
 }
 
+// DAPDebugReadyPayload is the Wails event payload for "dap:debug-ready",
+// emitted once debugpy creates the temporary cell file for breakpoint mapping.
+type DAPDebugReadyPayload struct {
+	Filepath string `json:"filepath"`
+}
+
 // DebugNotebookCell executes the cell using debugpy and shuttles the output back to React
 func (s *Service) DebugNotebookCell(tabId string, cellId string, code string) (NotebookCellOutput, error) {
 	val, ok := notebookSessions.Load(tabId)
@@ -2505,8 +2511,8 @@ func (s *Service) DebugNotebookCell(tabId string, cellId string, code string) (N
 			_ = json.Unmarshal([]byte(line), &payload)
 
 			// 1. Tell React what the filepath is so it can set breakpoints
-			s.emit("dap:debug-ready", map[string]string{
-				"filepath": payload.Filepath,
+			s.emit("dap:debug-ready", DAPDebugReadyPayload{
+				Filepath: payload.Filepath,
 			})
 
 			// 2. Start the TCP Proxy in a goroutine and tell React it's open (or failed!)

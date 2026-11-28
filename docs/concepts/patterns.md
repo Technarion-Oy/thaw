@@ -31,15 +31,24 @@ Conventions for the domain package:
 
 ## Emitting events Go → frontend
 
-All Wails runtime calls in `internal/app/` are isolated to the four shell files (`app.go`, `run.go`, `runtime.go`, `menu.go`, guarded by `TestWailsRuntimeIsolatedToShellFiles`), with domain files calling only the thin helpers in `internal/app/runtime.go`. All frontend runtime calls (`EventsOn`, `EventsEmit`, `ClipboardGetText`, `ClipboardSetText`, `BrowserOpenURL`) go through `frontend/src/utils/wailsRuntime.ts` (guarded by `wailsRuntime.test.ts`):
+All Wails runtime calls in `internal/app/` are isolated to the five shell files (`app.go`, `run.go`, `runtime.go`, `menu.go`, `events.go`, guarded by `TestWailsRuntimeIsolatedToShellFiles`), with domain files calling only the thin helpers in `internal/app/runtime.go`.
+
+Every custom event is registered with its concrete Go payload type (or `application.Void` for payload-free events) via `application.RegisterEvent[T](name)` in `internal/app/events.go` (guarded by `TestAllEmittedEventsAreRegistered` and `TestRegisteredEventsValidatePayloads` in `internal/app/events_test.go`). Running `wails3 generate bindings -ts -i -clean=true` generates `@wailsio/runtime` `CustomEvents` module augmentation (`frontend/bindings/github.com/wailsapp/wails/v3/internal/eventdata.d.ts`) and event-name constants (`frontend/bindings/events/index.ts`).
+
+All frontend runtime calls (`EventsOn`, `EventsEmit`, `ClipboardGetText`, `ClipboardSetText`, `BrowserOpenURL`) go through `frontend/src/utils/wailsRuntime.ts` (guarded by `wailsRuntime.test.ts`), where `EventsOn` and `EventsEmit` are strictly typed against `keyof Events.CustomEvents` — unknown event names and mismatched payload types fail `tsc --noEmit` at compile time and Wails runtime validation in Go:
 
 ```go
-a.emit("event:name", payload)
+// internal/app/events.go
+application.RegisterEvent[MyPayload]("domain:event")
+
+// internal/app/<domain>.go
+a.emit("domain:event", MyPayload{...})
 ```
 ```ts
 import { EventsOn } from "../../utils/wailsRuntime";
 
-const cleanup = EventsOn("event:name", (data) => { ... });
+// `data` is inferred as the generated MyPayload type; no manual cast needed.
+const cleanup = EventsOn("domain:event", (data) => { ... });
 // call cleanup() on unmount
 ```
 

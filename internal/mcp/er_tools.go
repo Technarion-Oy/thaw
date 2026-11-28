@@ -17,16 +17,19 @@ import (
 
 type openERDesignerInput struct {
 	Database string              `json:"database" jsonschema:"the database name"`
-	Tables   []erDesignerTableIn `json:"tables,omitempty" jsonschema:"optional AI-generated tables to pre-populate on the canvas; omit to open with live schema only"`
+	Tables   []ERDesignerTableIn `json:"tables,omitempty" jsonschema:"optional AI-generated tables to pre-populate on the canvas; omit to open with live schema only"`
 }
 
-type erDesignerTableIn struct {
+// ERDesignerTableIn is an AI-provided table definition for open_er_designer and
+// modify_er_designer (also embedded in ModifyERDesignerPayload).
+type ERDesignerTableIn struct {
 	Schema  string               `json:"schema" jsonschema:"the schema name for this table"`
 	Name    string               `json:"name" jsonschema:"the table name"`
-	Columns []erDesignerColumnIn `json:"columns" jsonschema:"columns for this table"`
+	Columns []ERDesignerColumnIn `json:"columns" jsonschema:"columns for this table"`
 }
 
-type erDesignerColumnIn struct {
+// ERDesignerColumnIn is an AI-provided column definition inside ERDesignerTableIn.
+type ERDesignerColumnIn struct {
 	Name     string `json:"name" jsonschema:"the column name"`
 	DataType string `json:"dataType" jsonschema:"Snowflake data type, e.g. VARCHAR(256), NUMBER(38,0)"`
 	IsPK     bool   `json:"isPK,omitempty" jsonschema:"true if this column is part of the primary key"`
@@ -48,7 +51,7 @@ type OpenERDesignerPayload struct {
 // it; unmatched AI tables are appended. Live tables not touched by AI are
 // preserved. FKs from replaced tables are dropped; AI-provided fkRef fields are
 // converted to ERForeignKey entries.
-func mergeAITables(live snowflake.ERDiagramData, aiTables []erDesignerTableIn) snowflake.ERDiagramData {
+func mergeAITables(live snowflake.ERDiagramData, aiTables []ERDesignerTableIn) snowflake.ERDiagramData {
 	// Build a set of live tables keyed by "SCHEMA.NAME" (uppercase).
 	liveMap := make(map[string]int, len(live.Tables))
 	for i, t := range live.Tables {
@@ -209,13 +212,13 @@ func registerERDesignerTools(srv *mcpsdk.Server, client *snowflake.Client, emit 
 
 // modifyERDesignerInput is the tool input for modify_er_designer.
 type modifyERDesignerInput struct {
-	Tables []erDesignerTableIn `json:"tables" jsonschema:"the tables to merge into the open ER designer; matched by SCHEMA.NAME"`
+	Tables []ERDesignerTableIn `json:"tables" jsonschema:"the tables to merge into the open ER designer; matched by SCHEMA.NAME"`
 }
 
 // ModifyERDesignerPayload is the Wails event payload for "mcp:modify-er-designer".
 // The frontend listens for this event and merges the AI tables into the canvas.
 type ModifyERDesignerPayload struct {
-	Tables []erDesignerTableIn `json:"tables"`
+	Tables []ERDesignerTableIn `json:"tables"`
 }
 
 // registerERDesignerStateTools wires the ER designer state inspection and
@@ -334,7 +337,7 @@ func erStateKey(schema, name string) string {
 // aiColsToStateCols converts AI column inputs to the MCP-facing designer column
 // view, deriving NotNull from IsPK and falling back to a same-named column's
 // existing DEFAULT when the AI omits one (mirrors mergeAITablesIntoDesigner).
-func aiColsToStateCols(at erDesignerTableIn, before *ERDesignerTableOut) []ERDesignerColumnOut {
+func aiColsToStateCols(at ERDesignerTableIn, before *ERDesignerTableOut) []ERDesignerColumnOut {
 	prevDefault := map[string]string{}
 	if before != nil {
 		for _, c := range before.Columns {
@@ -364,7 +367,7 @@ func aiColsToStateCols(at erDesignerTableIn, before *ERDesignerTableOut) []ERDes
 // their position), new tables are appended. This mirrors the frontend's
 // mergeAITablesIntoDesigner so the backend cache can be kept consistent
 // immediately after modify_er_designer.
-func mergeAITablesIntoState(before *ERDesignerState, aiTables []erDesignerTableIn) *ERDesignerState {
+func mergeAITablesIntoState(before *ERDesignerState, aiTables []ERDesignerTableIn) *ERDesignerState {
 	out := &ERDesignerState{Database: "", Tables: nil}
 	if before != nil {
 		out.Database = before.Database
@@ -404,7 +407,7 @@ func mergeAITablesIntoState(before *ERDesignerState, aiTables []erDesignerTableI
 
 // describeColShort renders a one-line description of an AI column for the delta
 // summary, e.g. `EMAIL VARCHAR(256) [NOT NULL]` or `USER_ID NUMBER [FK→PUBLIC.USERS.ID]`.
-func describeColShort(c erDesignerColumnIn) string {
+func describeColShort(c ERDesignerColumnIn) string {
 	s := c.Name + " " + c.DataType
 	var tags []string
 	if c.IsPK {
@@ -426,7 +429,7 @@ func describeColShort(c erDesignerColumnIn) string {
 // state and produces a concise, LLM-legible summary of what changed. Since
 // modify_er_designer only replaces or appends tables (never removes them), the
 // delta covers added tables and per-table column additions/removals/modifications.
-func describeERDelta(before *ERDesignerState, aiTables []erDesignerTableIn) string {
+func describeERDelta(before *ERDesignerState, aiTables []ERDesignerTableIn) string {
 	beforeByKey := map[string]*ERDesignerTableOut{}
 	if before != nil {
 		for i := range before.Tables {

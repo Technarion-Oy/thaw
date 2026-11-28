@@ -15,6 +15,9 @@ import {
   Clipboard,
   Events,
 } from "@wailsio/runtime";
+// Pull in Wails v3's generated CustomEvents module augmentation so
+// Events.CustomEvents maps every registered Go event name to its payload type.
+import type {} from "../../bindings/github.com/wailsapp/wails/v3/internal/eventdata";
 
 // Wails v2 rejected failed IPC calls with the plain Go error string; v3 rejects
 // with a RuntimeError (extends Error, name = "RuntimeError"), so `String(e)` /
@@ -26,28 +29,39 @@ if (Call?.RuntimeError?.prototype) {
   };
 }
 
-/** Subscribe to a backend Wails event. Returns an unsubscribe callback. */
-export function EventsOn(
-  eventName: string,
-  callback: (...data: any[]) => void,
+/** Union of all custom event names registered in Go (`internal/app/events.go`). */
+export type ThawEventName = keyof Events.CustomEvents;
+
+/** Generated payload type associated with a registered custom event name. */
+export type ThawEventData<E extends ThawEventName> = Events.CustomEvents[E];
+
+/** Subscribe to a typed backend Wails event. Returns an unsubscribe callback. */
+export function EventsOn<E extends ThawEventName>(
+  eventName: E,
+  callback: ThawEventData<E> extends void
+    ? () => void
+    : (data: ThawEventData<E>) => void,
 ): () => void {
   return Events.On(eventName, (event) => {
     if (event.data === null || event.data === undefined) {
-      callback();
+      (callback as () => void)();
     } else {
-      callback(event.data);
+      (callback as (data: ThawEventData<E>) => void)(event.data as ThawEventData<E>);
     }
   });
 }
 
-/** Emit an event to backend Wails listeners. */
-export function EventsEmit(eventName: string, ...data: any[]): void {
+/** Emit a typed event to backend Wails listeners. */
+export function EventsEmit<E extends ThawEventName>(
+  ...args: ThawEventData<E> extends void
+    ? [eventName: E]
+    : [eventName: E, data: ThawEventData<E>]
+): void {
+  const [eventName, data] = args;
   const promise =
-    data.length === 0
-      ? Events.Emit(eventName)
-      : data.length === 1
-        ? Events.Emit(eventName, data[0])
-        : Events.Emit(eventName, data);
+    args.length === 1
+      ? Events.Emit(eventName as never)
+      : Events.Emit(eventName, data as never);
   void Promise.resolve(promise).catch(() => {});
 }
 

@@ -74,7 +74,7 @@ export default function StreamlitPreviewControl({ localDir, mainFile, disabled }
       setRunning(true);
       teardown();
       offs.current.push(
-        EventsOn("snowpark:streamlit-ready", (u: string) => {
+        EventsOn("snowpark:streamlit-ready", (u) => {
           setReady(true);
           if (u) BrowserOpenURL(u);
         }),
@@ -85,14 +85,14 @@ export default function StreamlitPreviewControl({ localDir, mainFile, disabled }
         }),
         // The preview started but never answered on its port — no ready event is
         // coming, so surface the reason instead of showing "Starting…" forever.
-        EventsOn("snowpark:streamlit-error", (msg: string) => {
+        EventsOn("snowpark:streamlit-error", (msg) => {
           setReady(false);
           if (msg) {
             setLastLine(msg);
             message.error(msg);
           }
         }),
-        EventsOn("snowpark:streamlit-output", (line: string) => {
+        EventsOn("snowpark:streamlit-output", (line) => {
           if (line) setLastLine(line);
         }),
       );

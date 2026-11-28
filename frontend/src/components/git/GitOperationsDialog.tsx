@@ -333,7 +333,7 @@ function AuthSection() {
   // we show it so the user can open it in their chosen browser or copy it.
   const [authUrl, setAuthUrl] = useState("");
   useEffect(() => {
-    const off = EventsOn("git:oauth-url", (u: string) => setAuthUrl(u));
+    const off = EventsOn("git:oauth-url", (u) => setAuthUrl(u));
     return off;
   }, []);
 

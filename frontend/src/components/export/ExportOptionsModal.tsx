@@ -37,12 +37,6 @@ const { Text } = Typography;
 
 type ExportResult = ddl.ExportResult;
 
-interface ProgressEvent {
-  done: number;
-  total: number;
-  result: ExportResult;
-}
-
 // Values must match the ddl.Kind constants on the Go side.
 const OBJECT_TYPES = [
   { value: "TABLE", label: "Tables" },
@@ -156,7 +150,7 @@ export default function ExportOptionsModal({ onClose, initialDatabases }: Props)
     setError(null);
     setProgress({ done: 0, total: 0 });
 
-    const off = EventsOn("ddl:progress", (payload: ProgressEvent) => {
+    const off = EventsOn("ddl:progress", (payload) => {
       setProgress({ done: payload.done, total: payload.total });
       setResults((prev) => [...prev, payload.result]);
     });

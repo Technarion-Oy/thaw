@@ -79,11 +79,11 @@ func TestMergeAITablesNewTable(t *testing.T) {
 		},
 	}
 
-	aiTables := []erDesignerTableIn{
+	aiTables := []ERDesignerTableIn{
 		{
 			Schema: "PUBLIC",
 			Name:   "ORDERS",
-			Columns: []erDesignerColumnIn{
+			Columns: []ERDesignerColumnIn{
 				{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 				{Name: "USER_ID", DataType: "NUMBER(38,0)", FKRef: "PUBLIC.USERS.ID"},
 			},
@@ -126,11 +126,11 @@ func TestMergeAITablesReplacement(t *testing.T) {
 		},
 	}
 
-	aiTables := []erDesignerTableIn{
+	aiTables := []ERDesignerTableIn{
 		{
 			Schema: "PUBLIC",
 			Name:   "USERS",
-			Columns: []erDesignerColumnIn{
+			Columns: []ERDesignerColumnIn{
 				{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 				{Name: "EMAIL", DataType: "VARCHAR(256)", NotNull: true},
 			},
@@ -175,11 +175,11 @@ func TestMergeAITablesReplacementDropsFKs(t *testing.T) {
 	}
 
 	// Replace ORDERS with a new definition that has no FK.
-	aiTables := []erDesignerTableIn{
+	aiTables := []ERDesignerTableIn{
 		{
 			Schema: "PUBLIC",
 			Name:   "ORDERS",
-			Columns: []erDesignerColumnIn{
+			Columns: []ERDesignerColumnIn{
 				{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 				{Name: "TOTAL", DataType: "NUMBER(12,2)"},
 			},
@@ -210,12 +210,12 @@ func TestMergeAITablesMixed(t *testing.T) {
 		},
 	}
 
-	aiTables := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "B", Columns: []erDesignerColumnIn{
+	aiTables := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "B", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "NEW_COL", DataType: "VARCHAR(100)"},
 		}},
-		{Schema: "PUBLIC", Name: "C", Columns: []erDesignerColumnIn{
+		{Schema: "PUBLIC", Name: "C", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 		}},
 	}
@@ -248,8 +248,8 @@ func TestMergeAITablesCaseInsensitive(t *testing.T) {
 		},
 	}
 
-	aiTables := []erDesignerTableIn{
-		{Schema: "public", Name: "users", Columns: []erDesignerColumnIn{
+	aiTables := []ERDesignerTableIn{
+		{Schema: "public", Name: "users", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "EMAIL", DataType: "VARCHAR(256)"},
 		}},
@@ -269,8 +269,8 @@ func TestMergeAITablesCaseInsensitive(t *testing.T) {
 func TestMergeAITablesNullability(t *testing.T) {
 	live := snowflake.ERDiagramData{Database: "DB"}
 
-	aiTables := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{
+	aiTables := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{
 			{Name: "PK_COL", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "NN_COL", DataType: "VARCHAR(100)", NotNull: true},
 			{Name: "NULL_COL", DataType: "VARCHAR(100)"},
@@ -340,8 +340,8 @@ func TestOpenERDesignerEmptyTableSchemaName(t *testing.T) {
 		Name: "open_er_designer",
 		Arguments: openERDesignerInput{
 			Database: "DB",
-			Tables: []erDesignerTableIn{
-				{Schema: "", Name: "T", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "", Name: "T", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -357,8 +357,8 @@ func TestOpenERDesignerEmptyTableSchemaName(t *testing.T) {
 		Name: "open_er_designer",
 		Arguments: openERDesignerInput{
 			Database: "DB",
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -603,8 +603,8 @@ func TestModifyERDesignerDesignerClosed(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -650,8 +650,8 @@ func TestModifyERDesignerEmitsEvent(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 					{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 				}},
 			},
@@ -691,8 +691,8 @@ func TestModifyERDesignerEmptySchemaName(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "", Name: "T", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "", Name: "T", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -707,8 +707,8 @@ func TestModifyERDesignerEmptySchemaName(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -732,9 +732,9 @@ func TestModifyERDesignerDuplicateTableRejected(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
-				{Schema: "public", Name: "orders", Columns: []erDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
+				{Schema: "public", Name: "orders", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: "INT"}}},
 			},
 		},
 	})
@@ -760,7 +760,7 @@ func TestModifyERDesignerColumnValidation(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
+			Tables: []ERDesignerTableIn{
 				{Schema: "PUBLIC", Name: "T", Columns: nil},
 			},
 		},
@@ -776,8 +776,8 @@ func TestModifyERDesignerColumnValidation(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{{Name: "", DataType: "INT"}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{{Name: "", DataType: "INT"}}},
 			},
 		},
 	})
@@ -792,8 +792,8 @@ func TestModifyERDesignerColumnValidation(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{{Name: "ID", DataType: ""}}},
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{{Name: "ID", DataType: ""}}},
 			},
 		},
 	})
@@ -808,8 +808,8 @@ func TestModifyERDesignerColumnValidation(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{
 					{Name: "ID", DataType: "INT", FKRef: "USERS.ID"},
 				}},
 			},
@@ -826,8 +826,8 @@ func TestModifyERDesignerColumnValidation(t *testing.T) {
 	res, err = cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{
 					{Name: "ID", DataType: "INT", FKRef: "PUBLIC.USERS.ID"},
 				}},
 			},
@@ -857,14 +857,14 @@ func TestMergeAITablesIntoStateReplaceAppend(t *testing.T) {
 		},
 	}
 
-	ai := []erDesignerTableIn{
+	ai := []ERDesignerTableIn{
 		// Replace USERS (case-insensitive match) — swap NAME for EMAIL.
-		{Schema: "public", Name: "users", Columns: []erDesignerColumnIn{
+		{Schema: "public", Name: "users", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "EMAIL", DataType: "VARCHAR(256)", NotNull: true},
 		}},
 		// Append a brand-new table.
-		{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+		{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 		}},
 	}
@@ -909,11 +909,11 @@ func TestMergeAITablesIntoStateDuplicateNewTable(t *testing.T) {
 		},
 	}
 	// Two brand-new ORDERS entries (neither exists in `before`).
-	ai := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+	ai := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 		}},
-		{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+		{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "TOTAL", DataType: "NUMBER(12,2)"},
 		}},
@@ -939,8 +939,8 @@ func TestMergeAITablesIntoStatePreservesDefault(t *testing.T) {
 		},
 	}
 	// AI replaces T but omits the DEFAULT for the same-named column.
-	ai := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{
+	ai := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{
 			{Name: "CREATED", DataType: "TIMESTAMP_NTZ"},
 		}},
 	}
@@ -954,8 +954,8 @@ func TestMergeAITablesIntoStatePreservesDefault(t *testing.T) {
 
 func TestDescribeERDeltaAddedTable(t *testing.T) {
 	before := &ERDesignerState{Database: "DB"}
-	ai := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+	ai := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "USER_ID", DataType: "NUMBER(38,0)", FKRef: "PUBLIC.USERS.ID"},
 		}},
@@ -980,8 +980,8 @@ func TestDescribeERDeltaColumnChanges(t *testing.T) {
 			}},
 		},
 	}
-	ai := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "USERS", Columns: []erDesignerColumnIn{
+	ai := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "USERS", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 			{Name: "AGE", DataType: "NUMBER(5,0)"},          // type changed
 			{Name: "EMAIL", DataType: "VARCHAR(256)", NotNull: true}, // added
@@ -1012,8 +1012,8 @@ func TestDescribeERDeltaNoColumnChanges(t *testing.T) {
 			}},
 		},
 	}
-	ai := []erDesignerTableIn{
-		{Schema: "PUBLIC", Name: "T", Columns: []erDesignerColumnIn{
+	ai := []ERDesignerTableIn{
+		{Schema: "PUBLIC", Name: "T", Columns: []ERDesignerColumnIn{
 			{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 		}},
 	}
@@ -1042,8 +1042,8 @@ func TestModifyERDesignerReturnsDeltaAndUpdatesCache(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name: "modify_er_designer",
 		Arguments: modifyERDesignerInput{
-			Tables: []erDesignerTableIn{
-				{Schema: "PUBLIC", Name: "ORDERS", Columns: []erDesignerColumnIn{
+			Tables: []ERDesignerTableIn{
+				{Schema: "PUBLIC", Name: "ORDERS", Columns: []ERDesignerColumnIn{
 					{Name: "ID", DataType: "NUMBER(38,0)", IsPK: true},
 				}},
 			},

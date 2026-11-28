@@ -172,14 +172,15 @@ func TestRuntimeHelpersSafeWithNilApp(t *testing.T) {
 
 // TestWailsRuntimeIsolatedToShellFiles guards the Wails runtime boundary in
 // internal/app/: domain IPC binding files must never import Wails directly —
-// only the desktop shell files (app.go, run.go, runtime.go, menu.go) may import
-// github.com/wailsapp/wails/v3/... and no file may import Wails v2.
+// only the desktop shell files (app.go, run.go, runtime.go, menu.go, events.go)
+// may import github.com/wailsapp/wails/v3/... and no file may import Wails v2.
 func TestWailsRuntimeIsolatedToShellFiles(t *testing.T) {
 	allowedWailsFiles := map[string]bool{
 		"app.go":     true,
 		"run.go":     true,
 		"runtime.go": true,
 		"menu.go":    true,
+		"events.go":  true,
 	}
 
 	entries, err := os.ReadDir(".")

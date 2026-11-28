@@ -304,23 +304,25 @@ func (a *App) startup(ctx context.Context) {
 		a.setExportDir(cfg.Git.ExportDir)
 	}
 
+	emitIfPresent := func(eventName string, data any) {
+		if data == nil {
+			a.emit(eventName)
+			return
+		}
+		a.emit(eventName, data)
+	}
+
 	// Initialize the MCP manager with the Wails event emitter so MCP tools
 	// can send events to the frontend (e.g. open_sql_tab).
-	a.mcpManager = mcp.NewManager(func(eventName string, data interface{}) {
-		a.emit(eventName, data)
-	})
+	a.mcpManager = mcp.NewManager(emitIfPresent)
 
 	// Initialize delegated service instances.
-	a.migrationSvc = migration.NewService(func(eventName string, data interface{}) {
-		a.emit(eventName, data)
-	})
+	a.migrationSvc = migration.NewService(emitIfPresent)
 	// Let Snowpark resolve the working directory the override-aware way (an
 	// "Open Folder in New Window" instance's folder lives only in memory).
 	snowpark.SetWorkdirProvider(a.currentWorkdir)
 	a.snowparkSvc = snowpark.NewService(ctx, snowpark.Runtime{
-		Emit: func(eventName string, data any) {
-			a.emit(eventName, data)
-		},
+		Emit: emitIfPresent,
 		OnEvent: func(eventName string, callback func(data any)) {
 			a.onEvent(eventName, callback)
 		},

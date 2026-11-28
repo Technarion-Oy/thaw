@@ -6,6 +6,7 @@ export {
 } from "./models.js";
 
 export type {
+    MigrationAnalyzeProgress,
     MigrationDiffItem,
     MigrationExecEvent,
     MigrationObject

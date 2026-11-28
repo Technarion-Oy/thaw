@@ -28,8 +28,8 @@ func (a *App) SetQueryLogEnabled(enabled bool) {
 	if a.setQueryLogMenuCheck != nil {
 		a.setQueryLogMenuCheck(enabled)
 	}
-	a.emit("querylog:state", map[string]interface{}{
-		"enabled": enabled,
+	a.emit("querylog:state", querylog.StatePayload{
+		Enabled: enabled,
 	})
 }
 

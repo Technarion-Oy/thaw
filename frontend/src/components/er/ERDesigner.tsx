@@ -613,18 +613,22 @@ export default function ERDesigner({ database, initialData, mergedData, onClose,
   // ── Listen for MCP modify_er_designer events ─────────────────────────────
 
   useEffect(() => {
-    const off = EventsOn("mcp:modify-er-designer", (payload: { tables: AITableIn[] }) => {
+    const off = EventsOn("mcp:modify-er-designer", (payload) => {
+      const aiTables: AITableIn[] = (payload.tables ?? []).map((t) => ({
+        ...t,
+        columns: t.columns ?? [],
+      }));
       // Merge inside commit's updater (against the hook's authoritative `prev`),
       // not against tablesRef — the ref only refreshes on render, so two events
       // arriving before a re-render would otherwise merge against stale data and
       // silently drop the first AI change.
       let merged: DesignerTable[] = tablesRef.current;
       commit((prev) => {
-        merged = mergeAITablesIntoDesigner(prev, payload.tables);
+        merged = mergeAITablesIntoDesigner(prev, aiTables);
         return merged; // discrete undo step — the user can undo an AI change
       });
-      setChangedTableIds(changedTableIdsFromMerge(merged, payload.tables));
-      message.info(`${payload.tables.length} table(s) updated by AI`);
+      setChangedTableIds(changedTableIdsFromMerge(merged, aiTables));
+      message.info(`${aiTables.length} table(s) updated by AI`);
     });
     return () => off();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- commit/message stable, tablesRef is a stable ref

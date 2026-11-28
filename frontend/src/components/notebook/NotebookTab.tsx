@@ -605,26 +605,26 @@ export default function NotebookTab({ tabId }: Props) {
       const proxyReadyPromise = new Promise<void>((res, rej) => { resolveProxy = res; rejectProxy = rej; });
 
       // If Go proxy fails to attach, it will pass the error string here
-      offProxyReady = EventsOn("dap:proxy-ready", (errMsg?: string) => {
+      offProxyReady = EventsOn("dap:proxy-ready", (errMsg) => {
         if (errMsg) rejectProxy(new Error(errMsg));
         else resolveProxy();
-      }) as () => void;
+      });
 
-      offDebugReady = EventsOn("dap:debug-ready", (data: { filepath?: string }) => {
+      offDebugReady = EventsOn("dap:debug-ready", (data) => {
         debugFilepath = data?.filepath ?? "";
-      }) as () => void;
+      });
 
       // Stream real-time stdout from the debug run; Go emits one line per event.
       // The accumulated text is shown in the cell's output area while paused.
       let debugStdout = "";
-      offDebugOutput = EventsOn("notebook:debug:output", (line: string) => {
+      offDebugOutput = EventsOn("notebook:debug:output", (line) => {
         debugStdout += line + "\n";
         setCells((prev) => prev.map((c) =>
           c.id === cell.id
             ? { ...c, outputs: [{ type: "stdout" as const, text: debugStdout }] }
             : c,
         ));
-      }) as () => void;
+      });
 
       // 2. Start the long-running IPC call (resolves only when the session ends)
       const debugPromise = DebugNotebookCell(tabId, cell.id, cell.source);

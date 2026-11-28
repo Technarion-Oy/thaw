@@ -1070,7 +1070,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
 
   // MCP open_task_graph — opens the task graph modal from an MCP tool call.
   useEffect(() => {
-    const off = EventsOn("mcp:open-task-graph", (payload: { database: string; schema: string; task: string }) => {
+    const off = EventsOn("mcp:open-task-graph", (payload) => {
       setTaskGraphModal({ db: payload.database, schema: payload.schema, name: payload.task });
     });
     return () => off();
@@ -1078,7 +1078,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
 
   // MCP open_er_designer — opens the ER designer pre-populated with AI-generated tables.
   useEffect(() => {
-    const off = EventsOn("mcp:open-er-designer", (payload: { database: string; merged: snowflake.ERDiagramData; baseline: snowflake.ERDiagramData }) => {
+    const off = EventsOn("mcp:open-er-designer", (payload) => {
       setMcpErDesigner({ database: payload.database, merged: payload.merged, baseline: payload.baseline });
     });
     return () => off();

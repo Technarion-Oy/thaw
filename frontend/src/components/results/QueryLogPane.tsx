@@ -8,21 +8,9 @@ import { ClearOutlined, CopyOutlined, DownloadOutlined } from "@ant-design/icons
 import type { ColumnsType } from "antd/es/table";
 import { EventsOn, ClipboardSetText } from "../../utils/wailsRuntime";
 import { GetQueryLogEntries, ClearQueryLog, IsQueryLogEnabled, SetQueryLogEnabled, PickQueryLogExportFile, ExportQueryLog } from "../../../bindings/thaw/internal/app/app";
+import { Status as QueryLogStatus, type Entry as QueryLogEntry } from "../../../bindings/thaw/internal/querylog/models";
 
 const { Text } = Typography;
-
-interface QueryLogEntry {
-  id: number;
-  timestamp: string;
-  sql: string;
-  queryID: string;
-  status: "RUNNING" | "SUCCESS" | "FAIL" | "CANCELED";
-  durationMs: number;
-  error: string;
-  source: "user" | "internal";
-  feature: string;
-  tabID: string;
-}
 
 const MAX_FRONTEND_ENTRIES = 5000;
 
@@ -114,7 +102,7 @@ const columns: ColumnsType<QueryLogEntry> = [
     width: 80,
     align: "right",
     render: (ms: number, record: QueryLogEntry) =>
-      record.status === "RUNNING" ? (
+      record.status === QueryLogStatus.StatusRunning ? (
         <Text style={{ fontSize: 11, color: "var(--text-muted)" }}>...</Text>
       ) : (
         <Text style={{ fontFamily: "monospace", fontSize: 11 }}>{ms > 0 ? `${ms}ms` : "-"}</Text>
@@ -181,30 +169,28 @@ export default function QueryLogPane() {
       if (!enabled) SetQueryLogEnabled(true);
     }).catch(() => {});
     GetQueryLogEntries().then((data) => {
-      if (mountedRef.current && data) setEntries(data as QueryLogEntry[]);
+      if (mountedRef.current) setEntries(data ?? []);
     }).catch(() => {});
     return () => { mountedRef.current = false; };
   }, []);
 
   // Live event subscriptions.
   useEffect(() => {
-    const offEntry = EventsOn("querylog:entry", (entry: QueryLogEntry) => {
+    const offEntry = EventsOn("querylog:entry", (entry) => {
       if (!mountedRef.current) return;
       setEntries((prev) => {
         const next = [...prev, entry];
         return next.length > MAX_FRONTEND_ENTRIES ? next.slice(next.length - MAX_FRONTEND_ENTRIES) : next;
       });
     });
-    const offUpdate = EventsOn("querylog:update", (update: {
-      id: number; status: string; durationMs: number; error?: string; queryID?: string;
-    }) => {
+    const offUpdate = EventsOn("querylog:update", (update) => {
       if (!mountedRef.current) return;
       setEntries((prev) =>
         prev.map((e) =>
           e.id === update.id
             ? {
                 ...e,
-                status: update.status as QueryLogEntry["status"],
+                status: update.status,
                 durationMs: update.durationMs,
                 error: update.error ?? e.error,
                 queryID: update.queryID || e.queryID,
@@ -213,7 +199,7 @@ export default function QueryLogPane() {
         ),
       );
     });
-    const offFilter = EventsOn("menu:query-log-filter", (filter: string) => {
+    const offFilter = EventsOn("menu:query-log-filter", (filter) => {
       if (!mountedRef.current) return;
       setSourceFilter(filter);
     });

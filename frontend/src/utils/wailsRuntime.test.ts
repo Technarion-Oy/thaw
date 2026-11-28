@@ -80,17 +80,14 @@ describe("wailsRuntime wrapper", () => {
     expect(cb.mock.calls[0]).toHaveLength(0);
   });
 
-  it("forwards EventsEmit for 0, 1, and multiple payload arguments", () => {
+  it("forwards EventsEmit for void and single-payload typed events", () => {
     runtimeMocks.Events.Emit.mockResolvedValue(false);
 
-    EventsEmit("ping");
-    expect(runtimeMocks.Events.Emit).toHaveBeenNthCalledWith(1, "ping");
+    EventsEmit("terminal:exit");
+    expect(runtimeMocks.Events.Emit).toHaveBeenNthCalledWith(1, "terminal:exit");
 
     EventsEmit("dap:client-to-backend", "frame");
     expect(runtimeMocks.Events.Emit).toHaveBeenNthCalledWith(2, "dap:client-to-backend", "frame");
-
-    EventsEmit("multi", "a", 2);
-    expect(runtimeMocks.Events.Emit).toHaveBeenNthCalledWith(3, "multi", ["a", 2]);
   });
 
   it("forwards ClipboardGetText and maps ClipboardSetText resolve/reject to boolean", async () => {

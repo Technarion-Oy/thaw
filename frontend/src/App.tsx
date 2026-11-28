@@ -123,7 +123,7 @@ export default function App() {
 
   // Listen for View > Appearance menu events from the native menu bar.
   useEffect(() => {
-    const off = EventsOn("menu:theme", (value: string) => {
+    const off = EventsOn("menu:theme", (value) => {
       setPreference(value as ThemePreference);
     });
     return () => off();
@@ -187,11 +187,11 @@ export default function App() {
   // "mfa:prompt-close" (timeout / ctx cancel on the backend) dismisses it if
   // still open for that request. See issue #804.
   useEffect(() => {
-    const offPrompt = EventsOn("mfa:prompt-code", (p: { requestId: string; user: string; account: string }) => {
+    const offPrompt = EventsOn("mfa:prompt-code", (p) => {
       setMfaCode("");
       setMfaPrompt(p);
     });
-    const offClose = EventsOn("mfa:prompt-close", (requestId: string) => {
+    const offClose = EventsOn("mfa:prompt-close", (requestId) => {
       setMfaPrompt((cur) => (cur && cur.requestId === requestId ? null : cur));
     });
     return () => { offPrompt(); offClose(); };
@@ -228,7 +228,7 @@ export default function App() {
   useEffect(() => {
     const offCheck = EventsOn("menu:snowpark-check", () => setSnowparkCheckOpen(true));
     const offSetup = EventsOn("menu:snowpark-setup", () => setSnowparkSetupOpen(true));
-    return () => { (offCheck as () => void)(); (offSetup as () => void)(); };
+    return () => { offCheck(); offSetup(); };
   }, []);
 
   // Listen for "Feature Flags…" menu event and in-app requests to open it.

@@ -7,5 +7,7 @@ export {
 } from "./models.js";
 
 export type {
-    Entry
+    Entry,
+    StatePayload,
+    UpdatePayload
 } from "./models.js";
