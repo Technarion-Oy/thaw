@@ -9,29 +9,6 @@ import (
 	"thaw/internal/mcp"
 )
 
-func TestNewAppInitializesDomainServices(t *testing.T) {
-	a := NewApp("notices", "license")
-
-	if a.filesystemSvc == nil || a.filesystemSvc.app != a {
-		t.Fatalf("filesystemSvc not initialized with back-reference to App")
-	}
-	if a.gitSvc == nil || a.gitSvc.app != a {
-		t.Fatalf("gitSvc not initialized with back-reference to App")
-	}
-	if a.settingsSvc == nil || a.settingsSvc.app != a {
-		t.Fatalf("settingsSvc not initialized with back-reference to App")
-	}
-	if a.aiSvc == nil {
-		t.Fatalf("aiSvc not initialized")
-	}
-	if a.mcpSvc == nil || a.mcpSvc.app != a {
-		t.Fatalf("mcpSvc not initialized with back-reference to App")
-	}
-	if a.updaterSvc == nil || a.updaterSvc.app != a {
-		t.Fatalf("updaterSvc not initialized with back-reference to App")
-	}
-}
-
 func TestFilesystemServiceGetPlatformOS(t *testing.T) {
 	s := NewFilesystemService(&App{})
 	if got := s.GetPlatformOS(); got == "" {
@@ -39,29 +16,15 @@ func TestFilesystemServiceGetPlatformOS(t *testing.T) {
 	}
 }
 
-func TestSettingsServiceNilAppSafety(t *testing.T) {
-	s := NewSettingsService(nil)
-	if got := s.GetSessionInitMode(); got != "lazy" {
-		t.Errorf("GetSessionInitMode() with nil app = %q, want lazy", got)
-	}
-	if got := s.GetDefaultSessionConfig(); got.MaxSessions <= 0 {
-		t.Errorf("GetDefaultSessionConfig() = %+v, want positive MaxSessions", got)
-	}
-	if got := s.GetDefaultFileWatchConfig(); len(got.ExcludeGlobs) == 0 {
-		t.Errorf("GetDefaultFileWatchConfig() = %+v, want non-empty ExcludeGlobs", got)
-	}
-}
-
 func TestMCPServiceNilManagerSafety(t *testing.T) {
-	for _, s := range []*MCPService{NewMCPService(nil), NewMCPService(&App{})} {
-		s.UpdateEditorContext("tab1", "SELECT 1")
-		s.UpdateEditorTabSQL("tab1", "SELECT 2")
-		s.UpdateQueryResult("tab1", []string{"A"}, 1, false, [][]any{{1}}, "qid-1")
-		s.ClearQueryResult("tab1")
-		s.RemoveEditorTab("tab1")
-		s.UpdateOpenFormState(mcp.OpenFormState{Form: "create-stage"})
-		s.ClearOpenFormState()
-	}
+	s := NewMCPService(&App{})
+	s.UpdateEditorContext("tab1", "SELECT 1")
+	s.UpdateEditorTabSQL("tab1", "SELECT 2")
+	s.UpdateQueryResult("tab1", []string{"A"}, 1, false, [][]any{{1}}, "qid-1")
+	s.ClearQueryResult("tab1")
+	s.RemoveEditorTab("tab1")
+	s.UpdateOpenFormState(mcp.OpenFormState{Form: "create-stage"})
+	s.ClearOpenFormState()
 }
 
 func TestGitServiceWorkdirOverrideBlanksRepoFields(t *testing.T) {

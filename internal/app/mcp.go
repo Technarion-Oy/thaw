@@ -26,13 +26,6 @@ func NewMCPService(app *App) *MCPService {
 	return &MCPService{app: app}
 }
 
-// mcpEnabled reports whether the mcpServer feature is enabled. The effective
-// flags (with IT-admin overrides applied) are checked so an admin-locked flag
-// cannot be bypassed via the native menu.
-func (s *MCPService) mcpEnabled() bool {
-	return loadEffectiveFeatureFlags().MCPServer
-}
-
 // StartMCPSession opens a dedicated Snowflake connection (inheriting the
 // current connect params) and starts an MCP server bound to it. The label
 // must be unique among running sessions; if port is 0 a free port is
@@ -42,7 +35,8 @@ func (s *MCPService) mcpEnabled() bool {
 // and secondaryRoles parameters configure optional session pinning for
 // non-metadata modes.
 func (s *MCPService) StartMCPSession(label, mode string, port int, role, warehouse, secondaryRoles string) (mcp.SessionInfo, error) {
-	if !s.mcpEnabled() {
+	// Effective flags include IT-admin overrides so a locked flag cannot be bypassed.
+	if !loadEffectiveFeatureFlags().MCPServer {
 		return mcp.SessionInfo{}, fmt.Errorf("MCP Server is disabled. Enable it under View → Enabled Features…")
 	}
 	// Snapshot the params under the connection lock so a concurrent Disconnect
@@ -160,7 +154,7 @@ func isPortConflict(err error) bool {
 // rebuilding its tool set. New MCP client connections see the updated tools;
 // existing connections keep old tools until they reconnect.
 func (s *MCPService) UpdateMCPSessionMode(label, mode string) (mcp.SessionInfo, error) {
-	if !s.mcpEnabled() {
+	if !loadEffectiveFeatureFlags().MCPServer {
 		return mcp.SessionInfo{}, fmt.Errorf("MCP Server is disabled. Enable it under View → Enabled Features…")
 	}
 

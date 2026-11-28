@@ -143,10 +143,8 @@ func (s *SettingsService) SaveFeatureFlags(flags config.FeatureFlags) error {
 	}); err != nil {
 		return err
 	}
-	if s.app != nil {
-		s.app.applyFeatureFlagExclusions()
-		s.app.syncMenuFeatureFlags()
-	}
+	s.app.applyFeatureFlagExclusions()
+	s.app.syncMenuFeatureFlags()
 	return nil
 }
 
@@ -267,9 +265,7 @@ func (s *SettingsService) SaveSessionConfig(sc config.SessionConfig) error {
 	}); err != nil {
 		return err
 	}
-	if s.app != nil {
-		s.app.applySessionConfig(sc)
-	}
+	s.app.applySessionConfig(sc)
 	return nil
 }
 
@@ -280,9 +276,6 @@ func (s *SettingsService) GetDefaultSessionConfig() config.SessionConfig {
 
 // GetSessionInitMode returns the current session initialization mode ("lazy" or "eager").
 func (s *SettingsService) GetSessionInitMode() string {
-	if s.app == nil {
-		return "lazy"
-	}
 	s.app.sessionConfigMu.RLock()
 	mode := s.app.sessionInitMode
 	s.app.sessionConfigMu.RUnlock()

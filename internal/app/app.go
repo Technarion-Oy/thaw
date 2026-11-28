@@ -184,31 +184,13 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
 	}
-	a.initServices()
+	a.filesystemSvc = NewFilesystemService(a)
+	a.gitSvc = NewGitService(a)
+	a.settingsSvc = NewSettingsService(a)
+	a.aiSvc = NewAIService()
+	a.mcpSvc = NewMCPService(a)
+	a.updaterSvc = NewUpdaterService(a)
 	return a
-}
-
-// initServices constructs the Wails-bound domain services attached to App.
-// Idempotent so tests that construct &App{} directly can also initialize them.
-func (a *App) initServices() {
-	if a.filesystemSvc == nil {
-		a.filesystemSvc = NewFilesystemService(a)
-	}
-	if a.gitSvc == nil {
-		a.gitSvc = NewGitService(a)
-	}
-	if a.settingsSvc == nil {
-		a.settingsSvc = NewSettingsService(a)
-	}
-	if a.aiSvc == nil {
-		a.aiSvc = NewAIService()
-	}
-	if a.mcpSvc == nil {
-		a.mcpSvc = NewMCPService(a)
-	}
-	if a.updaterSvc == nil {
-		a.updaterSvc = NewUpdaterService(a)
-	}
 }
 
 // currentClient returns the shared Snowflake client under the connection read
@@ -303,7 +285,6 @@ func (a *App) saveWindowStateOnce() {
 // delegated services.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.initServices()
 	a.logCleanup = logger.Init()
 	// Grey out flag-gated native menu items whose feature is switched off.
 	a.syncMenuFeatureFlags()
@@ -636,9 +617,7 @@ func (a *App) shutdown(_ context.Context) {
 	a.sessionConfigMu.Unlock()
 
 	// Stop file system watcher.
-	if a.filesystemSvc != nil {
-		a.filesystemSvc.StopFileWatcher()
-	}
+	a.filesystemSvc.StopFileWatcher()
 
 	// Stop all MCP sessions so their HTTP listeners and connections are freed.
 	if a.mcpManager != nil {
@@ -724,9 +703,7 @@ func (a *App) Connect(params snowflake.ConnectParams) error {
 		src := querylog.GetSource(ctx)
 		// File logging of executed SQL is independent of the in-memory query
 		// log: it is governed solely by LogPrefs and writes to thaw.log.
-		if a.settingsSvc != nil {
-			a.settingsSvc.maybeFileLogQuery(src, sql, qid, err, dur)
-		}
+		a.settingsSvc.maybeFileLogQuery(src, sql, qid, err, dur)
 		if !a.queryLog.IsEnabled() {
 			return
 		}

@@ -4,13 +4,16 @@ Reusable patterns used throughout Thaw. Per-module specifics live in each folder
 
 ## Adding a Go → frontend IPC method
 
-1. Add a public method on `*App` (receiver `a *App`) to the `internal/app/<domain>.go` file matching its domain (query methods → `query.go`, object listing → `objects.go`). All files in `internal/app/` are `package app`, so methods bind regardless of which file they live in. Keep `app.go` for the `App` struct, lifecycle, and session management; `run.go`/`menu.go` hold the Wails wiring and native menu.
+1. Add a public method to the bound service struct matching its domain in `internal/app/<domain>.go`:
+   - Extracted domain services: `*FilesystemService` (`filesystem.go`), `*GitService` (`git.go`), `*SettingsService` (`config.go`, `logprefs.go`, `secrets.go`), `*AIService` (`ai.go`), `*MCPService` (`mcp.go`, `editorcontext.go`, `openform.go`), `*UpdaterService` (`updater.go`).
+   - Domains not yet extracted (e.g. `query.go`, `objects.go`, `warehouse.go`): `*App`.
+   - Keep `app.go` for the `App` struct, lifecycle, and session management; `run.go`, `menu.go`, `runtime.go`, and `events.go` hold Wails wiring, native menu, runtime helpers, and typed event registration.
 2. Run `wails3 generate bindings -ts -i -clean=true` to regenerate `frontend/bindings/`.
-3. Import from `"../../../bindings/thaw/internal/app/app"` in the component.
+3. Import from `"../../../bindings/thaw/internal/app/<service>"` in the component (e.g. `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, or `app`).
 
 ## Thin-delegator pattern
 
-`*App` methods should be **thin delegators**: a nil-check, one call into a domain package, and a return. All real logic — SQL string building, `snowflake.QueryResult` parsing, validation, key generation, multi-step orchestration — lives in `internal/<domain>` packages so it is independently unit-testable without a live connection or a bound `App`.
+Bound IPC methods in `internal/app/` should be **thin delegators**: a nil-check, one call into a domain package, and a return. All real logic — SQL string building, `snowflake.QueryResult` parsing, validation, key generation, multi-step orchestration — lives in `internal/<domain>` packages so it is independently unit-testable without a live connection or a bound service.
 
 ```go
 // internal/app/warehouse.go — thin delegator
