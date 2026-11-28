@@ -36,7 +36,7 @@ open-source package with its license text.
 Wails events itself.
 
 **IPC calls (`UpdateNotification`):**
-- `CheckForUpdate()` — live update check; returns `updater.CheckResult`.
+- `CheckForUpdate()` (from `bindings/thaw/internal/app/updaterservice`) — live update check; returns `updater.CheckResult`.
 - `BrowserOpenURL(releasePageURL)` — Wails runtime; opens the GitHub release page.
 
 **`KeyboardShortcutsModal`** has no IPC calls. Shortcut data is a hardcoded array of `{ action, mac, win }` objects grouped by category. Search filters across all three fields client-side. Shortcut tokens are rendered as `<kbd>` elements joined by `+`.

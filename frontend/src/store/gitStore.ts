@@ -3,7 +3,8 @@
 // @thaw-domain: Git Integration
 
 import { create } from "zustand";
-import { GitStatus, GitCommitAndPush, GitPull, GitFetch, PickDirectory, GetGitConfig, SaveGitConfig, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, OpenFolderInNewInstance, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/app";
+import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfig, SaveGitConfig, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
+import { PickDirectory, OpenFolderInNewInstance } from "../../bindings/thaw/internal/app/filesystemservice";
 import type * as gitrepo from "../../bindings/thaw/internal/gitrepo/models";
 
 export type RepoStatus = gitrepo.RepoStatus;

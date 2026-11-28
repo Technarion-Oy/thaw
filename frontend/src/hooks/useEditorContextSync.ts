@@ -10,7 +10,7 @@ import {
   UpdateQueryResult,
   ClearQueryResult,
   RemoveEditorTab,
-} from "../../bindings/thaw/internal/app/app";
+} from "../../bindings/thaw/internal/app/mcpservice";
 
 /**
  * Syncs the editor's active tab, SQL content, and query results to the

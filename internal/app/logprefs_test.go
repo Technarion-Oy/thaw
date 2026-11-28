@@ -25,12 +25,12 @@ func isolateConfig(t *testing.T) {
 // read) and apply the very same value to the runtime cache.
 func TestUpdateLogPrefs_PersistsNormalizedAndApplies(t *testing.T) {
 	isolateConfig(t)
-	a := &App{}
+	s := NewSettingsService(&App{})
 
 	// Inconsistent input: internal-queries on while SQL logging is off. With no
 	// admin policy present, this must be normalized to internal-queries off and
 	// persisted that way, so a later read never surfaces the inert combination.
-	err := a.UpdateLogPrefs(config.LogPrefs{
+	err := s.UpdateLogPrefs(config.LogPrefs{
 		LogLevel:               "warn",
 		IncludeQuerySQL:        false,
 		IncludeInternalQueries: true,
@@ -40,7 +40,7 @@ func TestUpdateLogPrefs_PersistsNormalizedAndApplies(t *testing.T) {
 	}
 
 	// Read path (config on disk + effective normalization).
-	got := a.GetLogPrefs()
+	got := s.GetLogPrefs()
 	if got.LogLevel != "warn" {
 		t.Errorf("LogLevel = %q, want warn", got.LogLevel)
 	}
@@ -49,7 +49,7 @@ func TestUpdateLogPrefs_PersistsNormalizedAndApplies(t *testing.T) {
 	}
 
 	// Runtime cache consulted by maybeFileLogQuery must match what was persisted.
-	if rt := a.currentLogPrefs(); rt.IncludeInternalQueries {
+	if rt := s.currentLogPrefs(); rt.IncludeInternalQueries {
 		t.Error("runtime-applied prefs should be normalized too")
 	}
 
@@ -67,12 +67,12 @@ func TestUpdateLogPrefs_PersistsNormalizedAndApplies(t *testing.T) {
 // the default before persisting.
 func TestUpdateLogPrefs_RejectsInvalidLevel(t *testing.T) {
 	isolateConfig(t)
-	a := &App{}
+	s := NewSettingsService(&App{})
 
-	if err := a.UpdateLogPrefs(config.LogPrefs{LogLevel: "bogus", IncludeQuerySQL: true}); err != nil {
+	if err := s.UpdateLogPrefs(config.LogPrefs{LogLevel: "bogus", IncludeQuerySQL: true}); err != nil {
 		t.Fatalf("UpdateLogPrefs: %v", err)
 	}
-	if got := a.GetLogPrefs(); got.LogLevel != config.DefaultLogPrefs().LogLevel {
+	if got := s.GetLogPrefs(); got.LogLevel != config.DefaultLogPrefs().LogLevel {
 		t.Errorf("invalid level should coerce to default, got %q", got.LogLevel)
 	}
 }

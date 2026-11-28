@@ -8,7 +8,7 @@ import "thaw/internal/secrets"
 // Settings UI can show an accurate indicator ("Stored in macOS Keychain", or a
 // warning when the plaintext file fallback is active) driven by the backend
 // rather than frontend platform guessing.
-func (a *App) GetSecretStorageInfo() secrets.Info {
+func (s *SettingsService) GetSecretStorageInfo() secrets.Info {
 	return secrets.GetInfo()
 }
 

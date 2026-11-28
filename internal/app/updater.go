@@ -11,6 +11,17 @@ import (
 	"thaw/internal/version"
 )
 
+// UpdaterService exposes on-demand and background application update checks
+// as a Wails-bound service.
+type UpdaterService struct {
+	app *App
+}
+
+// NewUpdaterService creates an UpdaterService backed by app.
+func NewUpdaterService(app *App) *UpdaterService {
+	return &UpdaterService{app: app}
+}
+
 // updateCheckInterval throttles the background startup check so repeated app
 // launches stay well under GitHub's 60 req/hour unauthenticated limit. The
 // on-demand "Check for Updates…" menu action bypasses this and always hits the
@@ -25,13 +36,13 @@ const startupUpdateCheckDelay = 5 * time.Second
 // It always hits the network so the user gets a fresh answer, persists the
 // result to the config cache, and returns it. A network/proxy failure is
 // returned as an error for the frontend to surface as "couldn't check".
-func (a *App) CheckForUpdate() (updater.CheckResult, error) {
-	res, err := updater.Check(a.ctx, version.Version)
+func (s *UpdaterService) CheckForUpdate() (updater.CheckResult, error) {
+	res, err := updater.Check(s.app.ctx, version.Version)
 	if err != nil {
 		logger.L.Warn("on-demand update check failed", "err", err)
 		return updater.CheckResult{CurrentVersion: version.Version}, err
 	}
-	a.persistUpdateCheck(res)
+	s.persistUpdateCheck(res)
 	return res, nil
 }
 
@@ -41,14 +52,14 @@ func (a *App) CheckForUpdate() (updater.CheckResult, error) {
 // it reuses the cached release info; otherwise it hits the network. Either way,
 // if a newer version is available it emits "update:available" to the frontend.
 // All failures are silent (logged only) — the check must never disrupt the UI.
-func (a *App) startUpdateChecker() {
+func (s *UpdaterService) startUpdateChecker() {
 	if version.Version == "dev" {
 		logger.L.Debug("update check skipped for dev build")
 		return
 	}
 	go func() {
 		select {
-		case <-a.ctx.Done():
+		case <-s.app.ctx.Done():
 			return
 		case <-time.After(startupUpdateCheckDelay):
 		}
@@ -65,27 +76,27 @@ func (a *App) startUpdateChecker() {
 					ReleasePageURL: cfg.UpdateCheck.ReleasePageURL,
 				}
 				if res.Available {
-					a.emitUpdateAvailable(res)
+					s.emitUpdateAvailable(res)
 				}
 				return
 			}
 		}
 
-		res, err := updater.Check(a.ctx, version.Version)
+		res, err := updater.Check(s.app.ctx, version.Version)
 		if err != nil {
 			logger.L.Warn("background update check failed", "err", err)
 			return
 		}
-		a.persistUpdateCheck(res)
+		s.persistUpdateCheck(res)
 		if res.Available {
-			a.emitUpdateAvailable(res)
+			s.emitUpdateAvailable(res)
 		}
 	}()
 }
 
 // persistUpdateCheck stores the latest check result in the config cache so the
 // next background check can be throttled and shown without a network call.
-func (a *App) persistUpdateCheck(res updater.CheckResult) {
+func (s *UpdaterService) persistUpdateCheck(res updater.CheckResult) {
 	if err := config.Update(func(c *config.AppConfig) error {
 		c.UpdateCheck = config.UpdateCheckState{
 			LastCheckUnix:  time.Now().Unix(),
@@ -102,7 +113,7 @@ func (a *App) persistUpdateCheck(res updater.CheckResult) {
 // emitUpdateAvailable logs and notifies the frontend that a newer version is
 // available. The frontend (UpdateNotification) shows a dismissible banner and,
 // on request, a modal with the release notes and a "Download update" button.
-func (a *App) emitUpdateAvailable(res updater.CheckResult) {
+func (s *UpdaterService) emitUpdateAvailable(res updater.CheckResult) {
 	logger.L.Info("update available", "current", res.CurrentVersion, "latest", res.LatestVersion)
-	a.emit("update:available", res)
+	s.app.emit("update:available", res)
 }

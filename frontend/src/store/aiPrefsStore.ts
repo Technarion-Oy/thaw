@@ -3,7 +3,7 @@
 // @thaw-domain: AI Tooling
 
 import { create } from "zustand";
-import { GetAISchemaContextEnabled } from "../../bindings/thaw/internal/app/app";
+import { GetAISchemaContextEnabled } from "../../bindings/thaw/internal/app/aiservice";
 
 interface AIPrefsState {
   /**

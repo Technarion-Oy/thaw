@@ -65,8 +65,8 @@ func TestSaveAIConfig_FailsWhenStoreWriteFails(t *testing.T) {
 	restore := secrets.SetDefaultForTesting(&failingSetStore{m: map[string]string{}})
 	defer restore()
 
-	a := &App{}
-	err := a.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-new", Enabled: true})
+	s := NewSettingsService(&App{})
+	err := s.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-new", Enabled: true})
 	if err == nil {
 		t.Fatalf("SaveAIConfig returned nil despite a failed store write")
 	}
@@ -91,8 +91,8 @@ func TestSaveAIConfig_DoesNotDropNewKeyWhenUpdateFailsOverOldValue(t *testing.T)
 	}})
 	defer restore()
 
-	a := &App{}
-	err := a.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-new", Enabled: true})
+	s := NewSettingsService(&App{})
+	err := s.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-new", Enabled: true})
 	if err == nil {
 		t.Fatalf("SaveAIConfig returned nil despite a failed store write over an existing value")
 	}
@@ -117,15 +117,15 @@ func TestSaveAIConfig_ScrubsKeyWhenStoreWriteSucceeds(t *testing.T) {
 	restore := secrets.SetDefaultForTesting(nil) // rebuild from env on next use
 	defer restore()
 
-	a := &App{}
-	if err := a.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-secret", Enabled: true}); err != nil {
+	s := NewSettingsService(&App{})
+	if err := s.SaveAIConfig(config.AIConfig{Provider: "openai", APIKey: "sk-secret", Enabled: true}); err != nil {
 		t.Fatalf("SaveAIConfig: %v", err)
 	}
 
 	if strings.Contains(rawConfigJSON(t), "sk-secret") {
 		t.Fatalf("API key leaked into config.json")
 	}
-	if got := a.GetAIConfig(); got.APIKey != "sk-secret" {
+	if got := s.GetAIConfig(); got.APIKey != "sk-secret" {
 		t.Fatalf("GetAIConfig APIKey = %q, want sk-secret (hydrated from store)", got.APIKey)
 	}
 	// Sanity: config.json is still valid JSON with the non-secret provider field.

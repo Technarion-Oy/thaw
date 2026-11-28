@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Modal, Radio, Space, Typography, message } from "antd";
-import { GetNotebookPrefs, SaveNotebookPrefs } from "../../../bindings/thaw/internal/app/app";
+import { GetNotebookPrefs, SaveNotebookPrefs } from "../../../bindings/thaw/internal/app/settingsservice";
 import { useNotebookPrefsStore } from "../../store/notebookPrefsStore";
 import type * as config from "../../../bindings/thaw/internal/config/models";
 

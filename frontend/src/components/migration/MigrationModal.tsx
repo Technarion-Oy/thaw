@@ -38,8 +38,8 @@ import {
   CancelMigration,
   GenerateMigrationScript,
   ListDatabases,
-  PickDirectory,
 } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { EventsOn } from "../../utils/wailsRuntime";
 import { useThemeStore } from "../../store/themeStore";
 import { useQueryStore } from "../../store/queryStore";

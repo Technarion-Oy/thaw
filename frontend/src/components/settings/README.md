@@ -21,7 +21,7 @@ Provides the modal dialogs accessible from the View menu for configuring applica
 
 ## Patterns & integration
 
-- **IPC**: `FeatureFlagsModal` → `GetFeatureFlags`/`SaveFeatureFlags`; `AISettingsModal` → `GetAIConfig`, `SaveAIConfig`, `ListAIModels`, `TestAIModel`, `GetSystemRAMGB`; `SessionManagementModal` → `GetSessionConfig`, `SaveSessionConfig`, `GetDefaultSessionConfig`; `FileWatchingModal` → `GetFileWatchConfig`, `SaveFileWatchConfig`, `GetDefaultFileWatchConfig`. All from `bindings/thaw/internal/app/app`.
+- **IPC**: `FeatureFlagsModal` → `GetFeatureFlags`/`SaveFeatureFlags`; `SessionManagementModal` → `GetSessionConfig`, `SaveSessionConfig`, `GetDefaultSessionConfig`; `FileWatchingModal` → `GetFileWatchConfig`, `SaveFileWatchConfig`, `GetDefaultFileWatchConfig`; `LoggingPreferencesModal` → `GetLogPrefs`, `GetLogPrefsLocked`, `UpdateLogPrefs`, `RevealLogFile`; `SecretStorageIndicator` → `GetSecretStorageInfo` (all from `bindings/thaw/internal/app/settingsservice`). `AISettingsModal` → `GetAIConfig`, `SaveAIConfig`, `GetSystemRAMGB` (`settingsservice`) + `ListAIModels`, `TestAIModel` (`aiservice`). `MCPSessionsModal` → `StartMCPSession`, `StopMCPSession`, `UpdateMCPSessionMode`, `GetMCPSessionConfig` (`mcpservice`).
 - **Stores**:
   - `featureFlagsStore` — `FeatureFlagsModal` reads `locked` (admin-enforced flags) and calls `load()` after save to propagate new flags app-wide without a page reload.
   - `logPrefsStore` — `LoggingPreferencesModal` calls `load()` after `UpdateLogPrefs` so the cached logging prefs (and admin-lock mask) stay current.

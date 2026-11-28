@@ -10,11 +10,7 @@ import {
   Space,
   Typography,
 } from "antd";
-import {
-  GetSessionConfig,
-  SaveSessionConfig,
-  GetDefaultSessionConfig,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetSessionConfig, SaveSessionConfig, GetDefaultSessionConfig } from "../../../bindings/thaw/internal/app/settingsservice";
 import type * as config from "../../../bindings/thaw/internal/config/models";
 
 const { Text } = Typography;

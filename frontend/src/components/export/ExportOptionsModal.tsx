@@ -18,8 +18,8 @@ import {
   CancelExport,
   ListExportableDatabases,
   ListUserSchemas,
-  RevealInFinder,
 } from "../../../bindings/thaw/internal/app/app";
+import { RevealInFinder } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { useGitStore } from "../../store/gitStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useConnectionStore } from "../../store/connectionStore";

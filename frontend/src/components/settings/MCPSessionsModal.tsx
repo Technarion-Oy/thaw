@@ -23,7 +23,7 @@ import {
   StartMCPSession,
   StopMCPSession,
   UpdateMCPSessionMode,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/mcpservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { useMCPStore } from "../../store/mcpStore";
 import { useConnectionStore } from "../../store/connectionStore";

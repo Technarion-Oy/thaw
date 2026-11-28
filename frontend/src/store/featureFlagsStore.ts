@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { create } from "zustand";
-import { GetAdminLockedFlags, GetFeatureFlags } from "../../bindings/thaw/internal/app/app";
+import { GetAdminLockedFlags, GetFeatureFlags } from "../../bindings/thaw/internal/app/settingsservice";
 import type * as config from "../../bindings/thaw/internal/config/models";
 
 // Optimistic defaults: every feature enabled until the backend responds,

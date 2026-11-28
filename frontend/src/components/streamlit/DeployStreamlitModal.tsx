@@ -5,12 +5,8 @@
 import { useEffect, useState } from "react";
 import { Form, Input, Checkbox, Select, AutoComplete, Button, Typography, message } from "antd";
 import { CloudUploadOutlined, FolderOpenOutlined } from "@ant-design/icons";
-import {
-  DeployStreamlit,
-  DetectStreamlitMainFile,
-  ListWarehouses,
-  PickDirectory,
-} from "../../../bindings/thaw/internal/app/app";
+import { DeployStreamlit, DetectStreamlitMainFile, ListWarehouses } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import { useQuotedIdentifiers, useCreateSubmit } from "../shared/createModalHooks";

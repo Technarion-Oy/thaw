@@ -15,11 +15,22 @@ import (
 	"thaw/internal/snowflake"
 )
 
+// MCPService exposes MCP server session lifecycle and MCP context-sync
+// endpoints (editor context and open form state) as a Wails-bound service.
+type MCPService struct {
+	app *App
+}
+
+// NewMCPService creates an MCPService backed by app.
+func NewMCPService(app *App) *MCPService {
+	return &MCPService{app: app}
+}
+
 // mcpEnabled reports whether the mcpServer feature is enabled. The effective
 // flags (with IT-admin overrides applied) are checked so an admin-locked flag
 // cannot be bypassed via the native menu.
-func (a *App) mcpEnabled() bool {
-	return a.GetFeatureFlags().MCPServer
+func (s *MCPService) mcpEnabled() bool {
+	return loadEffectiveFeatureFlags().MCPServer
 }
 
 // StartMCPSession opens a dedicated Snowflake connection (inheriting the
@@ -30,14 +41,14 @@ func (a *App) mcpEnabled() bool {
 // same URL, keeping external AI client configs valid. The role, warehouse,
 // and secondaryRoles parameters configure optional session pinning for
 // non-metadata modes.
-func (a *App) StartMCPSession(label, mode string, port int, role, warehouse, secondaryRoles string) (mcp.SessionInfo, error) {
-	if !a.mcpEnabled() {
+func (s *MCPService) StartMCPSession(label, mode string, port int, role, warehouse, secondaryRoles string) (mcp.SessionInfo, error) {
+	if !s.mcpEnabled() {
 		return mcp.SessionInfo{}, fmt.Errorf("MCP Server is disabled. Enable it under View → Enabled Features…")
 	}
 	// Snapshot the params under the connection lock so a concurrent Disconnect
 	// (which nils a.connectParams) can't race the read or turn the nil-check
 	// below into a nil-deref panic.
-	params := a.currentConnectParams()
+	params := s.app.currentConnectParams()
 	if params == nil {
 		return mcp.SessionInfo{}, apperrors.ErrNotConnected
 	}
@@ -71,16 +82,16 @@ func (a *App) StartMCPSession(label, mode string, port int, role, warehouse, sec
 
 	// Each session owns an isolated client so it survives independently of the
 	// UI tab sessions and is closed when the session stops.
-	client, err := snowflake.NewClient(a.ctx, *params, snowflake.WithPasscodePrompt(a.promptMFACode))
+	client, err := snowflake.NewClient(s.app.ctx, *params, snowflake.WithPasscodePrompt(s.app.promptMFACode))
 	if err != nil {
 		return mcp.SessionInfo{}, fmt.Errorf("mcp: failed to open connection: %w", err)
 	}
 
 	// Read the cached export directory (non-blocking). An empty value means
 	// no workspace is configured — workspace tools will not be registered.
-	a.exportDirMu.RLock()
-	workspaceRoot := a.cachedExportDir
-	a.exportDirMu.RUnlock()
+	s.app.exportDirMu.RLock()
+	workspaceRoot := s.app.cachedExportDir
+	s.app.exportDirMu.RUnlock()
 
 	cfg := mcp.SessionConfig{
 		PinnedRole:      role != "",
@@ -92,12 +103,12 @@ func (a *App) StartMCPSession(label, mode string, port int, role, warehouse, sec
 	}
 
 	connLabel := fmt.Sprintf("%s / %s", params.Account, params.User)
-	info, err := a.mcpManager.Start(a.ctx, label, connLabel, mode, preferredPort, client, cfg, savedToken)
+	info, err := s.app.mcpManager.Start(s.app.ctx, label, connLabel, mode, preferredPort, client, cfg, savedToken)
 	if err != nil {
 		// If we used a saved port and it's now unavailable, retry with auto-assign
 		// but keep the saved token so the URL only changes the port portion.
 		if savedPort != 0 && preferredPort == savedPort && isPortConflict(err) {
-			info, err = a.mcpManager.Start(a.ctx, label, connLabel, mode, 0, client, cfg, savedToken)
+			info, err = s.app.mcpManager.Start(s.app.ctx, label, connLabel, mode, 0, client, cfg, savedToken)
 		}
 		if err != nil {
 			_ = client.Close()
@@ -106,7 +117,7 @@ func (a *App) StartMCPSession(label, mode string, port int, role, warehouse, sec
 	}
 
 	// Persist the actual port and token so subsequent restarts reuse them.
-	a.saveMCPCredential(label, info.Port)
+	s.saveMCPCredential(label, info.Port)
 
 	logger.L.Info("mcp session started", "label", info.Label, "port", info.Port, "mode", info.ExecutionMode)
 	return info, nil
@@ -120,8 +131,8 @@ func (a *App) StartMCPSession(label, mode string, port int, role, warehouse, sec
 // The token is written straight to the store and NOT carried into the config
 // map (only the non-secret port persists there), so config.Update → buildDiskConfig
 // never has to scrub a token whose store value might differ from a failed write.
-func (a *App) saveMCPCredential(label string, port int) {
-	token, ok := a.mcpManager.SessionToken(label)
+func (s *MCPService) saveMCPCredential(label string, port int) {
+	token, ok := s.app.mcpManager.SessionToken(label)
 	if !ok {
 		return
 	}
@@ -148,12 +159,12 @@ func isPortConflict(err error) bool {
 // UpdateMCPSessionMode changes the execution mode of a running session,
 // rebuilding its tool set. New MCP client connections see the updated tools;
 // existing connections keep old tools until they reconnect.
-func (a *App) UpdateMCPSessionMode(label, mode string) (mcp.SessionInfo, error) {
-	if !a.mcpEnabled() {
+func (s *MCPService) UpdateMCPSessionMode(label, mode string) (mcp.SessionInfo, error) {
+	if !s.mcpEnabled() {
 		return mcp.SessionInfo{}, fmt.Errorf("MCP Server is disabled. Enable it under View → Enabled Features…")
 	}
 
-	info, err := a.mcpManager.UpdateMode(a.ctx, label, mode)
+	info, err := s.app.mcpManager.UpdateMode(s.app.ctx, label, mode)
 	if err != nil {
 		return mcp.SessionInfo{}, err
 	}
@@ -162,8 +173,8 @@ func (a *App) UpdateMCPSessionMode(label, mode string) (mcp.SessionInfo, error) 
 }
 
 // StopMCPSession stops the named session, closing its dedicated connection.
-func (a *App) StopMCPSession(label string) error {
-	if err := a.mcpManager.Stop(label); err != nil {
+func (s *MCPService) StopMCPSession(label string) error {
+	if err := s.app.mcpManager.Stop(label); err != nil {
 		return err
 	}
 	logger.L.Info("mcp session stopped", "label", label)
@@ -171,8 +182,8 @@ func (a *App) StopMCPSession(label string) error {
 }
 
 // ListMCPSessions returns a snapshot of all running MCP sessions.
-func (a *App) ListMCPSessions() []mcp.SessionInfo {
-	return a.mcpManager.List()
+func (s *MCPService) ListMCPSessions() []mcp.SessionInfo {
+	return s.app.mcpManager.List()
 }
 
 // GetMCPSessionConfig returns the MCP client configuration JSON block for the
@@ -185,8 +196,8 @@ func (a *App) ListMCPSessions() []mcp.SessionInfo {
 // listings (ps aux), and shell history; a header keeps the secret out of the
 // URL. The tokenGuard middleware still accepts a "?token=<token>" URL, so a
 // client that can only pass credentials in the URL can append it as a fallback.
-func (a *App) GetMCPSessionConfig(label string) (string, error) {
-	endpoint, token, ok := a.mcpManager.SessionEndpoint(label)
+func (s *MCPService) GetMCPSessionConfig(label string) (string, error) {
+	endpoint, token, ok := s.app.mcpManager.SessionEndpoint(label)
 	if !ok {
 		return "", fmt.Errorf("mcp: no session named %q", label)
 	}

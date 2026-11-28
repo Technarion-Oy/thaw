@@ -10,9 +10,14 @@ import {
   CloudOutlined, FileOutlined, InfoCircleOutlined,
 } from "@ant-design/icons";
 import {
-  ExecDDL, ListIntegrations, BuildCreateStageSql, ListFileFormats,
-  PickFileForFormatPreview, GetLocalFilePreview, GetStageFilePreview,
+  ExecDDL,
+  ListIntegrations,
+  BuildCreateStageSql,
+  ListFileFormats,
+  GetLocalFilePreview,
+  GetStageFilePreview,
 } from "../../../bindings/thaw/internal/app/app";
+import { PickFileForFormatPreview } from "../../../bindings/thaw/internal/app/filesystemservice";
 
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";

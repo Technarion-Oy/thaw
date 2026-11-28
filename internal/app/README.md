@@ -1,25 +1,41 @@
 # internal/app
 
-> The Wails-bound `App` struct: composition root, lifecycle, and all frontend
-> IPC methods for the Thaw application.
+> Wails-bound `App` shell and domain IPC services: composition root, lifecycle,
+> and frontend IPC bindings for the Thaw application.
 
 ## Responsibility
 
-`package app` is the single entry point that the Wails runtime binds to the
-frontend. It owns:
+`package app` hosts the Wails v3 application wiring (`run.go`) and the
+Wails-bound services registered with the runtime:
 
-- The shared `*snowflake.Client` (the "main" connection used by non-query IPC).
-- A `sync.Map` of per-tab `*tabSession` values, each with its own isolated
-  Snowflake client and two-phase query state — **except** for single-use-MFA
-  auth (device push / one-time TOTP passcode, `snowflake.UsesSingleUseMFACredential`),
-  where every tab reuses the shared client (`tabSession.shared = true`) because a
-  per-tab login would re-send the spent code and fail (issue #804). Such tabs
-  never close the client and are skipped by eviction; MCP sessions, which need
-  their own independent connection, are rejected for that auth instead.
-- All exported IPC methods callable from `frontend/bindings/thaw/internal/app/app.ts`.
+- `App` — core shell, lifecycle (`startup`/`shutdown`), shared `*snowflake.Client`
+  (the "main" connection used by non-query IPC), per-tab `*tabSession` `sync.Map`
+  (**except** for single-use-MFA auth — device push / one-time TOTP passcode,
+  `snowflake.UsesSingleUseMFACredential` — where every tab reuses the shared client
+  with `tabSession.shared = true` because a per-tab login would re-send the spent
+  code and fail; see issue #804), and remaining domain IPC methods pending Waves 2–3
+  (#1051).
+- `FilesystemService` (`filesystem.go`) — local filesystem CRUD, native file/folder
+  pickers, file watcher (`fs:changed`), platform OS detection, and new-window launch.
+- `GitService` (`git.go`) — local Git repository operations, git/export config,
+  recent directories, and GitHub OAuth loopback flow (`git:oauth-url`).
+- `SettingsService` (`config.go`, `logprefs.go`, `secrets.go`) — AI/editor/notebook/
+  session/file-watch configuration, feature flags & IT-admin locks, file-logging
+  preferences, and OS secret storage info.
+- `AIService` (`ai.go`) — stateless AI model discovery, connection testing, and
+  inline SQL completion endpoints.
+- `MCPService` (`mcp.go`, `editorcontext.go`, `openform.go`) — MCP server session
+  lifecycle and editor/form context sync for MCP tools.
+- `UpdaterService` (`updater.go`) — on-demand and background update checks
+  (`update:available`).
+
+All Wails-bound service structs generate per-service TypeScript binding modules
+under `frontend/bindings/thaw/internal/app/` (`app.ts`, `filesystemservice.ts`,
+`gitservice.ts`, `settingsservice.ts`, `aiservice.ts`, `mcpservice.ts`,
+`updaterservice.ts`).
 
 Real business logic (SQL building, result parsing, validation) lives in
-`internal/<domain>` packages. Most `*App` methods are **thin delegators**:
+`internal/<domain>` packages. Most IPC methods are **thin delegators**:
 nil-check → delegate → return.
 
 ## Key files
@@ -27,7 +43,7 @@ nil-check → delegate → return.
 | File | Contents |
 |------|----------|
 | `app.go` | `App` struct definition, `NewApp`, `startup`/`shutdown` lifecycle, `Connect`/`CancelConnect`/`Disconnect`/`IsConnected`, tab-session management (`getOrInitTabSession`, `InitTabSession`, `CloseTabSession`, `evictIfNeeded`, `evictIdleSessions`, `runIdleEvictionLoop`, `applySessionConfig`), `GetAppInfo`, `GetThirdPartyNotices` (returns the embedded `THIRD_PARTY_NOTICES.md` bundle of dependency license texts for the About dialog; the content is embedded in `main.go` and threaded through `Run` → `NewApp`). Reads the `--workdir=<dir>` launch arg (set by "Open Folder in New Window") into the immutable `workdirOverridden` flag; the folder itself lives only in `cachedExportDir`. `startup` roots this instance there and retitles the window. In an override window `GetGitConfig`/`SaveGitConfig` (in `git.go`) treat the per-repo/instance-local fields specially so a stale snapshot can't corrupt the shared config or the wrong repo (see `git.go`). |
-| `run.go` | `Run(assets embed.FS, thirdPartyNotices, licenseText string)` — the sole exported entry point called by `main.go`. Initialises crash reporting, creates the Wails v3 `application.App` with `Services` (`app` and `sqleditor.NewService()`), attaches the native menu (`buildMenu`), creates the main window with restored position/maximized state, `UseApplicationMenu: true`, `MacTitleBarHiddenInset`, and `WindowClosing`/`ShouldQuit` hooks, and calls `wailsApp.Run()`. Keeps `limitAssetConcurrency(32)` as `Assets.Middleware`. |
+| `run.go` | `Run(assets embed.FS, thirdPartyNotices, licenseText string)` — the sole exported entry point called by `main.go`. Initialises crash reporting, creates the Wails v3 `application.App` with `Services` (`app`, `app.filesystemSvc`, `app.gitSvc`, `app.settingsSvc`, `app.aiSvc`, `app.mcpSvc`, `app.updaterSvc`, and `sqleditor.NewService()`), attaches the native menu (`buildMenu`), creates the main window with restored position/maximized state, `UseApplicationMenu: true`, `MacTitleBarHiddenInset`, and `WindowClosing`/`ShouldQuit` hooks, and calls `wailsApp.Run()`. Keeps `limitAssetConcurrency(32)` as `Assets.Middleware`. |
 | `runtime.go` | Thin unexported helpers isolating Wails v3 runtime calls (`emit`, `onEvent`, `openFileDialog`, `openMultipleFilesDialog`, `saveFileDialog`, `openDirectoryDialog`, `confirmDialog`, `windowState`, `setWindowTitle`, `quit`, `logErrorf`) plus decoupled option/filter structs (`fileFilter`, `openDialogOpts`, `saveDialogOpts`, `confirmDialogOpts`). Nil-`wailsApp`-safe so unit tests can construct `&App{}` directly without a Wails runtime; `TestWailsRuntimeIsolatedToShellFiles` in `runtime_test.go` guards that only the five shell files (`app.go`, `run.go`, `runtime.go`, `menu.go`, `events.go`) import `github.com/wailsapp/wails/v3/...` and no file imports `wails/v2`. |
 | `events.go` | Central `init()` registry calling `application.RegisterEvent[T](name)` for all custom Wails v3 events emitted between Go and the frontend (`application.Void` for payload-free events, concrete Go structs/scalars otherwise). Enables runtime payload validation in Wails v3 and generates TypeScript `CustomEvents` module augmentation (`eventdata.d.ts`) + `frontend/bindings/events/index.ts`. Guarded by `events_test.go` (`TestRegisteredEventsValidatePayloads`, `TestAllEmittedEventsAreRegistered`). |
 | `menu.go` | `buildMenu(*App)` — constructs the native macOS/Windows menu bar. All menu actions emit `menu:*` Wails events; no direct state mutation. Includes **Help → Check for Updates…** (`menu:check-for-update`). Items fronting Snowflake-only features are added via the local `addConnectionItem` helper: they start `Disabled` (the app launches disconnected) and are toggled by the `app.setMenuConnected` callback that `buildMenu` assigns — the same callback-on-`App` pattern as `setQueryLogMenuCheck`. `Connect` calls `setMenuConnected(true)` only after the client is published (a failed/canceled connect enables nothing); `Disconnect` calls `setMenuConnected(false)`. Both call sites are nil-guarded because tests build an `App` without a menu. The gated set is pinned by `TestBuildMenuStartsDisconnected` in `menu_test.go` — add a Snowflake-only item through `addConnectionItem` and update that list. `addConnectionItem` also forwards any extra args as the event payload and returns the item, which is how the six **Snowpark → Container Services ▸** items (#939) share one `menu:container-services` event and are told apart by the tab name they carry (`pools`/`services`/`jobs`/`images`/`snapshots`/`gateways`). Those six are gated on the connection **and** on the `containerServices` feature flag, via a second `buildMenu`-assigned callback, `app.setMenuFeatureFlags`; both inputs feed one `refresh()` closure, and `App.syncMenuFeatureFlags` pushes the effective flags from `startup` and from `SaveFeatureFlags`. |
@@ -101,7 +117,8 @@ nil-check → delegate → return.
 | `secrets.go` | `GetSecretStorageInfo` (reports the active secret backend — Keychain / Credential Manager / Secret Service / file fallback — to drive the Settings storage indicator) and the `storeOrDelete` helper (set a secret, or delete it when cleared). Delegates to `internal/secrets`. |
 | `mfaprompt.go` | `promptMFACode` (internal callback wired into `snowflake.NewClient` via `WithPasscodePrompt`) and `SubmitMFACode` (IPC). When a passcode-authenticated MFA session loses its single connection and must re-login, `promptMFACode` emits `mfa:prompt-code` and blocks on a per-request channel until the frontend returns a fresh one-time code via `SubmitMFACode` (or it times out / is canceled). See issue #804. |
 | `logprefs.go` | `GetLogPrefs`/`GetLogPrefsLocked`/`UpdateLogPrefs`/`RevealLogFile` for file-logging preferences (`config.LogPrefs`). `applyLogPrefs` sets the runtime `slog` level (via `logger.SetLevel`) and caches the SQL-logging switches consulted by the `OnQuery` hook in `app.go`; `RevealLogFile` selects `logger.Path` in the OS file manager via the shared `filesystem.RevealInFinder` helper. Applied on startup and after each update, with IT-admin logging policy (`config.LoadAdminLogPrefs`) layered on top. |
-| `ai.go` | `ListAIModels`, `TestAIModel`, `GetAISuggestion`, `GetAIEdit`, `GetAIExplain`, `GetEditorPrefs` back-fill; delegates to `internal/ai`. Reads the API key from the OS secure store (`internal/secrets`), not `config.json`. `GetAISuggestion(prefix, schemaCtx)` hands the whole prompt assembly to `ai.BuildPrompt(prefix, schemaCtx, cfg.AI.OllamaNumCtx, cfg.AI.SchemaContextEnabled())` — the frontend builds `schemaCtx` from its own caches, and the last argument is what keeps the catalog off the wire when the user opted out. `numCtx` is passed as 0 for non-Ollama providers: `OllamaNumCtx` survives a provider switch, and a 32K window once set for Ollama must not become a 32K-char schema block for OpenAI. `GetAISchemaContextEnabled` exposes the same switch to the editor (config only, no secure-store read) so it can skip building the context at all. |
+| `ai.go` | `AIService`: stateless Wails-bound service (`ListAIModels`, `TestAIModel`, `GetAISuggestion`, `GetAISchemaContextEnabled`); delegates to `internal/ai`. Reads the API key from the OS secure store (`internal/secrets`), not `config.json`. `GetAISuggestion(prefix, schemaCtx)` hands the whole prompt assembly to `ai.BuildPrompt(prefix, schemaCtx, cfg.AI.OllamaNumCtx, cfg.AI.SchemaContextEnabled())` — the frontend builds `schemaCtx` from its own caches, and the last argument is what keeps the catalog off the wire when the user opted out. `numCtx` is passed as 0 for non-Ollama providers: `OllamaNumCtx` survives a provider switch, and a 32K window once set for Ollama must not become a 32K-char schema block for OpenAI. `GetAISchemaContextEnabled` exposes the same switch to the editor (config only, no secure-store read) so it can skip building the context at all. |
+| `fnmeta.go` | Function-catalog SQLite cache IPC (`GetFunctionSuggestions`, `GetAllFunctionNames`, `GetFunctionTooltip`); reads `a.fnStore` (`internal/fnmeta`). |
 | `shell.go` | Embedded terminal (PTY): `GetAvailableShells`, `StartShell`, `StopShell`, `WriteShell`, `ResizeShell`. Contains PTY goroutine; emits `shell:data` events. |
 | `users.go` | User/role management IPC: `ListUsers`, `GetUserDDL`, `AlterUserProperty`, plus the non-property `ALTER USER` action delegators `ResetUserPassword` (returns Snowflake's status row — the single-use reset URL — so the UI can show it copyably), `RenameUser`, `AbortAllUserQueries`, `ListUserMfaMethods` (`SHOW MFA METHODS FOR USER` — the enrolled-factor list backing MFA removal; the `name` column is the removal identifier, not the factor `type`; the FOR USER clause needs ACCOUNTADMIN) / `RemoveUserMfaMethod`, `Set/UnsetUserPolicy`, `Set/UnsetUserTags`, `Add/RemoveUserDelegatedAuth` (all delegate to `internal/users`), `GetUserTagReferences` (`INFORMATION_SCHEMA.TAG_REFERENCES` object domain USER) and `GetUserPolicyReferences` (`INFORMATION_SCHEMA.POLICY_REFERENCES`, `REF_ENTITY_DOMAIN => 'USER'` — the immediate-consistency source for a user's attached authentication/password/session policies, since DESCRIBE USER omits them; both back removable chips in the modal). USER is account-level, so both run inside a resolved database via the shared `accountLevelFuncDatabase` helper (session's current database, else any accessible one — common for account admins), plus key generation `CheckAvailableKeyTools` / `GenerateKeyPair` (delegates to `internal/keypair`). RSA public keys are registered through `AlterUserProperty(name, "rsaPublicKey"\|"rsaPublicKey2", value)` — there is no separate set-public-key IPC. |
 | `tasks.go` | Task graph queries and run-history IPC; delegates to `internal/tasks`. |
@@ -195,9 +212,9 @@ package:
 ### IPC flow
 
 ```
-Frontend bindings/thaw/internal/app/app.ts
+Frontend bindings/thaw/internal/app/{app,filesystemservice,gitservice,settingsservice,aiservice,mcpservice,updaterservice}.ts
    ↓  Wails v3 runtime (@wailsio/runtime)
-*App method in internal/app/<domain>.go
+Bound service method in internal/app/<domain>.go
    ↓  nil-check
 domain-package func(ctx, *snowflake.Client, …)
    ↓

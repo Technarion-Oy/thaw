@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, Modal, Switch, Tooltip, Typography, message } from "antd";
 import { LockOutlined } from "@ant-design/icons";
-import { GetFeatureFlags, SaveFeatureFlags } from "../../../bindings/thaw/internal/app/app";
+import { GetFeatureFlags, SaveFeatureFlags } from "../../../bindings/thaw/internal/app/settingsservice";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import type * as config from "../../../bindings/thaw/internal/config/models";
 

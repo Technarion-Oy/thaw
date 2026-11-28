@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Typography } from "antd";
 import { LockOutlined, WarningOutlined } from "@ant-design/icons";
-import { GetSecretStorageInfo } from "../../../bindings/thaw/internal/app/app";
+import { GetSecretStorageInfo } from "../../../bindings/thaw/internal/app/settingsservice";
 import * as secrets from "../../../bindings/thaw/internal/secrets/models";
 
 const { Text } = Typography;

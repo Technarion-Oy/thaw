@@ -4,16 +4,34 @@ package app
 
 import (
 	"fmt"
+	"sync"
 
 	"thaw/internal/config"
 	"thaw/internal/secrets"
 	"thaw/internal/sysinfo"
 )
 
+// SettingsService exposes application configuration, feature flags,
+// editor/notebook/session/file-watch preferences, logging preferences, and
+// secret storage info as a Wails-bound service.
+type SettingsService struct {
+	app *App
+
+	// Effective file-logging preferences (with IT-admin policy applied),
+	// consulted by the OnQuery hook to decide whether to write SQL to thaw.log.
+	logPrefsMu sync.RWMutex
+	logPrefs   config.LogPrefs
+}
+
+// NewSettingsService creates a SettingsService backed by app.
+func NewSettingsService(app *App) *SettingsService {
+	return &SettingsService{app: app}
+}
+
 // GetAIConfig returns the persisted AI provider settings. The API key is read
 // from the OS secure store (not config.json) and populated onto the returned
 // struct so the Settings UI can show it.
-func (a *App) GetAIConfig() config.AIConfig {
+func (s *SettingsService) GetAIConfig() config.AIConfig {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.AIConfig{}
@@ -36,7 +54,7 @@ func (a *App) GetAIConfig() config.AIConfig {
 // UI can surface, leaving the previously stored key and config.json untouched —
 // so a just-changed key is never silently dropped while a stale value lingers in
 // the store.
-func (a *App) SaveAIConfig(aiCfg config.AIConfig) error {
+func (s *SettingsService) SaveAIConfig(aiCfg config.AIConfig) error {
 	if err := storeOrDelete(secrets.KeyAIAPIKey, aiCfg.APIKey); err != nil {
 		return fmt.Errorf("failed to store the AI API key in the OS secure store: %w", err)
 	}
@@ -49,13 +67,13 @@ func (a *App) SaveAIConfig(aiCfg config.AIConfig) error {
 // GetSystemRAMGB returns the total physical RAM in gigabytes (rounded down).
 // Returns 0 if the value cannot be determined (e.g. unsupported platform).
 // Used by the frontend to suggest a sensible Ollama context-window size.
-func (a *App) GetSystemRAMGB() int {
+func (s *SettingsService) GetSystemRAMGB() int {
 	return sysinfo.MemoryGB()
 }
 
 // GetEditorPrefs returns the persisted SQL editor formatting preferences.
 // Returns sensible defaults when the config does not exist yet.
-func (a *App) GetEditorPrefs() config.EditorPrefs {
+func (s *SettingsService) GetEditorPrefs() config.EditorPrefs {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.DefaultEditorPrefs()
@@ -64,7 +82,7 @@ func (a *App) GetEditorPrefs() config.EditorPrefs {
 }
 
 // SaveEditorPrefs persists SQL editor formatting preferences to disk.
-func (a *App) SaveEditorPrefs(prefs config.EditorPrefs) error {
+func (s *SettingsService) SaveEditorPrefs(prefs config.EditorPrefs) error {
 	return config.Update(func(cfg *config.AppConfig) error {
 		cfg.Editor = prefs
 		return nil
@@ -85,17 +103,23 @@ func loadUserFeatureFlags() config.FeatureFlags {
 	return config.ForceAlwaysOnFlags(config.MigrateFlags(cfg.FeatureFlags))
 }
 
-// GetFeatureFlags returns the effective feature flag settings with IT admin
-// overrides applied on top of the user's saved preferences.
-func (a *App) GetFeatureFlags() config.FeatureFlags {
+// loadEffectiveFeatureFlags returns the effective feature flag settings with IT
+// admin overrides applied on top of the user's saved preferences.
+func loadEffectiveFeatureFlags() config.FeatureFlags {
 	user := loadUserFeatureFlags()
 	effective, _ := config.LoadAdminConfig(user)
 	return effective
 }
 
+// GetFeatureFlags returns the effective feature flag settings with IT admin
+// overrides applied on top of the user's saved preferences.
+func (s *SettingsService) GetFeatureFlags() config.FeatureFlags {
+	return loadEffectiveFeatureFlags()
+}
+
 // GetAdminLockedFlags returns a FeatureFlags mask where true means the field
 // is controlled by an IT admin configuration and cannot be changed by the user.
-func (a *App) GetAdminLockedFlags() config.FeatureFlags {
+func (s *SettingsService) GetAdminLockedFlags() config.FeatureFlags {
 	user := loadUserFeatureFlags()
 	_, locked := config.LoadAdminConfig(user)
 	return locked
@@ -105,7 +129,7 @@ func (a *App) GetAdminLockedFlags() config.FeatureFlags {
 // Admin-locked fields in flags are silently ignored — the admin value is
 // preserved so a rogue client cannot bypass IT policy.
 // Initialized is always set to true so subsequent loads use the saved values.
-func (a *App) SaveFeatureFlags(flags config.FeatureFlags) error {
+func (s *SettingsService) SaveFeatureFlags(flags config.FeatureFlags) error {
 	flags.Initialized = true
 
 	// Preserve admin-locked values: restore the admin-controlled fields from
@@ -119,8 +143,10 @@ func (a *App) SaveFeatureFlags(flags config.FeatureFlags) error {
 	}); err != nil {
 		return err
 	}
-	a.applyFeatureFlagExclusions()
-	a.syncMenuFeatureFlags()
+	if s.app != nil {
+		s.app.applyFeatureFlagExclusions()
+		s.app.syncMenuFeatureFlags()
+	}
 	return nil
 }
 
@@ -129,7 +155,7 @@ func (a *App) SaveFeatureFlags(flags config.FeatureFlags) error {
 // feature is off. Called from startup and after SaveFeatureFlags.
 func (a *App) syncMenuFeatureFlags() {
 	if a.setMenuFeatureFlags != nil {
-		a.setMenuFeatureFlags(a.GetFeatureFlags())
+		a.setMenuFeatureFlags(loadEffectiveFeatureFlags())
 	}
 }
 
@@ -142,7 +168,7 @@ func (a *App) applyFeatureFlagExclusions() {
 	if client == nil {
 		return
 	}
-	flags := a.GetFeatureFlags()
+	flags := loadEffectiveFeatureFlags()
 	excl := make(map[string]bool)
 	if !flags.DbtProjectBrowser {
 		excl["DBT PROJECT"] = true
@@ -152,7 +178,7 @@ func (a *App) applyFeatureFlagExclusions() {
 
 // GetNotebookPrefs returns the persisted notebook editor preferences.
 // Returns sensible defaults when the config does not exist yet.
-func (a *App) GetNotebookPrefs() config.NotebookPrefs {
+func (s *SettingsService) GetNotebookPrefs() config.NotebookPrefs {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.DefaultNotebookPrefs()
@@ -165,7 +191,7 @@ func (a *App) GetNotebookPrefs() config.NotebookPrefs {
 }
 
 // SaveNotebookPrefs persists notebook editor preferences to disk.
-func (a *App) SaveNotebookPrefs(prefs config.NotebookPrefs) error {
+func (s *SettingsService) SaveNotebookPrefs(prefs config.NotebookPrefs) error {
 	return config.Update(func(cfg *config.AppConfig) error {
 		cfg.NotebookPrefs = prefs
 		return nil
@@ -175,7 +201,7 @@ func (a *App) SaveNotebookPrefs(prefs config.NotebookPrefs) error {
 // GetFileWatchConfig returns the persisted file-watcher controls, with
 // unconfigured fields (notably a never-set exclude-glob list) backfilled from
 // the defaults so the Preferences UI shows the effective values.
-func (a *App) GetFileWatchConfig() config.FileWatchConfig {
+func (s *SettingsService) GetFileWatchConfig() config.FileWatchConfig {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.DefaultFileWatchConfig()
@@ -191,7 +217,7 @@ func (a *App) GetFileWatchConfig() config.FileWatchConfig {
 // nil "unconfigured" sentinel so saving the modal unchanged doesn't pin today's
 // defaults and forfeit exclude patterns added in future releases (see
 // config.CollapseDefaultExcludeGlobs).
-func (a *App) SaveFileWatchConfig(fw config.FileWatchConfig) error {
+func (s *SettingsService) SaveFileWatchConfig(fw config.FileWatchConfig) error {
 	fw = config.ValidateFileWatchConfig(fw)
 	fw = config.CollapseDefaultExcludeGlobs(fw)
 	return config.Update(func(cfg *config.AppConfig) error {
@@ -202,13 +228,13 @@ func (a *App) SaveFileWatchConfig(fw config.FileWatchConfig) error {
 
 // GetDefaultFileWatchConfig returns the out-of-the-box file-watcher controls
 // (for the Preferences "Reset to Defaults" button).
-func (a *App) GetDefaultFileWatchConfig() config.FileWatchConfig {
+func (s *SettingsService) GetDefaultFileWatchConfig() config.FileWatchConfig {
 	return config.DefaultFileWatchConfig()
 }
 
 // GetSessionConfig returns the persisted session management configuration.
 // Zero-value fields are backfilled with CPU-based defaults.
-func (a *App) GetSessionConfig() config.SessionConfig {
+func (s *SettingsService) GetSessionConfig() config.SessionConfig {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.DefaultSessionConfig()
@@ -231,7 +257,7 @@ func (a *App) GetSessionConfig() config.SessionConfig {
 }
 
 // SaveSessionConfig persists session management settings and applies them at runtime.
-func (a *App) SaveSessionConfig(sc config.SessionConfig) error {
+func (s *SettingsService) SaveSessionConfig(sc config.SessionConfig) error {
 	// Validate and clamp values to valid ranges.
 	sc = config.ValidateSessionConfig(sc)
 
@@ -241,20 +267,25 @@ func (a *App) SaveSessionConfig(sc config.SessionConfig) error {
 	}); err != nil {
 		return err
 	}
-	a.applySessionConfig(sc)
+	if s.app != nil {
+		s.app.applySessionConfig(sc)
+	}
 	return nil
 }
 
 // GetDefaultSessionConfig returns the CPU-based default values (for the Reset button).
-func (a *App) GetDefaultSessionConfig() config.SessionConfig {
+func (s *SettingsService) GetDefaultSessionConfig() config.SessionConfig {
 	return config.DefaultSessionConfig()
 }
 
 // GetSessionInitMode returns the current session initialization mode ("lazy" or "eager").
-func (a *App) GetSessionInitMode() string {
-	a.sessionConfigMu.RLock()
-	mode := a.sessionInitMode
-	a.sessionConfigMu.RUnlock()
+func (s *SettingsService) GetSessionInitMode() string {
+	if s.app == nil {
+		return "lazy"
+	}
+	s.app.sessionConfigMu.RLock()
+	mode := s.app.sessionInitMode
+	s.app.sessionConfigMu.RUnlock()
 	if mode == "" {
 		return "lazy"
 	}

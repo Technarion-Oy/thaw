@@ -9,9 +9,8 @@ import {
   UploadOutlined, FolderOpenOutlined, CheckCircleOutlined,
   CloseOutlined, FileOutlined, SettingOutlined,
 } from "@ant-design/icons";
-import {
-  ImportTableData, PickDataFilesByFormat, ReadFileHead, ListFileFormats,
-} from "../../../bindings/thaw/internal/app/app";
+import { ImportTableData, ListFileFormats } from "../../../bindings/thaw/internal/app/app";
+import { PickDataFilesByFormat, ReadFileHead } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type * as fileformat from "../../../bindings/thaw/internal/fileformat/models";
 import FileFormatFields, { BASE_DEFAULTS } from "../database/FileFormatFields";
