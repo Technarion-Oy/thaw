@@ -7,10 +7,19 @@ import { Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Div
 import { CloudServerOutlined, FolderOpenOutlined, SaveOutlined, CopyOutlined, DeleteOutlined, StarOutlined, PlusOutlined, EditOutlined } from "@ant-design/icons";
 import UserAgreementModal from "./UserAgreementModal";
 import {
-  Connect, CancelConnect, LoadSnowflakeCLIConfig,
-  GetSnowflakeCLIConfigPath, PickSnowflakeCLIConfigPath, PickPrivateKeyFile,
-  SaveProfile, DeleteProfile, CloneProfile, SetDefaultProfile, ClearDefaultProfile, RenameProfile,
+  Connect,
+  CancelConnect,
+  LoadSnowflakeCLIConfig,
+  GetSnowflakeCLIConfigPath,
+  PickSnowflakeCLIConfigPath,
+  SaveProfile,
+  DeleteProfile,
+  CloneProfile,
+  SetDefaultProfile,
+  ClearDefaultProfile,
+  RenameProfile,
 } from "../../../bindings/thaw/internal/app/app";
+import { PickPrivateKeyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models";
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";
 import { invalidateModelsCache } from "../model/ModelSourcePicker";

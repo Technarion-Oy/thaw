@@ -15,7 +15,8 @@ import {
   GlobalOutlined, CopyOutlined,
 } from "@ant-design/icons";
 import { useGitStore } from "../../store/gitStore";
-import { PickDirectory, GitInitWithRemote, GitCancelOAuth } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
+import { GitInitWithRemote, GitCancelOAuth } from "../../../bindings/thaw/internal/app/gitservice";
 import { BrowserOpenURL, ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
 import ChangesView from "./ChangesView";
 

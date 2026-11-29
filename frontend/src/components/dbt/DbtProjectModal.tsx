@@ -20,13 +20,12 @@ import { FolderOpenOutlined, LinkOutlined } from "@ant-design/icons";
 import {
   CreateDbtProject,
   GetDatabaseCrossDeps,
-  GetGitConfig,
   GetSchemaCrossDeps,
   ListDatabases,
-  ListDirectory,
   ListUserSchemas,
-  PickDirectory,
 } from "../../../bindings/thaw/internal/app/app";
+import { GetGitConfig } from "../../../bindings/thaw/internal/app/gitservice";
+import { ListDirectory, PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as dbt from "../../../bindings/thaw/internal/dbt/models";
 
 const { Text } = Typography;

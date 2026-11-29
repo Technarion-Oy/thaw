@@ -119,13 +119,13 @@ These are summarized here; full detail lives in [`docs/concepts/patterns.md`](do
 
 ### Adding a Go → frontend IPC method
 
-1. Add a public method on `*App` (receiver `a *App`) in the `internal/app/<domain>.go` file matching its domain (query methods → `query.go`, object listing → `objects.go`). All files in `internal/app/` are `package app`, so methods bind regardless of file.
+1. Add a public method on the bound service struct in `internal/app/<domain>.go` matching its domain: `*FilesystemService` (`filesystem.go`), `*GitService` (`git.go`), `*SettingsService` (`config.go`, `logprefs.go`, `secrets.go`), `*AIService` (`ai.go`), `*MCPService` (`mcp.go`, `editorcontext.go`, `openform.go`), `*UpdaterService` (`updater.go`), or `*App` for domains not yet split out (e.g. `query.go`, `objects.go`).
 2. Run `wails3 generate bindings -ts -i -clean=true` to regenerate `frontend/bindings/`.
-3. Import from `"../../../bindings/thaw/internal/app/app"` in the component.
+3. Import from `"../../../bindings/thaw/internal/app/<service>"` in the component (e.g. `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, or `app`).
 
 ### Thin-delegator pattern
 
-`*App` methods should be **thin delegators**: a nil-check (`apperrors.ErrNotConnected`), a single call into a domain package, and a return. All real logic — SQL string building, `snowflake.QueryResult` parsing, validation, key generation — lives in `internal/<domain>` packages so it is unit-testable without a live connection.
+Bound IPC methods in `internal/app/` should be **thin delegators**: a nil-check (`apperrors.ErrNotConnected`), a single call into a domain package, and a return. All real logic — SQL string building, `snowflake.QueryResult` parsing, validation, key generation — lives in `internal/<domain>` packages so it is unit-testable without a live connection.
 
 ```go
 // internal/app/warehouse.go — thin delegator

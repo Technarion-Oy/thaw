@@ -15,7 +15,8 @@ import {
 } from "@tanstack/react-table";
 import { sortableGridFeatures, type SortableGridFeatures } from "../../utils/tableFeatures";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ListStageFiles, RemoveStageFiles, DownloadFileFromStage, PickDirectory } from "../../../bindings/thaw/internal/app/app";
+import { ListStageFiles, RemoveStageFiles, DownloadFileFromStage } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { formatBytes } from "../../utils/formatBytes";
 import type * as stage from "../../../bindings/thaw/internal/stage/models";
 

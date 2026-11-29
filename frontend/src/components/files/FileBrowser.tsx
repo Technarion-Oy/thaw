@@ -42,8 +42,8 @@ import {
   CreateDirectory,
   CreateFile,
   DuplicateFile,
-  GitGetHeadFileContent,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/filesystemservice";
+import { GitGetHeadFileContent } from "../../../bindings/thaw/internal/app/gitservice";
 import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
 import { useGitStore } from "../../store/gitStore";
 import { sigilColor, deriveNewAndPartial } from "../git/gitStatusUtil";

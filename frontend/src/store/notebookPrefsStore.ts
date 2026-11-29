@@ -3,7 +3,7 @@
 // @thaw-domain: Snowpark & Developer Workflows
 
 import { create } from "zustand";
-import { GetNotebookPrefs } from "../../bindings/thaw/internal/app/app";
+import { GetNotebookPrefs } from "../../bindings/thaw/internal/app/settingsservice";
 import type * as config from "../../bindings/thaw/internal/config/models";
 
 interface NotebookPrefsState {

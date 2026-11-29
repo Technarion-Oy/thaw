@@ -3,6 +3,7 @@
 package app
 
 import (
+	"thaw/internal/filesystem"
 	"thaw/internal/querylog"
 )
 
@@ -59,5 +60,5 @@ func (a *App) PickQueryLogExportFile(defaultName string) string {
 // the already-formatted export blob regardless of the surrounding layout. See
 // issue #804 F1.
 func (a *App) ExportQueryLog(path, content string) error {
-	return a.SaveFile(path, redactSQLSecrets(content))
+	return filesystem.WriteFile(path, redactSQLSecrets(content))
 }

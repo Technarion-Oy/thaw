@@ -18,9 +18,6 @@ import * as agent$0 from "../agent/models.js";
 import * as aggregationpolicy$0 from "../aggregationpolicy/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as ai$0 from "../ai/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as alert$0 from "../alert/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -81,16 +78,10 @@ import * as externaltable$0 from "../externaltable/models.js";
 import * as fileformat$0 from "../fileformat/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as filesystem$0 from "../filesystem/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as fnmeta$0 from "../fnmeta/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as gateway$0 from "../gateway/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as gitrepo$0 from "../gitrepo/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as hybridtable$0 from "../hybridtable/models.js";
@@ -171,9 +162,6 @@ import * as rowaccesspolicy$0 from "../rowaccesspolicy/models.js";
 import * as secret$0 from "../secret/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as secrets$0 from "../secrets/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as semanticview$0 from "../semanticview/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -228,9 +216,6 @@ import * as tasks$0 from "../tasks/models.js";
 import * as udf$0 from "../udf/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as updater$0 from "../updater/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as users$0 from "../users/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -264,15 +249,6 @@ export function AcceptLicense(): $CancellablePromise<void> {
  */
 export function AddBackup(backupSetName: string, bsDb: string, bsSchema: string): $CancellablePromise<void> {
     return $Call.ByID(449990129, backupSetName, bsDb, bsSchema);
-}
-
-/**
- * AddRecentDir prepends dir to the shared recent-folders list (newest first,
- * deduped, capped) with an atomic read-modify-write, so a concurrent update from
- * another window in this process isn't lost to a stale snapshot. Returns the list.
- */
-export function AddRecentDir(dir: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(602775767, dir);
 }
 
 /**
@@ -1649,16 +1625,6 @@ export function CheckAvailableKeyTools(): $CancellablePromise<string[] | null> {
     return $Call.ByID(877345189);
 }
 
-/**
- * CheckForUpdate performs an on-demand update check (Help → Check for Updates…).
- * It always hits the network so the user gets a fresh answer, persists the
- * result to the config cache, and returns it. A network/proxy failure is
- * returned as an error for the frontend to surface as "couldn't check".
- */
-export function CheckForUpdate(): $CancellablePromise<updater$0.CheckResult> {
-    return $Call.ByID(2414711062);
-}
-
 export function CheckPythonSyntax(tabId: string, code: string, mode: string): $CancellablePromise<snowpark$0.NotebookSyntaxError[] | null> {
     return $Call.ByID(1576722269, tabId, code, mode);
 }
@@ -1701,34 +1667,10 @@ export function ClearObjectCacheForDatabase(database: string): $CancellablePromi
 }
 
 /**
- * ClearOpenFormState marks no form as open. Called on dialog unmount.
- */
-export function ClearOpenFormState(): $CancellablePromise<void> {
-    return $Call.ByID(1407404732);
-}
-
-/**
  * ClearQueryLog removes all entries from the session query log.
  */
 export function ClearQueryLog(): $CancellablePromise<void> {
     return $Call.ByID(736221179);
-}
-
-/**
- * ClearQueryResult removes the result summary for a tab without
- * affecting its SQL content. Called by the frontend when a new query
- * starts executing, so that MCP clients don't see stale results from
- * a previous execution.
- */
-export function ClearQueryResult(tabID: string): $CancellablePromise<void> {
-    return $Call.ByID(2754156098, tabID);
-}
-
-/**
- * ClearRecentDirs empties the shared recent-folders list.
- */
-export function ClearRecentDirs(): $CancellablePromise<void> {
-    return $Call.ByID(3868581370);
 }
 
 /**
@@ -1762,14 +1704,6 @@ export function CloseTabSession(tabId: string): $CancellablePromise<void> {
  */
 export function Connect(params: snowflake$0.ConnectParams): $CancellablePromise<void> {
     return $Call.ByID(3232642006, params);
-}
-
-/**
- * CopyFile copies srcPath to dstPath (both inside the export directory). srcPath
- * may be a file or a directory; dstPath must not already exist. Returns the new path.
- */
-export function CopyFile(srcPath: string, dstPath: string): $CancellablePromise<string> {
-    return $Call.ByID(1262636059, srcPath, dstPath);
 }
 
 /**
@@ -1814,25 +1748,10 @@ export function CreateDbtProject(req: dbt$0.CreateRequest, schemasMap: { [_ in s
 }
 
 /**
- * CreateDirectory creates a new directory at path, including any necessary parents.
- * The path must be inside the configured export directory.
- */
-export function CreateDirectory(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1724466031, path);
-}
-
-/**
  * CreateExternalAccessIntegration builds and executes a CREATE EXTERNAL ACCESS INTEGRATION DDL.
  */
 export function CreateExternalAccessIntegration(params: integrations$0.ExternalAccessIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(2502827905, params);
-}
-
-/**
- * CreateFile creates an empty file at path. The path must be inside the export directory.
- */
-export function CreateFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1706571858, path);
 }
 
 /**
@@ -1896,21 +1815,6 @@ export function DebugNotebookCell(tabId: string, cellId: string, code: string): 
  */
 export function DeclineLicense(): $CancellablePromise<void> {
     return $Call.ByID(3092025453);
-}
-
-/**
- * DeleteDirectory removes the directory at path and all its contents.
- * The path must be inside the configured export directory.
- */
-export function DeleteDirectory(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3105726618, path);
-}
-
-/**
- * DeleteFile removes the file at path. The path must be inside the configured export directory.
- */
-export function DeleteFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3396811733, path);
 }
 
 /**
@@ -2228,14 +2132,6 @@ export function DropTaskTree(database: string, schema: string, taskName: string)
 }
 
 /**
- * DuplicateFile creates a copy of the file at path in the same directory with a unique name.
- * Returns the full path of the new copy.
- */
-export function DuplicateFile(path: string): $CancellablePromise<string> {
-    return $Call.ByID(1797501063, path);
-}
-
-/**
  * EnableTaskDependents resumes the named task and all of its descendants.
  * Tasks are resumed in leaf-first (post-order) so that children are active
  * before their parent, which Snowflake requires when enabling a task graph.
@@ -2473,43 +2369,6 @@ export function GenerateMigrationScript(items: migration$0.MigrationDiffItem[] |
 }
 
 /**
- * GetAIConfig returns the persisted AI provider settings. The API key is read
- * from the OS secure store (not config.json) and populated onto the returned
- * struct so the Settings UI can show it.
- */
-export function GetAIConfig(): $CancellablePromise<config$0.AIConfig> {
-    return $Call.ByID(3184990724);
-}
-
-/**
- * GetAISchemaContextEnabled reports whether inline completions may send the
- * schema block. The editor reads it to skip building the context entirely when
- * the user has it off — the backend drops it either way, but the resolution IPCs
- * are wasted latency for exactly the users who declined the feature.
- * 
- * Deliberately not part of GetAIConfig: that one hydrates the API key from the
- * OS secure store, and this runs on the inline-completion path.
- */
-export function GetAISchemaContextEnabled(): $CancellablePromise<boolean> {
-    return $Call.ByID(3329899645);
-}
-
-/**
- * GetAISuggestion calls the configured AI provider and returns an inline SQL
- * completion for the given prefix text. Returns an empty string when AI is
- * disabled, when no API key is set (non-Ollama), or when the provider returns an error.
- * 
- * schemaCtx carries the objects the current statement references with their
- * cached columns and foreign keys; it is rendered in front of the prompt so the
- * model completes against real column names instead of inventing them. It is
- * built from frontend caches (never fetched) and ignored unless
- * cfg.AI.SchemaContextEnabled() — see that method for the unset case.
- */
-export function GetAISuggestion(prefix: string, schemaCtx: ai$0.SchemaContext): $CancellablePromise<string> {
-    return $Call.ByID(3239584838, prefix, schemaCtx);
-}
-
-/**
  * GetAccountParameters returns the account-level parameters from
  * SHOW PARAMETERS IN ACCOUNT. Read-only: altering account parameters requires
  * ACCOUNTADMIN and ALTER ACCOUNT SET. Unprivileged roles may see limited or no
@@ -2517,14 +2376,6 @@ export function GetAISuggestion(prefix: string, schemaCtx: ai$0.SchemaContext): 
  */
 export function GetAccountParameters(): $CancellablePromise<snowflake$0.SessionParam[] | null> {
     return $Call.ByID(1060818027);
-}
-
-/**
- * GetAdminLockedFlags returns a FeatureFlags mask where true means the field
- * is controlled by an IT admin configuration and cannot be changed by the user.
- */
-export function GetAdminLockedFlags(): $CancellablePromise<config$0.FeatureFlags> {
-    return $Call.ByID(3007029908);
 }
 
 /**
@@ -2727,21 +2578,6 @@ export function GetDatabaseTableSummary(dbName: string): $CancellablePromise<tab
 }
 
 /**
- * GetDefaultFileWatchConfig returns the out-of-the-box file-watcher controls
- * (for the Preferences "Reset to Defaults" button).
- */
-export function GetDefaultFileWatchConfig(): $CancellablePromise<config$0.FileWatchConfig> {
-    return $Call.ByID(1144399320);
-}
-
-/**
- * GetDefaultSessionConfig returns the CPU-based default values (for the Reset button).
- */
-export function GetDefaultSessionConfig(): $CancellablePromise<config$0.SessionConfig> {
-    return $Call.ByID(107717425);
-}
-
-/**
  * GetDynamicTableRefreshHistory returns recent refreshes of a dynamic table from
  * INFORMATION_SCHEMA.DYNAMIC_TABLE_REFRESH_HISTORY() over the last days days (max 7).
  */
@@ -2756,14 +2592,6 @@ export function GetDynamicTableRefreshHistory(database: string, schema: string, 
  */
 export function GetERDiagramData(database: string): $CancellablePromise<snowflake$0.ERDiagramData> {
     return $Call.ByID(1802572656, database);
-}
-
-/**
- * GetEditorPrefs returns the persisted SQL editor formatting preferences.
- * Returns sensible defaults when the config does not exist yet.
- */
-export function GetEditorPrefs(): $CancellablePromise<config$0.EditorPrefs> {
-    return $Call.ByID(2597791609);
 }
 
 /**
@@ -2788,23 +2616,6 @@ export function GetEventTableParameters(database: string, schema: string, name: 
  */
 export function GetExternalFunctionOptions(): $CancellablePromise<externalfunction$0.BuilderOptions> {
     return $Call.ByID(3652950447);
-}
-
-/**
- * GetFeatureFlags returns the effective feature flag settings with IT admin
- * overrides applied on top of the user's saved preferences.
- */
-export function GetFeatureFlags(): $CancellablePromise<config$0.FeatureFlags> {
-    return $Call.ByID(408034565);
-}
-
-/**
- * GetFileWatchConfig returns the persisted file-watcher controls, with
- * unconfigured fields (notably a never-set exclude-glob list) backfilled from
- * the defaults so the Preferences UI shows the effective values.
- */
-export function GetFileWatchConfig(): $CancellablePromise<config$0.FileWatchConfig> {
-    return $Call.ByID(2986820275);
 }
 
 /**
@@ -2838,21 +2649,6 @@ export function GetFunctionTooltip(name: string): $CancellablePromise<fnmeta$0.F
  */
 export function GetGitCommitFilter(database: string, schema: string, repoName: string): $CancellablePromise<string> {
     return $Call.ByID(1290413955, database, schema, repoName);
-}
-
-/**
- * GetGitConfig returns the persisted git / export settings.
- * 
- * In an "Open Folder in New Window" instance (workdirOverridden), the per-repository
- * fields are corrected so this window operates on its own folder, not the shared
- * config's project: ExportDir is this window's folder, and RemoteURL/Branch are
- * blanked so git operations fall back to the live status of the actual repo at that
- * folder — otherwise a pull/push here would target (and CommitAndPush would even
- * repoint) the main window's origin. Author/export prefs/RecentDirs are
- * genuinely shared (global identity/prefs) and pass through unchanged.
- */
-export function GetGitConfig(): $CancellablePromise<config$0.GitConfig> {
-    return $Call.ByID(3808596930);
 }
 
 /**
@@ -2895,45 +2691,6 @@ export function GetLocalFilePreview(path: string, cfg: fileformat$0.FileFormatCo
 }
 
 /**
- * GetLogPrefs returns the effective file-logging preferences (persisted user
- * values with IT-admin policy applied). An empty LogLevel is returned verbatim,
- * not backfilled to a concrete level: it is the "use the build default"
- * sentinel (debug in dev builds, info in production), and the modal renders it
- * as an explicit "Use build default" choice. Backfilling here would let the
- * synthesized level round-trip back through Save and silently pin the level,
- * defeating the sentinel that ValidateLogPrefs / logger.SetLevel preserve.
- */
-export function GetLogPrefs(): $CancellablePromise<config$0.LogPrefs> {
-    return $Call.ByID(4005954000);
-}
-
-/**
- * GetLogPrefsLocked returns a mask where true means the field is controlled by
- * an IT-admin logging policy and cannot be changed by the user. The mask
- * depends only on admin policy, not on the user's saved values, so no config
- * read is needed (and there's no fallback to reconcile with loadEffectiveLogPrefs).
- */
-export function GetLogPrefsLocked(): $CancellablePromise<config$0.LogPrefsLocked> {
-    return $Call.ByID(616840246);
-}
-
-/**
- * GetMCPSessionConfig returns the MCP client configuration JSON block for the
- * named running session, suitable for pasting into an external MCP client. The
- * block carries the session's per-session auth token, so it is a secret — it
- * must be treated like a credential.
- * 
- * The token is placed in an "Authorization: Bearer" header rather than the URL
- * query string. Query-string tokens can leak into local proxy logs, process
- * listings (ps aux), and shell history; a header keeps the secret out of the
- * URL. The tokenGuard middleware still accepts a "?token=<token>" URL, so a
- * client that can only pass credentials in the URL can append it as a fallback.
- */
-export function GetMCPSessionConfig(label: string): $CancellablePromise<string> {
-    return $Call.ByID(2738293994, label);
-}
-
-/**
  * GetMaskingPolicyReferences returns the columns to which the given masking
  * policy is currently applied, by querying
  * SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES filtered to POLICY_KIND =
@@ -2951,14 +2708,6 @@ export function GetNotebookCompletions(tabId: string, code: string, line: number
 
 export function GetNotebookHover(tabId: string, code: string, line: number, col: number): $CancellablePromise<string> {
     return $Call.ByID(1543342709, tabId, code, line, col);
-}
-
-/**
- * GetNotebookPrefs returns the persisted notebook editor preferences.
- * Returns sensible defaults when the config does not exist yet.
- */
-export function GetNotebookPrefs(): $CancellablePromise<config$0.NotebookPrefs> {
-    return $Call.ByID(3797269105);
 }
 
 /**
@@ -3093,14 +2842,6 @@ export function GetPipeCopyHistory(database: string, schema: string, name: strin
  */
 export function GetPipeStatus(database: string, schema: string, name: string): $CancellablePromise<string> {
     return $Call.ByID(141653986, database, schema, name);
-}
-
-/**
- * GetPlatformOS returns the current OS identifier (darwin, windows, linux)
- * so the frontend can display platform-appropriate labels.
- */
-export function GetPlatformOS(): $CancellablePromise<string> {
-    return $Call.ByID(2274021337);
 }
 
 /**
@@ -3251,16 +2992,6 @@ export function GetSchemaRetentionDays(database: string, schema: string): $Cance
 }
 
 /**
- * GetSecretStorageInfo reports where Thaw stores its secrets on this OS, so the
- * Settings UI can show an accurate indicator ("Stored in macOS Keychain", or a
- * warning when the plaintext file fallback is active) driven by the backend
- * rather than frontend platform guessing.
- */
-export function GetSecretStorageInfo(): $CancellablePromise<secrets$0.Info> {
-    return $Call.ByID(2526747065);
-}
-
-/**
  * GetServiceContainers returns the per-instance container status for the given
  * service via SHOW SERVICE CONTAINERS IN SERVICE (the supported replacement for
  * the deprecated SYSTEM$GET_SERVICE_STATUS). The raw QueryResult is returned so
@@ -3284,14 +3015,6 @@ export function GetServiceLogs(database: string, schema: string, name: string, c
 }
 
 /**
- * GetSessionConfig returns the persisted session management configuration.
- * Zero-value fields are backfilled with CPU-based defaults.
- */
-export function GetSessionConfig(): $CancellablePromise<config$0.SessionConfig> {
-    return $Call.ByID(1704849878);
-}
-
-/**
  * GetSessionContext returns the currently active role, warehouse, database and
  * schema for the given tab's isolated session.
  * Fast path: if the tab session hasn't been created yet but the shared client
@@ -3300,13 +3023,6 @@ export function GetSessionConfig(): $CancellablePromise<config$0.SessionConfig> 
  */
 export function GetSessionContext(tabId: string): $CancellablePromise<snowflake$0.SessionContext> {
     return $Call.ByID(3083090731, tabId);
-}
-
-/**
- * GetSessionInitMode returns the current session initialization mode ("lazy" or "eager").
- */
-export function GetSessionInitMode(): $CancellablePromise<string> {
-    return $Call.ByID(2011923313);
 }
 
 /**
@@ -3380,15 +3096,6 @@ export function GetStageFilePreview(stagePath: string, cfg: fileformat$0.FileFor
  */
 export function GetStorageLifecyclePolicyReferences(database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(2773994759, database, schema, name);
-}
-
-/**
- * GetSystemRAMGB returns the total physical RAM in gigabytes (rounded down).
- * Returns 0 if the value cannot be determined (e.g. unsupported platform).
- * Used by the frontend to suggest a sensible Ollama context-window size.
- */
-export function GetSystemRAMGB(): $CancellablePromise<number> {
-    return $Call.ByID(1679661434);
 }
 
 /**
@@ -3557,204 +3264,6 @@ export function GetWarehouseParameters(name: string): $CancellablePromise<snowfl
 }
 
 /**
- * GitCancelOAuth aborts an in-flight OAuth flow (called when the user closes the
- * auth dialog without completing it), freeing the loopback server + port 3456.
- */
-export function GitCancelOAuth(): $CancellablePromise<void> {
-    return $Call.ByID(308466937);
-}
-
-/**
- * GitCheckoutBranch checks out an existing local branch in the repository at dir.
- */
-export function GitCheckoutBranch(dir: string, branchName: string): $CancellablePromise<void> {
-    return $Call.ByID(2823845876, dir, branchName);
-}
-
-/**
- * GitCheckoutRemoteBranch creates a local branch from a remote-tracking ref and checks it out.
- * remoteName must be in "origin/<branch>" form (as returned by GitListBranches).
- */
-export function GitCheckoutRemoteBranch(dir: string, remoteName: string): $CancellablePromise<void> {
-    return $Call.ByID(2121221874, dir, remoteName);
-}
-
-/**
- * GitClone clones a remote repository into the given local path.
- * The Token field is used only in-memory and is never persisted.
- */
-export function GitClone(params: gitrepo$0.CloneParams): $CancellablePromise<void> {
-    return $Call.ByID(928284749, params);
-}
-
-/**
- * GitCommitAndPush stages all changes, commits, and pushes to the remote.
- * The Token field is used only in-memory for the push URL and is never persisted.
- */
-export function GitCommitAndPush(params: gitrepo$0.PushParams): $CancellablePromise<void> {
-    return $Call.ByID(3794108454, params);
-}
-
-/**
- * GitCreateBranch creates and checks out a new branch in the repository at dir.
- */
-export function GitCreateBranch(dir: string, branchName: string): $CancellablePromise<void> {
-    return $Call.ByID(206729020, dir, branchName);
-}
-
-/**
- * GitDeleteBranch deletes a local branch. Returns an error if the branch is currently checked out.
- */
-export function GitDeleteBranch(dir: string, branchName: string): $CancellablePromise<void> {
-    return $Call.ByID(2973636227, dir, branchName);
-}
-
-/**
- * GitDeleteRemoteBranch deletes a branch on the "origin" remote (git push origin --delete <branch>).
- * branch is the short name without the "origin/" prefix.
- */
-export function GitDeleteRemoteBranch(dir: string, branch: string, token: string): $CancellablePromise<void> {
-    return $Call.ByID(3311113017, dir, branch, token);
-}
-
-/**
- * GitDiscardFile reverts a file to its HEAD state (tracked) or deletes it (untracked). Cannot be undone.
- */
-export function GitDiscardFile(dir: string, file: string): $CancellablePromise<void> {
-    return $Call.ByID(1082654316, dir, file);
-}
-
-/**
- * GitFetch updates all remote-tracking refs from "origin".
- * Pass the OAuth token so private repos are accessible; empty token tries stored credentials.
- */
-export function GitFetch(dir: string, token: string): $CancellablePromise<void> {
-    return $Call.ByID(1699035416, dir, token);
-}
-
-/**
- * GitGetHeadFileContent returns filePath's content as stored in the HEAD commit,
- * plus whether a HEAD revision exists to diff against (HasHead). Content is empty
- * for a genuinely new-but-tracked file (HasHead true) and also when there is no
- * HEAD at all (HasHead false) — file outside any repo, or a repo with no commits.
- * The frontend suppresses the git gutter when HasHead is false rather than
- * flagging every line as newly added. (#530)
- */
-export function GitGetHeadFileContent(filePath: string): $CancellablePromise<gitrepo$0.HeadFileContent> {
-    return $Call.ByID(4283114701, filePath);
-}
-
-/**
- * GitInitWithRemote initializes a git repository at dir (creating it if
- * necessary), sets origin to remoteURL, and configures the default branch.
- * The repo is left empty — ready for the user's first commit and push.
- */
-export function GitInitWithRemote(dir: string, remoteURL: string, branch: string): $CancellablePromise<void> {
-    return $Call.ByID(2521732844, dir, remoteURL, branch);
-}
-
-/**
- * GitListBranches returns all local and remote branches for the repository at dir.
- */
-export function GitListBranches(dir: string): $CancellablePromise<gitrepo$0.BranchInfo[] | null> {
-    return $Call.ByID(2090274956, dir);
-}
-
-/**
- * GitLoginWithOAuth starts the local loopback OAuth flow for the specified provider
- * ("github", "gitlab", etc.) and returns the obtained access token.
- * 
- * Rather than opening a browser, it emits the authorization URL via the
- * "git:oauth-url" event so the frontend can let the user open it in their chosen
- * browser or copy it (useful when the default browser is signed into a different
- * account). The loopback callback still completes the flow.
- */
-export function GitLoginWithOAuth(provider: string): $CancellablePromise<string> {
-    return $Call.ByID(126611072, provider);
-}
-
-/**
- * GitLookupCredentials probes OS credential stores (keychain, credential manager,
- * ~/.git-credentials, ~/.netrc) for the given remote URL.
- * The result never contains the secret — only discovery metadata safe for the UI.
- */
-export function GitLookupCredentials(remoteURL: string): $CancellablePromise<gitrepo$0.CredentialResult> {
-    return $Call.ByID(828183648, remoteURL);
-}
-
-/**
- * GitMergeBranch merges sourceBranch into the current branch in the repository at dir.
- */
-export function GitMergeBranch(dir: string, sourceBranch: string): $CancellablePromise<void> {
-    return $Call.ByID(1415338772, dir, sourceBranch);
-}
-
-/**
- * GitPull fetches and merges changes from the remote branch.
- * The Token field is used only in-memory for the pull URL and is never persisted.
- */
-export function GitPull(params: gitrepo$0.PullParams): $CancellablePromise<void> {
-    return $Call.ByID(2858579503, params);
-}
-
-/**
- * GitPushBranch pushes the given branch to "origin" without staging or committing.
- */
-export function GitPushBranch(dir: string, branch: string, token: string): $CancellablePromise<void> {
-    return $Call.ByID(2191165724, dir, branch, token);
-}
-
-/**
- * GitResetHard discards all uncommitted changes, resetting the worktree to HEAD.
- */
-export function GitResetHard(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(391379002, dir);
-}
-
-/**
- * GitStageAll stages every working-tree change (git add -A), skipping OS junk files.
- */
-export function GitStageAll(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(1551705469, dir);
-}
-
-/**
- * GitStageFile stages a single file in the working tree (git add <file>).
- */
-export function GitStageFile(dir: string, file: string): $CancellablePromise<void> {
-    return $Call.ByID(3125619656, dir, file);
-}
-
-/**
- * GitStatus returns the git status for the given directory.
- * Safe to call on any directory — non-repos return IsRepo=false without error.
- */
-export function GitStatus(dir: string): $CancellablePromise<gitrepo$0.RepoStatus> {
-    return $Call.ByID(3944699922, dir);
-}
-
-/**
- * GitUnstageAll resets the whole index to HEAD, leaving the working tree untouched.
- */
-export function GitUnstageAll(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(3792955226, dir);
-}
-
-/**
- * GitUnstageFile removes a file from the index, restoring it to HEAD (git reset HEAD -- <file>).
- */
-export function GitUnstageFile(dir: string, file: string): $CancellablePromise<void> {
-    return $Call.ByID(626667457, dir, file);
-}
-
-/**
- * GitUpdateRemoteURL sets or replaces the "origin" remote URL for the repository at dir.
- */
-export function GitUpdateRemoteURL(dir: string, remoteURL: string): $CancellablePromise<void> {
-    return $Call.ByID(3766684352, dir, remoteURL);
-}
-
-/**
  * GrantServiceRole runs GRANT SERVICE ROLE <svc>!<role> TO <grantee>.
  */
 export function GrantServiceRole(database: string, schema: string, name: string, g: service$0.ServiceRoleGrant): $CancellablePromise<void> {
@@ -3866,16 +3375,6 @@ export function IsNumeric(dataType: string): $CancellablePromise<boolean> {
  */
 export function IsQueryLogEnabled(): $CancellablePromise<boolean> {
     return $Call.ByID(1793851723);
-}
-
-/**
- * ListAIModels returns the models available for the given provider and API key.
- * Returns nil (not an error) when the key is invalid or the request fails so
- * the frontend can fall back to its static defaults.
- * ollamaPort is the Ollama server port (0 = default 11434); ignored for other providers.
- */
-export function ListAIModels(provider: string, apiKey: string, ollamaPort: number): $CancellablePromise<string[] | null> {
-    return $Call.ByID(3065051424, provider, apiKey, ollamaPort);
 }
 
 /**
@@ -4062,13 +3561,6 @@ export function ListDbtProjectVersions(database: string, schema: string, name: s
 }
 
 /**
- * ListDirectory returns the direct children of path (dirs first, then files).
- */
-export function ListDirectory(path: string): $CancellablePromise<filesystem$0.FileEntry[] | null> {
-    return $Call.ByID(2190761995, path);
-}
-
-/**
  * ListDroppedDatabases returns databases that are within the Time Travel
  * retention window and can be recovered with UNDROP DATABASE.
  */
@@ -4219,13 +3711,6 @@ export function ListIntegrations(kind: string): $CancellablePromise<snowflake$0.
  */
 export function ListJobServices(): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(84347687);
-}
-
-/**
- * ListMCPSessions returns a snapshot of all running MCP sessions.
- */
-export function ListMCPSessions(): $CancellablePromise<mcp$0.SessionInfo[] | null> {
-    return $Call.ByID(892678785);
 }
 
 /**
@@ -4568,22 +4053,6 @@ export function NotebookUseContext(tabId: string, role: string, warehouse: strin
 }
 
 /**
- * OpenFolderInNewInstance launches a second, independent instance of Thaw rooted
- * at dir (VS Code's "Open Folder in New Window"), passing it as --workdir=<dir>;
- * the new process treats it as a per-instance override and never writes it back to
- * the global config, so the two windows can work on different folders.
- * 
- * We deliberately re-exec the running binary directly rather than `open -n
- * Thaw.app`: on macOS `open` resolves the target through LaunchServices by bundle
- * ID, which can launch a stale or duplicate registered copy of the app (running
- * old code that ignores --workdir) instead of the build in hand. Direct exec runs
- * exactly this binary and reliably delivers argv.
- */
-export function OpenFolderInNewInstance(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(3909498416, dir);
-}
-
-/**
  * ParseClientPolicy reads a DESCRIBE CLIENT_POLICY value back into the struct.
  */
 export function ParseClientPolicy(raw: string): $CancellablePromise<authenticationpolicy$0.ClientPolicy> {
@@ -4645,64 +4114,8 @@ export function ParseWorkloadIdentityPolicy(raw: string): $CancellablePromise<au
     return $Call.ByID(3298212402, raw);
 }
 
-/**
- * PickAnyFile opens a native open-file dialog with no extension filter and
- * returns the chosen path, or "" if canceled. Passing zero filters is the only
- * way Wails sets allowsOtherFileTypes on macOS, so this is the explicit opt-in
- * for opening files other than SQL/YAML/Python. The dialog opens in the
- * configured export directory when one is set.
- */
-export function PickAnyFile(): $CancellablePromise<string> {
-    return $Call.ByID(3926888087);
-}
-
 export function PickCACertFile(): $CancellablePromise<string> {
     return $Call.ByID(3542009205);
-}
-
-/**
- * PickDataFile opens a native open-file dialog filtered to common data file
- * formats and returns the chosen path, or an empty string if the user cancels.
- */
-export function PickDataFile(): $CancellablePromise<string> {
-    return $Call.ByID(2088018639);
-}
-
-/**
- * PickDataFileByFormat opens a native open-file dialog filtered to the file
- * extensions that match the given format.
- */
-export function PickDataFileByFormat(format: string): $CancellablePromise<string> {
-    return $Call.ByID(3874693641, format);
-}
-
-/**
- * PickDataFilesByFormat opens a native open-file dialog (multi-select) filtered
- * to the extensions that match the given format. Returns the selected paths, or
- * nil if the user cancels.
- */
-export function PickDataFilesByFormat(format: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(145545534, format);
-}
-
-/**
- * PickDirectory opens a native folder-picker dialog and returns the selected path.
- * Returns an empty string if the user cancels. The dialog opens in the currently
- * opened folder when set (matching PickOpenFile/PickAnyFile); `currentWorkdir`
- * returns "" when no folder is open, which lets the OS pick the location as before.
- * CanCreateDirectories enables the "New Folder" button so the user can create a
- * fresh (empty) destination in place — e.g. a scaffold target for a template.
- */
-export function PickDirectory(): $CancellablePromise<string> {
-    return $Call.ByID(2854299668);
-}
-
-/**
- * PickFileForFormatPreview opens a native file-picker filtered to common data
- * file extensions. Returns the chosen path, or "" if the user canceled.
- */
-export function PickFileForFormatPreview(): $CancellablePromise<string> {
-    return $Call.ByID(1441231267);
 }
 
 export function PickFreezeOutputFile(): $CancellablePromise<string> {
@@ -4711,33 +4124,6 @@ export function PickFreezeOutputFile(): $CancellablePromise<string> {
 
 export function PickNotebookFile(): $CancellablePromise<string> {
     return $Call.ByID(4110195954);
-}
-
-/**
- * PickOpenFile opens a native open-file dialog filtered to SQL, YAML, Python
- * and Markdown files and returns the chosen path, or an empty string if
- * canceled. Any text file can still be opened via the "All Files" entry (or
- * PickAnyFile). The dialog opens in the configured export directory when set.
- */
-export function PickOpenFile(): $CancellablePromise<string> {
-    return $Call.ByID(1733542595);
-}
-
-/**
- * PickPrivateKeyFile opens a native open-file dialog filtered to private-key
- * files (*.p8, *.pem, *.key) for Snowflake key-pair authentication and returns
- * the chosen path, or "" if the user cancels.
- * 
- * Selecting the key through the native panel matters beyond convenience on
- * macOS: a user-driven NSOpenPanel selection grants Thaw path-scoped read
- * consent that the OS persists across launches (via the com.apple.macl extended
- * attribute on the file). That lets a key kept in a TCC-protected folder such as
- * ~/Documents, ~/Desktop, ~/Downloads or iCloud Drive load on later reconnects,
- * where a plain os.ReadFile of a hand-typed path is denied with EPERM. See the
- * "macOS TCC blocks reads of key files" note in docs/concepts/gotchas.md.
- */
-export function PickPrivateKeyFile(): $CancellablePromise<string> {
-    return $Call.ByID(4159504017);
 }
 
 export function PickPyprojectFile(): $CancellablePromise<string> {
@@ -4757,23 +4143,6 @@ export function PickRequirementsFile(): $CancellablePromise<string> {
 }
 
 /**
- * PickSaveExportFile opens a native save-file dialog with filters appropriate
- * for the requested format ("csv" or "excel") and returns the chosen path, or
- * an empty string if the user cancels.
- */
-export function PickSaveExportFile(defaultName: string, format: string): $CancellablePromise<string> {
-    return $Call.ByID(1467594908, defaultName, format);
-}
-
-/**
- * PickSaveFile opens a native save-file dialog pre-populated with defaultName
- * and returns the chosen path, or an empty string if the user cancels.
- */
-export function PickSaveFile(defaultName: string): $CancellablePromise<string> {
-    return $Call.ByID(3361299610, defaultName);
-}
-
-/**
  * PickSnowflakeCLIConfigPath opens a native file dialog to select a new
  * Snowflake CLI configuration file. The selected path is persisted and
  * used for all subsequent profile loads.
@@ -4789,21 +4158,6 @@ export function PickSnowflakeCLIConfigPath(): $CancellablePromise<string> {
  */
 export function QuoteSqlText(s: string): $CancellablePromise<string> {
     return $Call.ByID(3813522375, s);
-}
-
-/**
- * ReadFile returns the text content of the file at path.
- */
-export function ReadFile(path: string): $CancellablePromise<string> {
-    return $Call.ByID(2087825378, path);
-}
-
-/**
- * ReadFileHead returns the first maxBytes bytes of the file at path.
- * It is intended for lightweight file previews and is safe to call on large files.
- */
-export function ReadFileHead(path: string, maxBytes: number): $CancellablePromise<string> {
-    return $Call.ByID(3877325100, path, maxBytes);
 }
 
 export function ReadNotebook(path: string): $CancellablePromise<string> {
@@ -4841,14 +4195,6 @@ export function RedeployService(database: string, schema: string, name: string, 
 }
 
 /**
- * RemoveEditorTab removes all editor context state for a tab. Called by
- * the frontend when a tab is closed.
- */
-export function RemoveEditorTab(tabID: string): $CancellablePromise<void> {
-    return $Call.ByID(3125200504, tabID);
-}
-
-/**
  * RemoveStageFiles deletes files from a stage using the REMOVE command.
  */
 export function RemoveStageFiles(stageName: string, pattern: string): $CancellablePromise<void> {
@@ -4871,13 +4217,6 @@ export function RemoveUserDelegatedAuth(name: string, role: string, integration:
  */
 export function RemoveUserMfaMethod(name: string, method: string): $CancellablePromise<void> {
     return $Call.ByID(2840263790, name, method);
-}
-
-/**
- * RenameFile renames (moves) oldPath to newPath. Both must be inside the export directory.
- */
-export function RenameFile(oldPath: string, newPath: string): $CancellablePromise<void> {
-    return $Call.ByID(1814395364, oldPath, newPath);
 }
 
 /**
@@ -4936,25 +4275,6 @@ export function ResumeTaskList(database: string, schema: string, names: string[]
 }
 
 /**
- * RevealInFinder opens the platform file manager and selects the given path.
- * The path must be inside the configured export directory.
- */
-export function RevealInFinder(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3451247458, path);
-}
-
-/**
- * RevealLogFile opens the OS file manager and selects thaw.log so the user can
- * inspect or share it for support diagnostics. It delegates to the shared
- * filesystem.RevealInFinder helper (which handles the platform-specific
- * selection quirks, notably explorer's /select, comma handling on Windows).
- * logger.Path is always inside logger.Dir, satisfying the containment check.
- */
-export function RevealLogFile(): $CancellablePromise<void> {
-    return $Call.ByID(1825195975);
-}
-
-/**
  * RevokeServiceRole runs REVOKE SERVICE ROLE <svc>!<role> FROM <grantee>.
  */
 export function RevokeServiceRole(database: string, schema: string, name: string, g: service$0.ServiceRoleGrant): $CancellablePromise<void> {
@@ -4982,119 +4302,12 @@ export function RunNotebookSql(sql: string): $CancellablePromise<snowpark$0.Note
     return $Call.ByID(4101265308, sql);
 }
 
-/**
- * SaveAIConfig persists AI provider settings. The API key is written to the OS
- * secure store first; only on a confirmed successful store write does the config
- * save proceed (which scrubs the key from config.json). If the store write fails
- * (locked keychain, dbus unavailable, …) the whole save fails with an error the
- * UI can surface, leaving the previously stored key and config.json untouched —
- * so a just-changed key is never silently dropped while a stale value lingers in
- * the store.
- */
-export function SaveAIConfig(aiCfg: config$0.AIConfig): $CancellablePromise<void> {
-    return $Call.ByID(3774260869, aiCfg);
-}
-
-/**
- * SaveBinaryFile decodes the base64-encoded content and writes the raw bytes
- * to path. Used for binary export formats such as Excel (.xlsx).
- */
-export function SaveBinaryFile(path: string, base64Content: string): $CancellablePromise<void> {
-    return $Call.ByID(1335854866, path, base64Content);
-}
-
-/**
- * SaveEditorPrefs persists SQL editor formatting preferences to disk.
- */
-export function SaveEditorPrefs(prefs: config$0.EditorPrefs): $CancellablePromise<void> {
-    return $Call.ByID(518478538, prefs);
-}
-
-/**
- * SaveFeatureFlags persists feature flag settings to disk.
- * Admin-locked fields in flags are silently ignored — the admin value is
- * preserved so a rogue client cannot bypass IT policy.
- * Initialized is always set to true so subsequent loads use the saved values.
- */
-export function SaveFeatureFlags(flags: config$0.FeatureFlags): $CancellablePromise<void> {
-    return $Call.ByID(2568501228, flags);
-}
-
-/**
- * SaveFile writes content to path, creating parent directories as needed.
- */
-export function SaveFile(path: string, content: string): $CancellablePromise<void> {
-    return $Call.ByID(1050169787, path, content);
-}
-
-/**
- * SaveFileWatchConfig validates and persists the file-watcher controls. The new
- * values take effect when the watcher is next (re)started — the frontend
- * restarts it after saving so changes apply without an app restart.
- * 
- * An exclude-glob list that still equals the defaults is collapsed back to the
- * nil "unconfigured" sentinel so saving the modal unchanged doesn't pin today's
- * defaults and forfeit exclude patterns added in future releases (see
- * config.CollapseDefaultExcludeGlobs).
- */
-export function SaveFileWatchConfig(fw: config$0.FileWatchConfig): $CancellablePromise<void> {
-    return $Call.ByID(1884511956, fw);
-}
-
-/**
- * SaveGitAuthor persists the shared commit-author identity with an atomic,
- * field-scoped write, so it can't be clobbered by a stale whole-struct snapshot
- * from another window (and works identically in override windows).
- */
-export function SaveGitAuthor(name: string, email: string): $CancellablePromise<void> {
-    return $Call.ByID(960658060, name, email);
-}
-
-/**
- * SaveGitConfig persists only the per-repo/instance git fields — ExportDir,
- * RemoteURL, Branch. The genuinely-shared fields (AuthorName, AuthorEmail,
- * ExportPathTemplate, ExportOverloadNaming, RecentDirs) are each owned by a
- * dedicated atomic method (SaveGitAuthor / SaveGitExportPathTemplate /
- * SaveGitExportOverloadNaming / AddRecentDir-ClearRecentDirs) and
- * preserved from disk here, so this whole-struct call can never write a stale
- * snapshot of them back — the lost-update trap when a second window (its own
- * process) saves a shared field concurrently. The token field is never written.
- */
-export function SaveGitConfig(gitCfg: config$0.GitConfig): $CancellablePromise<void> {
-    return $Call.ByID(3215147937, gitCfg);
-}
-
-/**
- * SaveGitExportOverloadNaming persists the shared overloaded-function file
- * naming strategy — a ddl.OverloadNaming value; an unknown or empty string
- * falls back to the default at export time (atomic, field-scoped — see
- * SaveGitAuthor).
- */
-export function SaveGitExportOverloadNaming(naming: string): $CancellablePromise<void> {
-    return $Call.ByID(17257995, naming);
-}
-
-/**
- * SaveGitExportPathTemplate persists the shared export-path template (atomic,
- * field-scoped — see SaveGitAuthor).
- */
-export function SaveGitExportPathTemplate(tmpl: string): $CancellablePromise<void> {
-    return $Call.ByID(3235539204, tmpl);
-}
-
 export function SaveNotebook(path: string, content: string): $CancellablePromise<void> {
     return $Call.ByID(4095915400, path, content);
 }
 
 export function SaveNotebookBreakpoints(notebookPath: string, bps: { [_ in string]?: number[] | null } | null): $CancellablePromise<void> {
     return $Call.ByID(634139332, notebookPath, bps);
-}
-
-/**
- * SaveNotebookPrefs persists notebook editor preferences to disk.
- */
-export function SaveNotebookPrefs(prefs: config$0.NotebookPrefs): $CancellablePromise<void> {
-    return $Call.ByID(2288760114, prefs);
 }
 
 export function SavePipRegistryConfig(cfg: config$0.PipRegistryConfig): $CancellablePromise<void> {
@@ -5107,13 +4320,6 @@ export function SavePipRegistryConfig(cfg: config$0.PipRegistryConfig): $Cancell
  */
 export function SaveProfile(profile: sfconfig$0.Connection): $CancellablePromise<void> {
     return $Call.ByID(1345940038, profile);
-}
-
-/**
- * SaveSessionConfig persists session management settings and applies them at runtime.
- */
-export function SaveSessionConfig(sc: config$0.SessionConfig): $CancellablePromise<void> {
-    return $Call.ByID(106782653, sc);
 }
 
 export function SaveSnowparkCondaPython(version: string): $CancellablePromise<void> {
@@ -5150,15 +4356,6 @@ export function ScanMigrationSource(dir: string): $CancellablePromise<migration$
  */
 export function SearchAccountObjects(namePattern: string, kinds: string[] | null): $CancellablePromise<snowflake$0.SearchAccountResult> {
     return $Call.ByID(851961601, namePattern, kinds);
-}
-
-/**
- * SearchFiles walks dir recursively and returns lines matching query.
- * If useRegex is true, query is treated as a regular expression;
- * otherwise a case-insensitive substring search is performed.
- */
-export function SearchFiles(dir: string, query: string, useRegex: boolean): $CancellablePromise<filesystem$0.SearchMatch[] | null> {
-    return $Call.ByID(3357068795, dir, query, useRegex);
 }
 
 /**
@@ -5258,36 +4455,6 @@ export function StartDapProxy(): $CancellablePromise<void> {
     return $Call.ByID(1565166679);
 }
 
-/**
- * StartFileWatcher starts watching the given directory tree for changes.
- * Any existing watcher is stopped first. Change events are emitted to
- * the frontend as "fs:changed" Wails events.
- * 
- * User-configurable watcher controls (exclude globs, a distinct-directory cap,
- * optional FD-limit raising) are read from config.FileWatchConfig and applied
- * here. Failure to establish the watch is treated as non-fatal: the folder still
- * opens and works, only the auto-refresh-on-external-change convenience is lost.
- * The error is logged and swallowed so the frontend never blocks folder opening
- * on a watcher that a network drive or FD ceiling prevented from starting.
- */
-export function StartFileWatcher(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(2741620170, dir);
-}
-
-/**
- * StartMCPSession opens a dedicated Snowflake connection (inheriting the
- * current connect params) and starts an MCP server bound to it. The label
- * must be unique among running sessions; if port is 0 a free port is
- * auto-assigned starting at 9100. Credentials (port + token) are persisted
- * per label so restarting Thaw and re-launching the same label reuses the
- * same URL, keeping external AI client configs valid. The role, warehouse,
- * and secondaryRoles parameters configure optional session pinning for
- * non-metadata modes.
- */
-export function StartMCPSession(label: string, mode: string, port: number, role: string, warehouse: string, secondaryRoles: string): $CancellablePromise<mcp$0.SessionInfo> {
-    return $Call.ByID(1937601436, label, mode, port, role, warehouse, secondaryRoles);
-}
-
 export function StartNotebookSession(tabId: string): $CancellablePromise<void> {
     return $Call.ByID(1996672591, tabId);
 }
@@ -5334,20 +4501,6 @@ export function StopAllComputePoolServices(name: string, workloadTypes: string[]
 
 export function StopDapProxy(): $CancellablePromise<void> {
     return $Call.ByID(168203363);
-}
-
-/**
- * StopFileWatcher stops the current file system watcher, if any.
- */
-export function StopFileWatcher(): $CancellablePromise<void> {
-    return $Call.ByID(593608926);
-}
-
-/**
- * StopMCPSession stops the named session, closing its dedicated connection.
- */
-export function StopMCPSession(label: string): $CancellablePromise<void> {
-    return $Call.ByID(1562468728, label);
 }
 
 export function StopNotebookSession(tabId: string): $CancellablePromise<void> {
@@ -5406,18 +4559,6 @@ export function TaskHasChildren(database: string, schema: string, taskName: stri
 }
 
 /**
- * TestAIModel makes a minimal one-token API call to verify that the given
- * provider/key/model combination is valid and reachable.
- * Returns an empty string on success or a human-readable error message.
- * ollamaPort is the Ollama server port (0 = default 11434); ignored for other providers.
- * ollamaNumCtx mirrors the configured context window so the test uses the same
- * load path as real inference (important for large models like Gemma 4).
- */
-export function TestAIModel(provider: string, apiKey: string, model: string, ollamaPort: number, ollamaNumCtx: number): $CancellablePromise<string> {
-    return $Call.ByID(2755659487, provider, apiKey, model, ollamaPort, ollamaNumCtx);
-}
-
-/**
  * UndropSnapshot restores the most recently dropped snapshot of that name.
  */
 export function UndropSnapshot(database: string, schema: string, name: string): $CancellablePromise<void> {
@@ -5467,58 +4608,6 @@ export function UnsetUserTags(name: string, tagNames: string[] | null): $Cancell
  */
 export function UpdateERDesignerState(database: string, tables: mcp$0.ERDesignerTableOut[] | null): $CancellablePromise<void> {
     return $Call.ByID(4253228156, database, tables);
-}
-
-/**
- * UpdateEditorContext sets the active editor tab and its SQL content.
- * Called by the frontend when the user switches tabs.
- */
-export function UpdateEditorContext(tabID: string, sql: string): $CancellablePromise<void> {
-    return $Call.ByID(3550865783, tabID, sql);
-}
-
-/**
- * UpdateEditorTabSQL updates the SQL content for a specific tab without
- * changing the active tab. Called by the frontend on debounced text changes.
- */
-export function UpdateEditorTabSQL(tabID: string, sql: string): $CancellablePromise<void> {
-    return $Call.ByID(3729875757, tabID, sql);
-}
-
-/**
- * UpdateLogPrefs validates and persists file-logging preferences, then applies
- * them at runtime (log level + SQL-logging switches). Admin-locked fields in
- * prefs are ignored: the enforced admin value is preserved so a client cannot
- * bypass IT policy via the API.
- */
-export function UpdateLogPrefs(prefs: config$0.LogPrefs): $CancellablePromise<void> {
-    return $Call.ByID(935514257, prefs);
-}
-
-/**
- * UpdateMCPSessionMode changes the execution mode of a running session,
- * rebuilding its tool set. New MCP client connections see the updated tools;
- * existing connections keep old tools until they reconnect.
- */
-export function UpdateMCPSessionMode(label: string, mode: string): $CancellablePromise<mcp$0.SessionInfo> {
-    return $Call.ByID(1505786774, label, mode);
-}
-
-/**
- * UpdateOpenFormState pushes the open create dialog's field values into the
- * MCP manager's cache (get_open_form / fill_open_form). Called by the
- * frontend's useMcpFormSync hook on mount and on debounced changes.
- */
-export function UpdateOpenFormState(state: mcp$0.OpenFormState): $CancellablePromise<void> {
-    return $Call.ByID(2054665376, state);
-}
-
-/**
- * UpdateQueryResult stores a condensed result summary for a tab. Called
- * by the frontend after a query completes.
- */
-export function UpdateQueryResult(tabID: string, columns: string[] | null, rowCount: number, truncated: boolean, sampleRows: (any[] | null)[] | null, queryID: string): $CancellablePromise<void> {
-    return $Call.ByID(1355281006, tabID, columns, rowCount, truncated, sampleRows, queryID);
 }
 
 /**

@@ -292,7 +292,7 @@ func buildMenu(app *App) *application.Menu {
 	})
 	helpMenu.AddSeparator()
 	addItem(helpMenu, "Reveal Log File", "", func(_ *application.Context) {
-		if err := app.RevealLogFile(); err != nil {
+		if err := app.settingsSvc.RevealLogFile(); err != nil {
 			app.logErrorf("reveal log file failed: %v", err)
 		}
 	})

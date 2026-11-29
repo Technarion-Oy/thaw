@@ -3,7 +3,7 @@
 // @thaw-domain: Core IPC & App Lifecycle
 
 import { create } from "zustand";
-import { GetLogPrefs, GetLogPrefsLocked } from "../../bindings/thaw/internal/app/app";
+import { GetLogPrefs, GetLogPrefsLocked } from "../../bindings/thaw/internal/app/settingsservice";
 import type * as config from "../../bindings/thaw/internal/config/models";
 
 // Optimistic defaults: build-default level ("" sentinel), no SQL written to

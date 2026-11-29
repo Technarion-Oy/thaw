@@ -17,7 +17,6 @@ import (
 
 	"thaw/internal/apperrors"
 	"thaw/internal/config"
-	"thaw/internal/filesystem"
 	"thaw/internal/fnmeta"
 	"thaw/internal/logger"
 	"thaw/internal/mcp"
@@ -85,10 +84,13 @@ type App struct {
 	logCleanup       func()               // closes the log rotation file on shutdown
 	savedWindowState *session.WindowState // non-nil when a persisted window state was loaded at launch
 
-	// oauthCancel cancels the in-flight GitHub OAuth loopback flow (frees port 3456
-	// and its goroutine when the user dismisses the auth dialog). Guarded by oauthMu.
-	oauthMu     sync.Mutex
-	oauthCancel context.CancelFunc
+	// Wails-bound domain services extracted from App (Wave 1, #1051).
+	filesystemSvc *FilesystemService
+	gitSvc        *GitService
+	settingsSvc   *SettingsService
+	aiSvc         *AIService
+	mcpSvc        *MCPService
+	updaterSvc    *UpdaterService
 
 	// Service instances for delegated business logic.
 	migrationSvc *migration.Service
@@ -137,10 +139,6 @@ type App struct {
 	// without fighting. Set once in NewApp and never mutated, so no lock is needed.
 	workdirOverridden bool
 
-	// File system watcher for the working directory.
-	fsWatcherMu sync.Mutex
-	fsWatcher   *filesystem.Watcher
-
 	// Embedded terminal (pseudo-terminal).
 	ptyMu  sync.Mutex
 	ptmx   *os.File
@@ -162,11 +160,6 @@ type App struct {
 	// Services submenu). Called from startup and SaveFeatureFlags. Nil in tests.
 	setMenuFeatureFlags func(config.FeatureFlags)
 
-	// Effective file-logging preferences (with IT-admin policy applied),
-	// consulted by the OnQuery hook to decide whether to write SQL to thaw.log.
-	logPrefsMu sync.RWMutex
-	logPrefs   config.LogPrefs
-
 	// thirdPartyNotices is the generated copyright-notice / license-text bundle
 	// for every third-party package Thaw redistributes (embedded at build time
 	// from THIRD_PARTY_NOTICES.md). Served to the About dialog via
@@ -184,13 +177,20 @@ type App struct {
 // About dialog; licenseText is the embedded LICENSE shown in the first-launch
 // license agreement.
 func NewApp(thirdPartyNotices, licenseText string) *App {
-	return &App{
+	a := &App{
 		gitCommitFilters:  make(map[string]string),
 		queryLog:          querylog.New(),
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
 	}
+	a.filesystemSvc = NewFilesystemService(a)
+	a.gitSvc = NewGitService(a)
+	a.settingsSvc = NewSettingsService(a)
+	a.aiSvc = NewAIService()
+	a.mcpSvc = NewMCPService(a)
+	a.updaterSvc = NewUpdaterService(a)
+	return a
 }
 
 // currentClient returns the shared Snowflake client under the connection read
@@ -290,7 +290,7 @@ func (a *App) startup(ctx context.Context) {
 	a.syncMenuFeatureFlags()
 	// Apply persisted logging preferences (runtime log level, SQL-logging
 	// switches) with any IT-admin policy on top of the build default level.
-	a.applyLogPrefs(a.loadEffectiveLogPrefs())
+	a.settingsSvc.applyLogPrefs(a.settingsSvc.loadEffectiveLogPrefs())
 	logger.L.Info("application started")
 
 	// Cache the export directory so file management IPC methods don't re-read config.
@@ -379,11 +379,11 @@ func (a *App) startup(ctx context.Context) {
 	}
 
 	// Apply session management config (pool limits, idle eviction).
-	a.applySessionConfig(a.GetSessionConfig())
+	a.applySessionConfig(a.settingsSvc.GetSessionConfig())
 
 	// Kick off the non-blocking background update check (delayed, silent on
 	// failure; skipped for dev builds).
-	a.startUpdateChecker()
+	a.updaterSvc.startUpdateChecker()
 }
 
 // isQueryRunning reports whether any tab has a query submitted by StartQuery still in flight.
@@ -617,7 +617,7 @@ func (a *App) shutdown(_ context.Context) {
 	a.sessionConfigMu.Unlock()
 
 	// Stop file system watcher.
-	a.StopFileWatcher()
+	a.filesystemSvc.StopFileWatcher()
 
 	// Stop all MCP sessions so their HTTP listeners and connections are freed.
 	if a.mcpManager != nil {
@@ -703,7 +703,7 @@ func (a *App) Connect(params snowflake.ConnectParams) error {
 		src := querylog.GetSource(ctx)
 		// File logging of executed SQL is independent of the in-memory query
 		// log: it is governed solely by LogPrefs and writes to thaw.log.
-		a.maybeFileLogQuery(src, sql, qid, err, dur)
+		a.settingsSvc.maybeFileLogQuery(src, sql, qid, err, dur)
 		if !a.queryLog.IsEnabled() {
 			return
 		}

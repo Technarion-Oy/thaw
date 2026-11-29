@@ -14,11 +14,7 @@ import {
   Switch,
   Typography,
 } from "antd";
-import {
-  GetFileWatchConfig,
-  SaveFileWatchConfig,
-  GetDefaultFileWatchConfig,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetFileWatchConfig, SaveFileWatchConfig, GetDefaultFileWatchConfig } from "../../../bindings/thaw/internal/app/settingsservice";
 import type * as config from "../../../bindings/thaw/internal/config/models";
 
 const { Text } = Typography;

@@ -3,19 +3,26 @@
 package app
 
 import (
-	"strings"
 	"thaw/internal/ai"
 	"thaw/internal/config"
-	"thaw/internal/fnmeta"
 	"thaw/internal/logger"
 	"thaw/internal/secrets"
 )
+
+// AIService exposes AI model discovery, connection testing, and inline SQL
+// completion endpoints as a Wails-bound service.
+type AIService struct{}
+
+// NewAIService creates a new AIService instance for Wails binding.
+func NewAIService() *AIService {
+	return &AIService{}
+}
 
 // ListAIModels returns the models available for the given provider and API key.
 // Returns nil (not an error) when the key is invalid or the request fails so
 // the frontend can fall back to its static defaults.
 // ollamaPort is the Ollama server port (0 = default 11434); ignored for other providers.
-func (a *App) ListAIModels(provider, apiKey string, ollamaPort int) []string {
+func (s *AIService) ListAIModels(provider, apiKey string, ollamaPort int) []string {
 	models, err := ai.ListModels(provider, apiKey, ollamaPort)
 	if err != nil {
 		logger.L.Warn("failed to list AI models", "provider", provider, "err", err)
@@ -30,7 +37,7 @@ func (a *App) ListAIModels(provider, apiKey string, ollamaPort int) []string {
 // ollamaPort is the Ollama server port (0 = default 11434); ignored for other providers.
 // ollamaNumCtx mirrors the configured context window so the test uses the same
 // load path as real inference (important for large models like Gemma 4).
-func (a *App) TestAIModel(provider, apiKey, model string, ollamaPort, ollamaNumCtx int) string {
+func (s *AIService) TestAIModel(provider, apiKey, model string, ollamaPort, ollamaNumCtx int) string {
 	if err := ai.TestModel(provider, apiKey, model, ollamaPort, ollamaNumCtx); err != nil {
 		return err.Error()
 	}
@@ -46,7 +53,7 @@ func (a *App) TestAIModel(provider, apiKey, model string, ollamaPort, ollamaNumC
 // model completes against real column names instead of inventing them. It is
 // built from frontend caches (never fetched) and ignored unless
 // cfg.AI.SchemaContextEnabled() — see that method for the unset case.
-func (a *App) GetAISuggestion(prefix string, schemaCtx ai.SchemaContext) string {
+func (s *AIService) GetAISuggestion(prefix string, schemaCtx ai.SchemaContext) string {
 	cfg, err := config.Load()
 	if err != nil {
 		return ""
@@ -88,39 +95,10 @@ func (a *App) GetAISuggestion(prefix string, schemaCtx ai.SchemaContext) string 
 //
 // Deliberately not part of GetAIConfig: that one hydrates the API key from the
 // OS secure store, and this runs on the inline-completion path.
-func (a *App) GetAISchemaContextEnabled() bool {
+func (s *AIService) GetAISchemaContextEnabled() bool {
 	cfg, err := config.Load()
 	if err != nil {
 		return false
 	}
 	return cfg.AI.SchemaContextEnabled()
-}
-
-// GetFunctionSuggestions returns up to 50 Snowflake functions whose name
-// starts with prefix (case-insensitive). It reads the local SQLite cache so
-// results are available instantly, even before a connection is established.
-func (a *App) GetFunctionSuggestions(prefix string) ([]fnmeta.FunctionMeta, error) {
-	if a.fnStore == nil {
-		return nil, nil
-	}
-	return a.fnStore.Search(strings.ToUpper(prefix))
-}
-
-// GetAllFunctionNames returns every distinct function name and type in the
-// local SQLite cache. Used by the editor to build its decoration/highlight set.
-func (a *App) GetAllFunctionNames() ([]fnmeta.FunctionMeta, error) {
-	if a.fnStore == nil {
-		return nil, nil
-	}
-	return a.fnStore.GetAllNames()
-}
-
-// GetFunctionTooltip returns all overloads for the given Snowflake function
-// name. The name is matched case-insensitively via an exact lookup in the
-// local SQLite cache.
-func (a *App) GetFunctionTooltip(name string) ([]fnmeta.FunctionMeta, error) {
-	if a.fnStore == nil {
-		return nil, nil
-	}
-	return a.fnStore.Lookup(strings.ToUpper(name))
 }

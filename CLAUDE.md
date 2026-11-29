@@ -81,9 +81,11 @@ See [`docs/concepts/testing.md`](docs/concepts/testing.md) for lint/security gat
 thaw/
 ├── main.go              # //go:embed all:frontend/dist + app.Run(assets)
 ├── internal/
-│   ├── app/             # Wails-bound App service (package app) — ALL IPC methods (thin delegators).
-│   │                    #   app.go=struct+lifecycle, run.go=application.New wiring, menu.go=native menu,
-│   │                    #   runtime.go=Wails v3 runtime helpers, <domain>.go=IPC bindings. See internal/app/README.md.
+│   ├── app/             # Wails-bound services (package app) — thin delegators.
+│   │                    #   app.go=App shell+lifecycle, run.go=application.New wiring, menu.go=native menu,
+│   │                    #   runtime.go=Wails v3 helpers, events.go=typed events; domain services
+│   │                    #   (FilesystemService, GitService, SettingsService, AIService, MCPService,
+│   │                    #   UpdaterService) + remaining *App <domain>.go bindings. See internal/app/README.md.
 │   ├── snowflake/       # gosnowflake driver wrapper, pool, object-cache, result helpers
 │   ├── objectkind/      # canonical object-kind registry (KIND, SHOW plural, label, order,
 │   │                    #   GET_DDL type) — every consumer derives from it; generates
@@ -103,7 +105,7 @@ thaw/
         └── store/       # ~17 Zustand stores
 ```
 
-**IPC flow**: component → `bindings/thaw/internal/app/app.ts` (or `bindings/thaw/internal/sqleditor/service.ts`) → `@wailsio/runtime` → Go methods on `App` / bound `Service` → `internal/` domain packages. Full detail: [`docs/concepts/architecture.md`](docs/concepts/architecture.md). Every package/folder has a `README.md`.
+**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages. Full detail: [`docs/concepts/architecture.md`](docs/concepts/architecture.md). Every package/folder has a `README.md`.
 
 ---
 

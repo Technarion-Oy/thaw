@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Modal, Button, Spin, message } from "antd";
 import { CloudDownloadOutlined, CheckCircleOutlined } from "@ant-design/icons";
-import { CheckForUpdate } from "../../../bindings/thaw/internal/app/app";
+import { CheckForUpdate } from "../../../bindings/thaw/internal/app/updaterservice";
 import { BrowserOpenURL, EventsOn } from "../../utils/wailsRuntime";
 import type * as updater from "../../../bindings/thaw/internal/updater/models";
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, Radio, Select, Switch, Tag, Typography, message } from "antd";
-import { GetAIConfig, GetSystemRAMGB, ListAIModels, SaveAIConfig, TestAIModel } from "../../../bindings/thaw/internal/app/app";
+import { GetAIConfig, GetSystemRAMGB, SaveAIConfig } from "../../../bindings/thaw/internal/app/settingsservice";
+import { ListAIModels, TestAIModel } from "../../../bindings/thaw/internal/app/aiservice";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useAIPrefsStore } from "../../store/aiPrefsStore";
 import { SecretStorageIndicator } from "./SecretStorageIndicator";

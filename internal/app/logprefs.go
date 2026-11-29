@@ -18,15 +18,15 @@ import (
 // as an explicit "Use build default" choice. Backfilling here would let the
 // synthesized level round-trip back through Save and silently pin the level,
 // defeating the sentinel that ValidateLogPrefs / logger.SetLevel preserve.
-func (a *App) GetLogPrefs() config.LogPrefs {
-	return a.loadEffectiveLogPrefs()
+func (s *SettingsService) GetLogPrefs() config.LogPrefs {
+	return s.loadEffectiveLogPrefs()
 }
 
 // GetLogPrefsLocked returns a mask where true means the field is controlled by
 // an IT-admin logging policy and cannot be changed by the user. The mask
 // depends only on admin policy, not on the user's saved values, so no config
 // read is needed (and there's no fallback to reconcile with loadEffectiveLogPrefs).
-func (a *App) GetLogPrefsLocked() config.LogPrefsLocked {
+func (s *SettingsService) GetLogPrefsLocked() config.LogPrefsLocked {
 	_, locked := config.LoadAdminLogPrefs(config.LogPrefs{})
 	return locked
 }
@@ -35,7 +35,7 @@ func (a *App) GetLogPrefsLocked() config.LogPrefsLocked {
 // them at runtime (log level + SQL-logging switches). Admin-locked fields in
 // prefs are ignored: the enforced admin value is preserved so a client cannot
 // bypass IT policy via the API.
-func (a *App) UpdateLogPrefs(prefs config.LogPrefs) error {
+func (s *SettingsService) UpdateLogPrefs(prefs config.LogPrefs) error {
 	prefs = config.ValidateLogPrefs(prefs)
 
 	// Preserve admin-locked values before persisting.
@@ -58,7 +58,7 @@ func (a *App) UpdateLogPrefs(prefs config.LogPrefs) error {
 	// Apply the same value we just persisted (no re-read of config or
 	// features.json): prefs already has admin-locked fields restored and is
 	// normalized, so it equals the effective prefs GetLogPrefs would return.
-	a.applyLogPrefs(prefs)
+	s.applyLogPrefs(prefs)
 	return nil
 }
 
@@ -67,7 +67,7 @@ func (a *App) UpdateLogPrefs(prefs config.LogPrefs) error {
 // filesystem.RevealInFinder helper (which handles the platform-specific
 // selection quirks, notably explorer's /select, comma handling on Windows).
 // logger.Path is always inside logger.Dir, satisfying the containment check.
-func (a *App) RevealLogFile() error {
+func (s *SettingsService) RevealLogFile() error {
 	return filesystem.RevealInFinder(logger.Path, logger.Dir)
 }
 
@@ -77,7 +77,7 @@ func (a *App) RevealLogFile() error {
 // IncludeQuerySQL" invariant holds even after admin overrides — e.g. a policy
 // that force-disables IncludeQuerySQL while leaving IncludeInternalQueries
 // unlocked must not surface a checked-but-inert internal-queries switch.
-func (a *App) loadEffectiveLogPrefs() config.LogPrefs {
+func (s *SettingsService) loadEffectiveLogPrefs() config.LogPrefs {
 	user := config.LogPrefs{}
 	if cfg, err := config.Load(); err == nil {
 		user = cfg.LogPrefs
@@ -89,18 +89,18 @@ func (a *App) loadEffectiveLogPrefs() config.LogPrefs {
 // applyLogPrefs applies the given preferences at runtime: it sets the logger's
 // minimum level (a no-op for an empty LogLevel, keeping the build default) and
 // caches the SQL-logging switches for the OnQuery hook to consult.
-func (a *App) applyLogPrefs(prefs config.LogPrefs) {
+func (s *SettingsService) applyLogPrefs(prefs config.LogPrefs) {
 	logger.SetLevel(prefs.LogLevel)
-	a.logPrefsMu.Lock()
-	a.logPrefs = prefs
-	a.logPrefsMu.Unlock()
+	s.logPrefsMu.Lock()
+	s.logPrefs = prefs
+	s.logPrefsMu.Unlock()
 }
 
 // currentLogPrefs returns a snapshot of the cached effective logging prefs.
-func (a *App) currentLogPrefs() config.LogPrefs {
-	a.logPrefsMu.RLock()
-	defer a.logPrefsMu.RUnlock()
-	return a.logPrefs
+func (s *SettingsService) currentLogPrefs() config.LogPrefs {
+	s.logPrefsMu.RLock()
+	defer s.logPrefsMu.RUnlock()
+	return s.logPrefs
 }
 
 // maybeFileLogQuery writes an executed statement's SQL text to the application
@@ -114,8 +114,8 @@ func (a *App) currentLogPrefs() config.LogPrefs {
 // the successful-query entries (only failures survive the level filter). The
 // Logging Preferences UI calls this dependency out; keep the two in sync if the
 // levels here change.
-func (a *App) maybeFileLogQuery(src querylog.Source, sql, qid string, err error, dur time.Duration) {
-	prefs := a.currentLogPrefs()
+func (s *SettingsService) maybeFileLogQuery(src querylog.Source, sql, qid string, err error, dur time.Duration) {
+	prefs := s.currentLogPrefs()
 	if !prefs.IncludeQuerySQL {
 		return
 	}

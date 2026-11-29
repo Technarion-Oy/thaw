@@ -40,6 +40,12 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		Description: "Thaw — Snowflake Manager",
 		Services: []application.Service{
 			application.NewService(app),
+			application.NewService(app.filesystemSvc),
+			application.NewService(app.gitSvc),
+			application.NewService(app.settingsSvc),
+			application.NewService(app.aiSvc),
+			application.NewService(app.mcpSvc),
+			application.NewService(app.updaterSvc),
 			application.NewService(sqleditor.NewService()),
 		},
 		Assets: application.AssetOptions{

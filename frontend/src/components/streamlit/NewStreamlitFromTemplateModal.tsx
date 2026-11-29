@@ -5,12 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Input, List, Typography, Button, Alert, Spin, Empty, Space, Result } from "antd";
 import { AppstoreAddOutlined, CloudUploadOutlined, FolderOpenOutlined, SearchOutlined } from "@ant-design/icons";
-import {
-  ListStreamlitTemplates,
-  CreateStreamlitFromTemplate,
-  PickDirectory,
-  RevealInFinder,
-} from "../../../bindings/thaw/internal/app/app";
+import { ListStreamlitTemplates, CreateStreamlitFromTemplate } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory, RevealInFinder } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { BrowserOpenURL } from "../../utils/wailsRuntime";
 import type * as streamlittemplate from "../../../bindings/thaw/internal/streamlittemplate/models";
 

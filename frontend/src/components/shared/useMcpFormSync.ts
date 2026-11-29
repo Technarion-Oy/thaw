@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 import { Form } from "antd";
 import type { FormInstance } from "antd";
-import { UpdateOpenFormState, ClearOpenFormState } from "../../../bindings/thaw/internal/app/app";
+import { UpdateOpenFormState, ClearOpenFormState } from "../../../bindings/thaw/internal/app/mcpservice";
 import { EventsOn } from "../../utils/wailsRuntime";
 import type * as mcp from "../../../bindings/thaw/internal/mcp/models";
 

@@ -10,7 +10,7 @@ import {
   GetLogPrefsLocked,
   RevealLogFile,
   UpdateLogPrefs,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/settingsservice";
 import { useLogPrefsStore } from "../../store/logPrefsStore";
 import type * as config from "../../../bindings/thaw/internal/config/models";
 

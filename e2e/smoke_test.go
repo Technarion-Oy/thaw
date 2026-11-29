@@ -201,28 +201,39 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("expected IsLicenseAccepted() == true after accepting license")
 		}
 
-		// Stateful round-trip: SaveEditorPrefs -> GetEditorPrefs.
+		// Service 2: thaw/internal/app.SettingsService — stateful config
+		// round-trip (SaveEditorPrefs -> GetEditorPrefs).
 		var prefs map[string]any
-		if err := app1.callBoundMethod("thaw/internal/app.App.GetEditorPrefs", &prefs); err != nil {
-			t.Fatalf("GetEditorPrefs IPC failed: %v", err)
+		if err := app1.callBoundMethod("thaw/internal/app.SettingsService.GetEditorPrefs", &prefs); err != nil {
+			t.Fatalf("SettingsService.GetEditorPrefs IPC failed: %v", err)
 		}
 		prefs["keywordCase"] = "lower"
 		prefs["indentSize"] = 4
-		if err := app1.callBoundMethod("thaw/internal/app.App.SaveEditorPrefs", nil, prefs); err != nil {
-			t.Fatalf("SaveEditorPrefs IPC failed: %v", err)
+		if err := app1.callBoundMethod("thaw/internal/app.SettingsService.SaveEditorPrefs", nil, prefs); err != nil {
+			t.Fatalf("SettingsService.SaveEditorPrefs IPC failed: %v", err)
 		}
 		var roundTripped struct {
 			KeywordCase string `json:"keywordCase"`
 			IndentSize  int    `json:"indentSize"`
 		}
-		if err := app1.callBoundMethod("thaw/internal/app.App.GetEditorPrefs", &roundTripped); err != nil {
-			t.Fatalf("second GetEditorPrefs IPC failed: %v", err)
+		if err := app1.callBoundMethod("thaw/internal/app.SettingsService.GetEditorPrefs", &roundTripped); err != nil {
+			t.Fatalf("second SettingsService.GetEditorPrefs IPC failed: %v", err)
 		}
 		if roundTripped.KeywordCase != "lower" || roundTripped.IndentSize != 4 {
 			t.Errorf("editor prefs did not round-trip: got %+v, want keywordCase=lower indentSize=4", roundTripped)
 		}
 
-		// Service 2: thaw/internal/sqleditor.Service — verify second bound
+		// Service 3: thaw/internal/app.FilesystemService — verify extracted
+		// infrastructure service responds over the live Wails IPC bridge.
+		var platformOS string
+		if err := app1.callBoundMethod("thaw/internal/app.FilesystemService.GetPlatformOS", &platformOS); err != nil {
+			t.Fatalf("FilesystemService.GetPlatformOS IPC failed: %v", err)
+		}
+		if platformOS == "" {
+			t.Errorf("expected non-empty GetPlatformOS response")
+		}
+
+		// Service 4: thaw/internal/sqleditor.Service — verify SQL editor
 		// service works over the live Wails IPC bridge too.
 		var invalidMarkers []map[string]any
 		if err := app1.callBoundMethod("thaw/internal/sqleditor.Service.AnalyzeSqlSyntax", &invalidMarkers, "SELECT 'unterminated"); err != nil {

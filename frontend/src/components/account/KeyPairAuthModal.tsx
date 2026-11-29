@@ -10,12 +10,8 @@ import {
   FolderOpenOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
-import {
-  CheckAvailableKeyTools,
-  GenerateKeyPair,
-  AlterUserProperty,
-  PickDirectory,
-} from "../../../bindings/thaw/internal/app/app";
+import { CheckAvailableKeyTools, GenerateKeyPair, AlterUserProperty } from "../../../bindings/thaw/internal/app/app";
+import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as keypair from "../../../bindings/thaw/internal/keypair/models";
 import { friendlyError } from "../common/PropertyRows";
 import { stripPem } from "./keyPairUtils";
