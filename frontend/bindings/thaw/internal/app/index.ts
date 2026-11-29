@@ -40,9 +40,11 @@ export {
 
 export type {
     AppInfo,
+    ConnectionChangedPayload,
     DDLExportOptions,
     DDLProgressPayload,
     MFAPromptPayload,
     QueryStatementQIDPayload,
-    QueryStatementStartPayload
+    QueryStatementStartPayload,
+    WindowInfo
 } from "./models.js";

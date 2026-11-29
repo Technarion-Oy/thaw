@@ -28,3 +28,12 @@ export const useEditorTabPrefsStore = create<EditorTabPrefsState>()(
     },
   ),
 );
+
+// Keep shared editor tab preferences in sync across open windows.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "thaw-editor-tab-prefs") {
+      void useEditorTabPrefsStore.persist.rehydrate();
+    }
+  });
+}

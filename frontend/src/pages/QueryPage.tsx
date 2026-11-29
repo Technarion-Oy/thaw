@@ -6,10 +6,12 @@ import { useShallow } from "zustand/react/shallow";
 import { App as AntApp, Button, Dropdown, Space, Typography, Alert, Spin, Tag, Select, Tooltip, message, Modal, type MenuProps } from "antd";
 import { CopyOutlined, FileTextOutlined, FileExcelOutlined, PushpinOutlined, PushpinFilled, CloseOutlined, LayoutOutlined, GlobalOutlined, BarChartOutlined, SearchOutlined, CloudUploadOutlined } from "@ant-design/icons";
 import { BrowserOpenURL, ClipboardSetText, EventsOn } from "../utils/wailsRuntime";
+import { getWindowId } from "../utils/windowContext";
+import { SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
 import { Disconnect, GetSessionParameters, GetSessionVariables, GetAccountParameters, GetCurrentUser, GetCurrentRegion, GetSnowsightURL, CloseTabSession, InitTabSession } from "../../bindings/thaw/internal/app/connectionservice";
 import { StartQuery, WaitForQueryResult, CancelQuery, SetQueryLogEnabled } from "../../bindings/thaw/internal/app/queryservice";
 import { PickNotebookFile, ReadNotebook, NotebookUseContext, SaveNotebook } from "../../bindings/thaw/internal/app/snowparkservice";
-import { SaveFile, PickSaveFile, PickSaveExportFile, SaveBinaryFile, PickOpenFile, PickAnyFile, ReadFile, StartFileWatcher, StopFileWatcher } from "../../bindings/thaw/internal/app/filesystemservice";
+import { SaveFile, PickSaveFile, PickSaveExportFile, SaveBinaryFile, PickOpenFile, PickAnyFile, ReadFile, StartFileWatcherForWindow, StopFileWatcherForWindow } from "../../bindings/thaw/internal/app/filesystemservice";
 import { GetSessionInitMode, GetFeatureFlags, SaveFeatureFlags } from "../../bindings/thaw/internal/app/settingsservice";
 import { GetSqlStatementRanges } from "../../bindings/thaw/internal/sqleditor/service";
 import type * as snowflake from "../../bindings/thaw/internal/snowflake/models";
@@ -303,6 +305,7 @@ export default function QueryPage() {
   }, []);
   useEffect(() => {
     const currentIds = new Set(useQueryStore.getState().tabs.map((t) => t.id));
+    SyncWindowTabs(getWindowId(), Array.from(currentIds)).catch(() => {});
     // New tabs: init eagerly only when explicitly configured.
     if (sessionInitModeRef.current === "eager") {
       currentIds.forEach((id) => {
@@ -420,8 +423,9 @@ export default function QueryPage() {
   }, []);
   useEffect(() => {
     if (!exportDir || !featureFlags.fileWatcher) return;
-    StartFileWatcher(exportDir).catch((e) => console.warn("File watcher failed to start:", e));
-    return () => { StopFileWatcher().catch(() => {}); };
+    const winId = getWindowId();
+    StartFileWatcherForWindow(winId, exportDir).catch((e) => console.warn("File watcher failed to start:", e));
+    return () => { StopFileWatcherForWindow(winId).catch(() => {}); };
   }, [exportDir, featureFlags.fileWatcher, fileWatchConfigVer]);
 
   // Keep the Snowpark kernel in sync with the tab's session context whenever

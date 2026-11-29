@@ -49,7 +49,7 @@ func (s *ConnectionService) promptMFACode(ctx context.Context) (string, error) {
 	if p := s.app.currentConnectParams(); p != nil {
 		user, account = p.User, p.Account
 	}
-	s.app.emit("mfa:prompt-code", MFAPromptPayload{
+	s.app.emitToActiveWindow("mfa:prompt-code", MFAPromptPayload{
 		RequestID: id,
 		User:      user,
 		Account:   account,

@@ -19,6 +19,10 @@ import * as sfconfig$0 from "../sfconfig/models.js";
 // @ts-ignore: Unused imports
 import * as snowflake$0 from "../snowflake/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * CancelConnect aborts an in-progress Connect call.
  */
@@ -91,6 +95,14 @@ export function GetAccountParameters(): $CancellablePromise<snowflake$0.SessionP
  */
 export function GetClientVersionInfo(): $CancellablePromise<snowflake$0.ClientVersionInfo[] | null> {
     return $Call.ByID(1117437605);
+}
+
+/**
+ * GetConnectionInfo returns the live shared connection status and non-secret
+ * connection parameters so newly opened windows can hydrate immediately.
+ */
+export function GetConnectionInfo(): $CancellablePromise<$models.ConnectionChangedPayload> {
+    return $Call.ByID(731388288);
 }
 
 /**

@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { windowStorageKey } from "../utils/windowContext";
 
 export type PanelId   = "files" | "objects" | "account";
 export type SidebarId = "left" | "right";
@@ -84,7 +85,7 @@ export const usePanelLayoutStore = create<PanelLayoutState>()(
       }),
     }),
     {
-      name: "thaw-panel-layout",
+      name: windowStorageKey("thaw-panel-layout"),
       version: 2,
       // v1 folded the standalone "git" panel into the Files panel; v2 moved
       // DDL export from a sidebar panel to Tools → Export Database DDL….

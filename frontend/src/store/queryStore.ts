@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
 import { ExecuteQuery } from "../../bindings/thaw/internal/app/queryservice";
+import { windowStorageKey } from "../utils/windowContext";
 
 // Wraps localStorage to swallow QuotaExceededError on setItem.
 // Persistence is best-effort — the in-memory store remains authoritative.
@@ -792,7 +793,7 @@ export const useQueryStore = create<QueryState>()(
   },
 }),
 {
-  name: "thaw-query-store",
+  name: windowStorageKey("thaw-query-store"),
   storage: createJSONStorage(() => safeLocalStorage),
   // Persist the canonical tab state and the flat active-tab aliases.
   // isRunning and selectedSql are intentionally excluded so they always

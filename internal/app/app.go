@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -58,12 +57,18 @@ type App struct {
 	ctx        context.Context
 	wailsApp   *application.App
 	mainWindow *application.WebviewWindow
+	windowMgr  *WindowManager
+
+	// Optional test hooks (nil in production).
+	windowFactory   func(windowCreateOpts) (nativeWindow, error)
+	confirmDialogFn func(confirmDialogOpts) (string, error)
 
 	// closeConfirmed avoids double-prompting when both WindowClosing and
-	// ShouldQuit fire during a single close/quit sequence.
+	// ShouldQuit fire during a single close/quit sequence (fallback when
+	// windowMgr is nil in minimal unit tests).
 	closeConfirmed atomic.Bool
 	// windowStateSaved ensures persisted window geometry is captured once while
-	// the native window is still alive (before shutdown destroys it).
+	// the native window is still alive (fallback when windowMgr is nil).
 	windowStateSaved atomic.Bool
 
 	// connMu guards the shared connection state — client and connectParams —
@@ -134,10 +139,9 @@ type App struct {
 	// without fighting. Set once in NewApp and never mutated, so no lock is needed.
 	workdirOverridden bool
 
-	// Embedded terminal (pseudo-terminal).
-	ptyMu  sync.Mutex
-	ptmx   *os.File
-	ptyCmd *exec.Cmd
+	// Embedded terminal (pseudo-terminal), keyed per window ID.
+	ptyMu sync.Mutex
+	ptys  map[string]*windowPTY
 
 	setQueryLogMenuCheck func(bool) // set by buildMenu; updates the native menu checkbox
 
@@ -174,7 +178,9 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
+		ptys:              make(map[string]*windowPTY),
 	}
+	a.windowMgr = newWindowManager(a, a.workdirOverridden)
 	a.filesystemSvc = NewFilesystemService(a)
 	a.gitSvc = NewGitService(a)
 	a.settingsSvc = NewSettingsService(a)
@@ -312,10 +318,17 @@ func (a *App) startup(ctx context.Context) {
 		}
 		a.emit(eventName, data)
 	}
+	emitToActiveIfPresent := func(eventName string, data any) {
+		if data == nil {
+			a.emitToActiveWindow(eventName)
+			return
+		}
+		a.emitToActiveWindow(eventName, data)
+	}
 
-	// Initialize the MCP manager with the Wails event emitter so MCP tools
-	// can send events to the frontend (e.g. open_sql_tab).
-	a.mcpManager = mcp.NewManager(emitIfPresent)
+	// Initialize the MCP manager with a window-targeted emitter so MCP UI tools
+	// (e.g. open_sql_tab, open_er_designer) target only the focused window.
+	a.mcpManager = mcp.NewManager(emitToActiveIfPresent)
 
 	// Initialize delegated service backends.
 	a.migrationSvc.backend = migration.NewService(emitIfPresent)
@@ -391,12 +404,9 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) isQueryRunning() bool {
 	found := false
 	a.tabSessions.Range(func(_, val any) bool {
-		ts := val.(*tabSession)
-		ts.queryMu.Lock()
-		if ts.queryID != "" {
+		if isTabSessionRunning(val.(*tabSession)) {
 			found = true
 		}
-		ts.queryMu.Unlock()
 		return !found
 	})
 	return found
@@ -577,8 +587,13 @@ func (a *App) restoreSessionContext(tabId string, ts *tabSession) {
 // It stops the embedded terminal, cancels any in-flight query, closes the
 // Snowflake connection, and flushes logs.
 func (a *App) shutdown(_ context.Context) {
-	// Persist window geometry if WindowClosing/ShouldQuit did not already save it.
-	a.saveWindowStateOnce()
+	// Persist geometry for every open window if WindowClosing/ShouldQuit did
+	// not already save it.
+	if a.windowMgr != nil {
+		a.windowMgr.saveAllWindowStatesOnce()
+	} else {
+		a.saveWindowStateOnce()
+	}
 
 	// Stop idle eviction loop.
 	a.sessionConfigMu.Lock()
@@ -588,16 +603,20 @@ func (a *App) shutdown(_ context.Context) {
 	}
 	a.sessionConfigMu.Unlock()
 
-	// Stop file system watcher.
-	a.filesystemSvc.StopFileWatcher()
+	// Stop all per-window file system watchers.
+	if a.windowMgr != nil {
+		a.windowMgr.stopAllFileWatchers()
+	} else if a.filesystemSvc != nil {
+		a.filesystemSvc.StopFileWatcher()
+	}
 
 	// Stop all MCP sessions so their HTTP listeners and connections are freed.
 	if a.mcpManager != nil {
 		a.mcpManager.StopAll()
 	}
 
-	// Stop any running terminal process cleanly before the app exits.
-	a.StopShell() //nolint:errcheck
+	// Stop any running terminal processes cleanly before the app exits.
+	a.stopAllShells()
 
 	// Stop any running local Streamlit preview so its `streamlit run` subprocess
 	// (and the localhost port it binds) isn't orphaned when Thaw quits.

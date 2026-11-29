@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "connection:changed".
+ */
+export const ConnectionChanged = "connection:changed";
+
+/**
  * Name of the custom event "dap:backend-to-client".
  */
 export const DapBackendToClient = "dap:backend-to-client";
@@ -372,4 +377,9 @@ export const TerminalExit = "terminal:exit";
  * Name of the custom event "update:available".
  */
 export const UpdateAvailable = "update:available";
+
+/**
+ * Name of the custom event "window:closed".
+ */
+export const WindowClosed = "window:closed";
 

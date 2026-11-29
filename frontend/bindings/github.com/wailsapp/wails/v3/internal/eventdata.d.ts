@@ -30,6 +30,7 @@ import type * as updater$0 from "../../../../../thaw/internal/updater/models.js"
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "connection:changed": app$0.ConnectionChangedPayload;
             "dap:backend-to-client": string;
             "dap:client-to-backend": string;
             "dap:debug-ready": snowpark$0.DAPDebugReadyPayload;
@@ -103,6 +104,7 @@ declare module "@wailsio/runtime" {
             "terminal:data": string;
             "terminal:exit": void;
             "update:available": updater$0.CheckResult;
+            "window:closed": string;
         }
     }
 }

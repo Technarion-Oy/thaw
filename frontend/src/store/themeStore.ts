@@ -131,3 +131,13 @@ function applyDensity(density: UIDensity) {
 applyTheme(resolveTheme(useThemeStore.getState().preference));
 applyUiFont(useThemeStore.getState().uiFont);
 applyDensity(useThemeStore.getState().uiDensity);
+
+// Keep shared appearance preferences (theme, font, density) in sync across
+// multiple in-process windows sharing the same localStorage origin.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "thaw-theme") {
+      void useThemeStore.persist.rehydrate();
+    }
+  });
+}

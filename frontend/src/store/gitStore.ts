@@ -3,9 +3,10 @@
 // @thaw-domain: Git Integration
 
 import { create } from "zustand";
-import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfig, SaveGitConfig, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
+import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfigForWindow, SaveGitConfigForWindow, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
 import { PickDirectory, OpenFolderInNewInstance } from "../../bindings/thaw/internal/app/filesystemservice";
 import type * as gitrepo from "../../bindings/thaw/internal/gitrepo/models";
+import { getWindowId } from "../utils/windowContext";
 
 export type RepoStatus = gitrepo.RepoStatus;
 export type PushParams = gitrepo.PushParams;
@@ -133,7 +134,7 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   loadConfig: async () => {
     try {
-      const cfg = await GetGitConfig();
+      const cfg = await GetGitConfigForWindow(getWindowId());
       set({
         exportDir:            cfg.exportDir            || "",
         remoteURL:            cfg.remoteURL            || "",
@@ -162,7 +163,7 @@ export const useGitStore = create<GitState>((set, get) => ({
     const merged = { exportDir, remoteURL, branch, ...patch };
     set(merged);
     try {
-      await SaveGitConfig(merged as any);
+      await SaveGitConfigForWindow(getWindowId(), merged as any);
     } catch {
       // non-fatal — in-memory state is still updated
     }

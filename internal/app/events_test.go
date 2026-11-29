@@ -75,6 +75,10 @@ var registeredEventSamples = map[string]any{
 	"querylog:state":        querylog.StatePayload{Enabled: true},
 	"querylog:cleared":      nil,
 
+	// Connection & multi-window lifecycle events
+	"connection:changed": ConnectionChangedPayload{Connected: true},
+	"window:closed":      "win-1",
+
 	// MFA events
 	"mfa:enable-caching-hint": nil,
 	"mfa:prompt-code":         MFAPromptPayload{RequestID: "1", User: "alice", Account: "acme"},
@@ -269,9 +273,9 @@ func TestAllEmittedEventsAreRegistered(t *testing.T) {
 
 				var argIdx int
 				switch fnName {
-				case "emit", "onEvent", "emitPreview":
+				case "emit", "emitToActiveWindow", "onEvent", "emitPreview":
 					argIdx = 0
-				case "streamCommandTo", "streamCombined", "streamAndCapture":
+				case "emitToWindow", "streamCommandTo", "streamCombined", "streamAndCapture":
 					argIdx = 1
 				case "addConnectionItem":
 					argIdx = 3

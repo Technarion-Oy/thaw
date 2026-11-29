@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as ddl$0 from "../ddl/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as snowflake$0 from "../snowflake/models.js";
 
 /**
  * AppInfo holds the application metadata shown in the About dialog.
@@ -14,6 +17,16 @@ export interface AppInfo {
     "productVersion": string;
     "copyright": string;
     "comments": string;
+}
+
+/**
+ * ConnectionChangedPayload is broadcast on "connection:changed" whenever the
+ * shared Snowflake connection connects or disconnects so every open window
+ * stays in sync. Sensitive credential fields are always stripped from Params.
+ */
+export interface ConnectionChangedPayload {
+    "connected": boolean;
+    "params"?: snowflake$0.ConnectParams | null;
 }
 
 /**
@@ -107,4 +120,16 @@ export interface QueryStatementQIDPayload {
 export interface QueryStatementStartPayload {
     "index": number;
     "total": number;
+}
+
+/**
+ * WindowInfo is the IPC-safe summary of a managed native window.
+ */
+export interface WindowInfo {
+    "id": string;
+    "title": string;
+    "mode": string;
+    "workdir": string;
+    "workdirOverridden": boolean;
+    "isMain": boolean;
 }

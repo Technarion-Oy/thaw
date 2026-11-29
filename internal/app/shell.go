@@ -12,6 +12,23 @@ import (
 	"github.com/creack/pty"
 )
 
+type windowPTY struct {
+	ptmx *os.File
+	cmd  *exec.Cmd
+}
+
+func (p *windowPTY) close() {
+	if p == nil {
+		return
+	}
+	if p.ptmx != nil {
+		_ = p.ptmx.Close()
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+}
+
 // GetAvailableShells reads /etc/shells and returns the list of valid shells.
 // Lines starting with '#' are skipped, as are paths that do not exist on disk.
 // Falls back to ["/bin/zsh", "/bin/bash", "/bin/sh"] when the file cannot be read.
@@ -39,23 +56,37 @@ func (a *App) GetAvailableShells() []string {
 	return shells
 }
 
-// StartShell launches the given shell in a pseudo-terminal.
-// If a shell is already running it is stopped first.
-// dir sets the working directory; when empty the shell inherits the process cwd.
-// Output from the shell is emitted as base64-encoded "terminal:data" events;
-// process exit is signaled by a "terminal:exit" event.
-func (a *App) StartShell(shell, dir string) error {
-	a.ptyMu.Lock()
-	defer a.ptyMu.Unlock()
+func (a *App) resolveShellWindowID(windowID string) string {
+	if windowID != "" {
+		return windowID
+	}
+	if a.windowMgr != nil {
+		return a.windowMgr.activeWindowID()
+	}
+	return MainWindowID
+}
 
-	// Stop any previously running shell (already locked, so call internals directly).
-	if a.ptmx != nil {
-		a.ptmx.Close() //nolint:errcheck
-		if a.ptyCmd != nil && a.ptyCmd.Process != nil {
-			a.ptyCmd.Process.Kill() //nolint:errcheck
-		}
-		a.ptmx = nil
-		a.ptyCmd = nil
+// StartShell launches the given shell in a pseudo-terminal for the active window.
+func (a *App) StartShell(shell, dir string) error {
+	return a.StartShellForWindow("", shell, dir)
+}
+
+// StartShellForWindow launches the given shell in a pseudo-terminal owned by
+// windowID. Any previously running shell for that window is stopped first.
+// Output is emitted as base64-encoded "terminal:data" events targeted solely to
+// windowID; process exit is signaled by a "terminal:exit" event to windowID.
+func (a *App) StartShellForWindow(windowID, shell, dir string) error {
+	winID := a.resolveShellWindowID(windowID)
+
+	a.ptyMu.Lock()
+	if a.ptys == nil {
+		a.ptys = make(map[string]*windowPTY)
+	}
+	old := a.ptys[winID]
+	delete(a.ptys, winID)
+	a.ptyMu.Unlock()
+	if old != nil {
+		old.close()
 	}
 
 	cmd := exec.Command(shell)
@@ -68,8 +99,16 @@ func (a *App) StartShell(shell, dir string) error {
 	if err != nil {
 		return err
 	}
-	a.ptmx = ptmx
-	a.ptyCmd = cmd
+	entry := &windowPTY{ptmx: ptmx, cmd: cmd}
+
+	a.ptyMu.Lock()
+	// If another StartShellForWindow raced while pty.Start ran, close the older one.
+	prev := a.ptys[winID]
+	a.ptys[winID] = entry
+	a.ptyMu.Unlock()
+	if prev != nil {
+		prev.close()
+	}
 
 	go func() {
 		buf := make([]byte, 4096)
@@ -77,15 +116,18 @@ func (a *App) StartShell(shell, dir string) error {
 			n, err := ptmx.Read(buf)
 			if n > 0 {
 				encoded := base64.StdEncoding.EncodeToString(buf[:n])
-				a.emit("terminal:data", encoded)
+				a.emitToWindow(winID, "terminal:data", encoded)
 			}
 			if err != nil {
-				// EOF or closed — shell exited.
 				a.ptyMu.Lock()
-				a.ptmx = nil
-				a.ptyCmd = nil
+				stillCurrent := a.ptys[winID] == entry
+				if stillCurrent {
+					delete(a.ptys, winID)
+				}
 				a.ptyMu.Unlock()
-				a.emit("terminal:exit")
+				if stillCurrent {
+					a.emitToWindow(winID, "terminal:exit")
+				}
 				return
 			}
 		}
@@ -94,43 +136,73 @@ func (a *App) StartShell(shell, dir string) error {
 	return nil
 }
 
-// WriteShell sends data (keystrokes) to the running shell's stdin.
+// WriteShell sends data (keystrokes) to the active window's running shell stdin.
 func (a *App) WriteShell(data string) error {
+	return a.WriteShellForWindow("", data)
+}
+
+// WriteShellForWindow sends data (keystrokes) to windowID's running shell stdin.
+func (a *App) WriteShellForWindow(windowID, data string) error {
+	winID := a.resolveShellWindowID(windowID)
 	a.ptyMu.Lock()
-	defer a.ptyMu.Unlock()
-	if a.ptmx == nil {
+	entry := a.ptys[winID]
+	a.ptyMu.Unlock()
+	if entry == nil || entry.ptmx == nil {
 		return nil
 	}
-	_, err := a.ptmx.Write([]byte(data))
+	_, err := entry.ptmx.Write([]byte(data))
 	return err
 }
 
-// ResizeShell updates the terminal window size of the running pseudo-terminal.
+// ResizeShell updates the terminal window size of the active window's PTY.
 func (a *App) ResizeShell(cols, rows int) error {
+	return a.ResizeShellForWindow("", cols, rows)
+}
+
+// ResizeShellForWindow updates the terminal window size of windowID's PTY.
+func (a *App) ResizeShellForWindow(windowID string, cols, rows int) error {
+	winID := a.resolveShellWindowID(windowID)
 	a.ptyMu.Lock()
-	defer a.ptyMu.Unlock()
-	if a.ptmx == nil {
+	entry := a.ptys[winID]
+	a.ptyMu.Unlock()
+	if entry == nil || entry.ptmx == nil {
 		return nil
 	}
-	return pty.Setsize(a.ptmx, &pty.Winsize{
+	return pty.Setsize(entry.ptmx, &pty.Winsize{
 		Rows: uint16(rows),
 		Cols: uint16(cols),
 	})
 }
 
-// StopShell kills the running shell and closes the pseudo-terminal.
-// It is a no-op when no shell is running.
+// StopShell kills the active window's running shell and closes its PTY.
 func (a *App) StopShell() error {
+	return a.StopShellForWindow("")
+}
+
+// StopShellForWindow kills windowID's running shell and closes its PTY.
+// It is a no-op when no shell is running for windowID.
+func (a *App) StopShellForWindow(windowID string) error {
+	winID := a.resolveShellWindowID(windowID)
 	a.ptyMu.Lock()
-	defer a.ptyMu.Unlock()
-	if a.ptmx == nil {
-		return nil
+	entry := a.ptys[winID]
+	delete(a.ptys, winID)
+	a.ptyMu.Unlock()
+	if entry != nil {
+		entry.close()
 	}
-	a.ptmx.Close() //nolint:errcheck
-	if a.ptyCmd != nil && a.ptyCmd.Process != nil {
-		a.ptyCmd.Process.Kill() //nolint:errcheck
-	}
-	a.ptmx = nil
-	a.ptyCmd = nil
 	return nil
+}
+
+// stopAllShells terminates every open window's embedded terminal PTY on app shutdown.
+func (a *App) stopAllShells() {
+	a.ptyMu.Lock()
+	entries := make([]*windowPTY, 0, len(a.ptys))
+	for id, entry := range a.ptys {
+		entries = append(entries, entry)
+		delete(a.ptys, id)
+	}
+	a.ptyMu.Unlock()
+	for _, entry := range entries {
+		entry.close()
+	}
 }
