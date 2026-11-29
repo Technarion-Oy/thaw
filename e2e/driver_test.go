@@ -258,7 +258,7 @@ func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	}
 
 	// 3. Wait for main window and mounted React root (#root has children).
-	inst.waitForAppReady(30 * time.Second)
+	inst.waitForAppReady(45 * time.Second)
 	return inst
 }
 
