@@ -21,7 +21,6 @@ import (
 	"thaw/internal/logger"
 	"thaw/internal/mcp"
 	"thaw/internal/migration"
-	"thaw/internal/querylog"
 	"thaw/internal/session"
 	"thaw/internal/snowflake"
 	"thaw/internal/snowpark"
@@ -78,7 +77,6 @@ type App struct {
 	client        *snowflake.Client
 	connectParams *snowflake.ConnectParams // stored after a successful Connect for notebook session init
 
-	cancelConnect    context.CancelFunc
 	exportCancelFunc context.CancelFunc   // cancels an in-flight DDL export
 	fnStore          *fnmeta.Store        // local SQLite cache for Snowflake function metadata
 	logCleanup       func()               // closes the log rotation file on shutdown
@@ -92,9 +90,12 @@ type App struct {
 	mcpSvc        *MCPService
 	updaterSvc    *UpdaterService
 
-	// Service instances for delegated business logic.
-	migrationSvc *migration.Service
-	snowparkSvc  *snowpark.Service
+	// Wails-bound domain services extracted from App (Wave 2, #1051).
+	connectionSvc *ConnectionService
+	querySvc      *QueryService
+	snowparkSvc   *SnowparkService
+	migrationSvc  *MigrationService
+	erDesignerSvc *ERDesignerService
 
 	// MCP server manager (multi-session, started/stopped on user action).
 	mcpManager *mcp.Manager
@@ -114,13 +115,6 @@ type App struct {
 	sessionInitMode    string
 	sessionIdleTimeout time.Duration
 	sessionIdleStopCh  chan struct{}
-
-	// Pending interactive MFA-code prompts, keyed by request id. promptMFACode
-	// registers a response channel and emits "mfa:prompt-code"; SubmitMFACode
-	// delivers the user's code back. See mfaprompt.go and issue #804.
-	mfaPromptsMu sync.Mutex
-	mfaPrompts   map[string]chan string
-	mfaPromptSeq atomic.Uint64
 
 	// Git repository commit filters (repoKey -> commitHash).
 	// repoKey format: "db.schema.repo"
@@ -144,8 +138,6 @@ type App struct {
 	ptmx   *os.File
 	ptyCmd *exec.Cmd
 
-	// Session-scoped query log for debugging and issue reporting.
-	queryLog             *querylog.Log
 	setQueryLogMenuCheck func(bool) // set by buildMenu; updates the native menu checkbox
 
 	// setMenuConnected is set by buildMenu; it enables/disables the native menu
@@ -179,7 +171,6 @@ type App struct {
 func NewApp(thirdPartyNotices, licenseText string) *App {
 	a := &App{
 		gitCommitFilters:  make(map[string]string),
-		queryLog:          querylog.New(),
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
@@ -190,6 +181,11 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 	a.aiSvc = NewAIService()
 	a.mcpSvc = NewMCPService(a)
 	a.updaterSvc = NewUpdaterService(a)
+	a.connectionSvc = NewConnectionService(a)
+	a.querySvc = NewQueryService(a)
+	a.snowparkSvc = NewSnowparkService(a)
+	a.migrationSvc = NewMigrationService(a)
+	a.erDesignerSvc = NewERDesignerService(a)
 	return a
 }
 
@@ -316,12 +312,12 @@ func (a *App) startup(ctx context.Context) {
 	// can send events to the frontend (e.g. open_sql_tab).
 	a.mcpManager = mcp.NewManager(emitIfPresent)
 
-	// Initialize delegated service instances.
-	a.migrationSvc = migration.NewService(emitIfPresent)
+	// Initialize delegated service backends.
+	a.migrationSvc.backend = migration.NewService(emitIfPresent)
 	// Let Snowpark resolve the working directory the override-aware way (an
 	// "Open Folder in New Window" instance's folder lives only in memory).
 	snowpark.SetWorkdirProvider(a.currentWorkdir)
-	a.snowparkSvc = snowpark.NewService(ctx, snowpark.Runtime{
+	a.snowparkSvc.backend = snowpark.NewService(ctx, snowpark.Runtime{
 		Emit: emitIfPresent,
 		OnEvent: func(eventName string, callback func(data any)) {
 			a.onEvent(eventName, callback)
@@ -359,7 +355,7 @@ func (a *App) startup(ctx context.Context) {
 			}
 		}
 	})
-	a.mcpManager.SetNotebookBackend(&notebookBackendAdapter{svc: a.snowparkSvc})
+	a.mcpManager.SetNotebookBackend(&notebookBackendAdapter{svc: a.snowparkSvc.backend})
 
 	// Open the function-metadata SQLite cache and seed it from the embedded
 	// fallback JSON so autocomplete works immediately, even offline.
@@ -442,7 +438,7 @@ func (a *App) getOrInitTabSession(tabId string) (*tabSession, error) {
 	}
 	logger.L.Info("creating new tab session", "tabId", tabId)
 	a.evictIfNeeded()
-	client, err := snowflake.NewClient(a.ctx, *params, snowflake.WithPasscodePrompt(a.promptMFACode))
+	client, err := snowflake.NewClient(a.ctx, *params, snowflake.WithPasscodePrompt(a.connectionSvc.promptMFACode))
 	if err != nil {
 		tabSessionInitMu.Unlock()
 		return nil, err
@@ -472,35 +468,6 @@ func (a *App) getOrInitTabSession(tabId string) (*tabSession, error) {
 	// other tabs from initializing their sessions concurrently.
 	a.restoreSessionContext(tabId, ts)
 	return ts, nil
-}
-
-// InitTabSession eagerly opens a dedicated Snowflake connection for the given
-// tab ID.  Calling this after Connect ensures the tab session exists before the
-// first query runs; subsequent calls for the same ID are no-ops.
-func (a *App) InitTabSession(tabId string) error {
-	_, err := a.getOrInitTabSession(tabId)
-	return err
-}
-
-// CloseTabSession cancels any in-flight query and closes the Snowflake
-// connection for the given tab, then removes it from the session map.
-// It is a no-op when no session exists for tabId.
-func (a *App) CloseTabSession(tabId string) {
-	val, ok := a.tabSessions.LoadAndDelete(tabId)
-	if !ok {
-		a.evictedContexts.Delete(tabId)
-		return
-	}
-	ts := val.(*tabSession)
-	ts.queryMu.Lock()
-	if ts.queryCancelFunc != nil {
-		ts.queryCancelFunc()
-	}
-	ts.queryMu.Unlock()
-	if !ts.shared {
-		go ts.client.Close() //nolint:errcheck
-	}
-	a.evictedContexts.Delete(tabId)
 }
 
 // evictIfNeeded closes the least-recently-used idle tab sessions until the
@@ -643,7 +610,9 @@ func (a *App) shutdown(_ context.Context) {
 			return true
 		})
 		for _, tid := range tabIds {
-			a.CancelQuery(tid)
+			if a.querySvc != nil {
+				a.querySvc.CancelQuery(tid)
+			}
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -675,183 +644,12 @@ func (a *App) shutdown(_ context.Context) {
 	}
 }
 
-// Connect opens a Snowflake connection with the provided parameters.
-// It can be interrupted by calling CancelConnect.
-func (a *App) Connect(params snowflake.ConnectParams) error {
-	ctx, cancel := context.WithCancel(a.ctx)
-	a.cancelConnect = cancel
-	defer func() {
-		cancel()
-		a.cancelConnect = nil
-	}()
-
-	logger.L.Info("connecting to Snowflake", "account", params.Account, "user", params.User, "authenticator", params.Authenticator)
-	client, err := snowflake.NewClient(ctx, params, snowflake.WithPasscodePrompt(a.promptMFACode))
-	if err != nil {
-		if ctx.Err() != nil {
-			logger.L.Info("connection canceled by user")
-			return fmt.Errorf("connection canceled")
-		}
-		logger.L.Error("connection failed", "account", params.Account, "err", err)
-		return err
-	}
-	// Wire the query-log hook on the shared client so internal queries
-	// (object listing, DDL fetching, session setup) are captured. Set it before
-	// publishing the client below so tab sessions that snapshot it inherit the
-	// hook and never observe it half-initialized.
-	client.OnQuery = func(ctx context.Context, sql, qid string, err error, dur time.Duration) {
-		src := querylog.GetSource(ctx)
-		// File logging of executed SQL is independent of the in-memory query
-		// log: it is governed solely by LogPrefs and writes to thaw.log.
-		a.settingsSvc.maybeFileLogQuery(src, sql, qid, err, dur)
-		if !a.queryLog.IsEnabled() {
-			return
-		}
-		if src == querylog.SourceUser {
-			return // user queries are tracked separately with RUNNING→final status
-		}
-		status := querylog.StatusSuccess
-		var errMsg string
-		if err != nil {
-			status = querylog.StatusFail
-			errMsg = err.Error()
-		}
-		entry := querylog.Entry{
-			Timestamp:  time.Now(),
-			SQL:        sql,
-			QueryID:    qid,
-			Status:     status,
-			DurationMs: dur.Milliseconds(),
-			Error:      errMsg,
-			Source:     querylog.SourceInternal,
-			Feature:    querylog.GetFeature(ctx),
-			TabID:      querylog.GetTabID(ctx),
-		}
-		entry.ID = a.queryLog.Record(entry)
-		a.emit("querylog:entry", entry)
-	}
-
-	// Publish the connection under the write lock, then apply feature-flag
-	// exclusions (which snapshot the client via currentClient(), so it must run
-	// after the lock is released to avoid a self-deadlock on connMu).
-	a.connMu.Lock()
-	a.client = client
-	a.connectParams = &params
-	a.connMu.Unlock()
-	a.applyFeatureFlagExclusions()
-
-	// Ungrey the connection-dependent native menu items. Deliberately after the
-	// error/cancel returns above, so a failed or canceled connect enables nothing.
-	if a.setMenuConnected != nil {
-		a.setMenuConnected(true)
-	}
-
-	logger.L.Info("connected", "account", params.Account, "user", params.User)
-
-	// Refresh the function metadata cache in the background.
-	if a.fnStore != nil {
-		go func() {
-			if err := fnmeta.SyncFromSnowflake(a.fctx(FeatureSQLEditor), client, a.fnStore); err != nil {
-				logger.L.Warn("fnmeta: background sync failed", "err", err)
-			}
-		}()
-	}
-
-	// Nudge the user (once) to enable account-level MFA-token caching when it's
-	// off. Gated to the dedicated username_password_mfa authenticator on purpose:
-	// the driver only requests/reuses a cached MFA token for that authenticator,
-	// so ALLOW_CLIENT_MFA_CACHING does nothing for plain password + TOTP auth
-	// (those users are steered toward the MFA authenticator / key-pair by the
-	// prominent connect-dialog warning instead). Best-effort and backgrounded so
-	// it never delays connect; checked here so non-MFA connects don't spin a
-	// goroutine. See issue #804.
-	if snowflake.IsMFAAuthenticator(params.Authenticator) {
-		go a.maybeHintMFACaching(client)
-	}
-
-	return nil
-}
-
-// maybeHintMFACaching emits the "mfa:enable-caching-hint" event when the account's
-// ALLOW_CLIENT_MFA_CACHING parameter is confirmed disabled. It stays silent when
-// caching is already on or when the value can't be read (so it only nudges on a
-// confirmed-off account). Call only for MFA connections. See issue #804.
-func (a *App) maybeHintMFACaching(client *snowflake.Client) {
-	if client == nil {
-		return
-	}
-	status := client.GetMFACachingEnabled(a.fctx(FeatureSessionSetup))
-	if status.Known && !status.Enabled {
-		a.emit("mfa:enable-caching-hint")
-	}
-}
-
-// CancelConnect aborts an in-progress Connect call.
-func (a *App) CancelConnect() {
-	if a.cancelConnect != nil {
-		a.cancelConnect()
-	}
-}
-
 // CancelExport aborts an in-progress DDL export started by ExportAllDatabasesDDL
 // or ExportDatabaseDDL. It is a no-op if no export is running.
 func (a *App) CancelExport() {
 	if a.exportCancelFunc != nil {
 		a.exportCancelFunc()
 	}
-}
-
-// Disconnect closes the active Snowflake connection and all per-tab sessions.
-func (a *App) Disconnect() error {
-	// Stop all MCP sessions — they hold their own clients bound to this
-	// connection and must not outlive it.
-	if a.mcpManager != nil {
-		a.mcpManager.StopAll()
-	}
-
-	// Close all tab sessions first.
-	var tabIds []string
-	a.tabSessions.Range(func(key, _ any) bool {
-		tabIds = append(tabIds, key.(string))
-		return true
-	})
-	for _, tid := range tabIds {
-		a.CloseTabSession(tid)
-	}
-
-	// Clear any cached evicted session contexts.
-	a.evictedContexts.Range(func(key, _ any) bool {
-		a.evictedContexts.Delete(key)
-		return true
-	})
-
-	// Clear the session query log on disconnect and notify the frontend so it
-	// drops stale entries (the component may still be mounted).
-	a.queryLog.Clear()
-	a.emit("querylog:cleared")
-
-	a.connMu.Lock()
-	client := a.client
-	a.client = nil
-	a.connectParams = nil
-	a.connMu.Unlock()
-
-	// Grey out the connection-dependent native menu items again.
-	if a.setMenuConnected != nil {
-		a.setMenuConnected(false)
-	}
-
-	if client == nil {
-		return nil
-	}
-	err := client.Close()
-	return err
-}
-
-// IsConnected returns true when a Snowflake connection is active.
-func (a *App) IsConnected() bool {
-	client := a.currentClient()
-	return client != nil && client.IsAlive()
 }
 
 // applySessionConfig updates runtime session fields under lock and manages the idle eviction loop.

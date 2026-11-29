@@ -4,12 +4,26 @@ import { useState, useEffect, useCallback } from "react";
 import { App as AntApp, Modal, Spin, Button, Input, Space, Typography, Alert, Checkbox, Select, Tag, message } from "antd";
 import { UserOutlined, CheckOutlined, SearchOutlined, KeyOutlined, DeleteOutlined, TagsOutlined, SafetyOutlined, ApiOutlined, PlusOutlined } from "@ant-design/icons";
 import {
-  GetObjectProperties, AlterUserProperty, ListWarehouses, ListRoles, ParseSecondaryRoles,
-  SetUserPolicy, UnsetUserPolicy, SetUserTags, UnsetUserTags,
-  ListUserMfaMethods, RemoveUserMfaMethod, AddUserDelegatedAuth, RemoveUserDelegatedAuth,
-  ListAccountAuthenticationPolicies, ListAccountPasswordPolicies, ListAccountSessionPolicies,
-  ListSecurityIntegrations, ListAccountTags, GetUserTagReferences, GetUserPolicyReferences,
+  GetObjectProperties,
+  AlterUserProperty,
+  ParseSecondaryRoles,
+  SetUserPolicy,
+  UnsetUserPolicy,
+  SetUserTags,
+  UnsetUserTags,
+  ListUserMfaMethods,
+  RemoveUserMfaMethod,
+  AddUserDelegatedAuth,
+  RemoveUserDelegatedAuth,
+  ListAccountAuthenticationPolicies,
+  ListAccountPasswordPolicies,
+  ListAccountSessionPolicies,
+  ListSecurityIntegrations,
+  ListAccountTags,
+  GetUserTagReferences,
+  GetUserPolicyReferences,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses, ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
 import TagsRow, { type EditableTag } from "../shared/TagsRow";

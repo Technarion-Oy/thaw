@@ -4,9 +4,8 @@
 import { useEffect, useState } from "react";
 import { Checkbox, Form, Input, InputNumber, Radio, Segmented, Select } from "antd";
 import { PlayCircleOutlined } from "@ant-design/icons";
-import {
-  BuildExecuteInferenceJobServiceSql, BuildExecuteJobServiceSql, ListComputePools, ListWarehouses,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildExecuteInferenceJobServiceSql, BuildExecuteJobServiceSql } from "../../../bindings/thaw/internal/app/app";
+import { ListComputePools, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import { useQueryStore } from "../../store/queryStore";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

@@ -21,13 +21,12 @@ import {
 import type { DataNode } from "antd/es/tree";
 import type { Key } from "react";
 import {
-  ListRoles,
-  ListWarehouses,
   GetRoleDDL,
   GetWarehouseDDL,
   ExportAccountObjectsDDL,
   GetObjectProperties,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListRoles, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { useGitStore } from "../../store/gitStore";
 import { useDiffStore } from "../../store/diffStore";

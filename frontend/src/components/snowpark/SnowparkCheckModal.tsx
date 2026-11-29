@@ -7,7 +7,7 @@ import {
   CloseCircleOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
-import { CheckSnowparkEnv } from "../../../bindings/thaw/internal/app/app";
+import { CheckSnowparkEnv } from "../../../bindings/thaw/internal/app/snowparkservice";
 import type * as snowpark from "../../../bindings/thaw/internal/snowpark/models";
 
 const { Text } = Typography;

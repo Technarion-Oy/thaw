@@ -16,9 +16,13 @@ import {
   CloseCircleOutlined,
 } from "@ant-design/icons";
 import {
-  ListUsers, ExecuteQuery, AlterUserProperty,
-  ResetUserPassword, RenameUser, AbortAllUserQueries,
+  ListUsers,
+  AlterUserProperty,
+  ResetUserPassword,
+  RenameUser,
+  AbortAllUserQueries,
 } from "../../../bindings/thaw/internal/app/app";
+import { ExecuteQuery } from "../../../bindings/thaw/internal/app/queryservice";
 import { useSessionStore } from "../../store/sessionStore";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import UserPropertiesModal from "./UserPropertiesModal";

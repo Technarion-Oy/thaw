@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"thaw/internal/fnmeta"
+	"thaw/internal/logger"
+	"thaw/internal/snowflake"
+)
+
+// ConnectionService exposes Snowflake connection lifecycle, per-tab session
+// management, session context/parameters, Snowflake CLI profile CRUD, and
+// interactive MFA passcode submission as a Wails-bound service.
+type ConnectionService struct {
+	app *App
+
+	cancelConnectMu sync.Mutex
+	cancelConnect   context.CancelFunc
+
+	// Pending interactive MFA-code prompts, keyed by request id. promptMFACode
+	// registers a response channel and emits "mfa:prompt-code"; SubmitMFACode
+	// delivers the user's code back. See mfaprompt.go and issue #804.
+	mfaPromptsMu sync.Mutex
+	mfaPrompts   map[string]chan string
+	mfaPromptSeq atomic.Uint64
+}
+
+// NewConnectionService creates a ConnectionService backed by app.
+func NewConnectionService(app *App) *ConnectionService {
+	return &ConnectionService{app: app}
+}
+
+// InitTabSession eagerly opens a dedicated Snowflake connection for the given
+// tab ID.  Calling this after Connect ensures the tab session exists before the
+// first query runs; subsequent calls for the same ID are no-ops.
+func (s *ConnectionService) InitTabSession(tabId string) error {
+	_, err := s.app.getOrInitTabSession(tabId)
+	return err
+}
+
+// CloseTabSession cancels any in-flight query and closes the Snowflake
+// connection for the given tab, then removes it from the session map.
+// It is a no-op when no session exists for tabId.
+func (s *ConnectionService) CloseTabSession(tabId string) {
+	val, ok := s.app.tabSessions.LoadAndDelete(tabId)
+	if !ok {
+		s.app.evictedContexts.Delete(tabId)
+		return
+	}
+	ts := val.(*tabSession)
+	ts.queryMu.Lock()
+	if ts.queryCancelFunc != nil {
+		ts.queryCancelFunc()
+	}
+	ts.queryMu.Unlock()
+	if !ts.shared {
+		go ts.client.Close() //nolint:errcheck
+	}
+	s.app.evictedContexts.Delete(tabId)
+}
+
+// Connect opens a Snowflake connection with the provided parameters.
+// It can be interrupted by calling CancelConnect.
+func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
+	ctx, cancel := context.WithCancel(s.app.ctx)
+	s.cancelConnectMu.Lock()
+	s.cancelConnect = cancel
+	s.cancelConnectMu.Unlock()
+	defer func() {
+		cancel()
+		s.cancelConnectMu.Lock()
+		s.cancelConnect = nil
+		s.cancelConnectMu.Unlock()
+	}()
+
+	logger.L.Info("connecting to Snowflake", "account", params.Account, "user", params.User, "authenticator", params.Authenticator)
+	client, err := snowflake.NewClient(ctx, params, snowflake.WithPasscodePrompt(s.promptMFACode))
+	if err != nil {
+		if ctx.Err() != nil {
+			logger.L.Info("connection canceled by user")
+			return fmt.Errorf("connection canceled")
+		}
+		logger.L.Error("connection failed", "account", params.Account, "err", err)
+		return err
+	}
+	// Wire the query-log hook on the shared client so internal queries
+	// (object listing, DDL fetching, session setup) are captured. Set it before
+	// publishing the client below so tab sessions that snapshot it inherit the
+	// hook and never observe it half-initialized.
+	client.OnQuery = func(ctx context.Context, sql, qid string, err error, dur time.Duration) {
+		if s.app.querySvc != nil {
+			s.app.querySvc.recordInternalQuery(ctx, sql, qid, err, dur)
+		}
+	}
+
+	// Publish the connection under the write lock, then apply feature-flag
+	// exclusions (which snapshot the client via currentClient(), so it must run
+	// after the lock is released to avoid a self-deadlock on connMu).
+	s.app.connMu.Lock()
+	s.app.client = client
+	s.app.connectParams = &params
+	s.app.connMu.Unlock()
+	s.app.applyFeatureFlagExclusions()
+
+	// Ungrey the connection-dependent native menu items. Deliberately after the
+	// error/cancel returns above, so a failed or canceled connect enables nothing.
+	if s.app.setMenuConnected != nil {
+		s.app.setMenuConnected(true)
+	}
+
+	logger.L.Info("connected", "account", params.Account, "user", params.User)
+
+	// Refresh the function metadata cache in the background.
+	if s.app.fnStore != nil {
+		go func() {
+			if err := fnmeta.SyncFromSnowflake(s.app.fctx(FeatureSQLEditor), client, s.app.fnStore); err != nil {
+				logger.L.Warn("fnmeta: background sync failed", "err", err)
+			}
+		}()
+	}
+
+	// Nudge the user (once) to enable account-level MFA-token caching when it's
+	// off. Gated to the dedicated username_password_mfa authenticator on purpose:
+	// the driver only requests/reuses a cached MFA token for that authenticator,
+	// so ALLOW_CLIENT_MFA_CACHING does nothing for plain password + TOTP auth
+	// (those users are steered toward the MFA authenticator / key-pair by the
+	// prominent connect-dialog warning instead). Best-effort and backgrounded so
+	// it never delays connect; checked here so non-MFA connects don't spin a
+	// goroutine. See issue #804.
+	if snowflake.IsMFAAuthenticator(params.Authenticator) {
+		go s.maybeHintMFACaching(client)
+	}
+
+	return nil
+}
+
+// maybeHintMFACaching emits the "mfa:enable-caching-hint" event when the account's
+// ALLOW_CLIENT_MFA_CACHING parameter is confirmed disabled. It stays silent when
+// caching is already on or when the value can't be read (so it only nudges on a
+// confirmed-off account). Call only for MFA connections. See issue #804.
+func (s *ConnectionService) maybeHintMFACaching(client *snowflake.Client) {
+	if client == nil {
+		return
+	}
+	status := client.GetMFACachingEnabled(s.app.fctx(FeatureSessionSetup))
+	if status.Known && !status.Enabled {
+		s.app.emit("mfa:enable-caching-hint")
+	}
+}
+
+// CancelConnect aborts an in-progress Connect call.
+func (s *ConnectionService) CancelConnect() {
+	s.cancelConnectMu.Lock()
+	cancel := s.cancelConnect
+	s.cancelConnectMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// Disconnect closes the active Snowflake connection and all per-tab sessions.
+func (s *ConnectionService) Disconnect() error {
+	// Stop all MCP sessions — they hold their own clients bound to this
+	// connection and must not outlive it.
+	if s.app.mcpManager != nil {
+		s.app.mcpManager.StopAll()
+	}
+
+	// Close all tab sessions first.
+	var tabIds []string
+	s.app.tabSessions.Range(func(key, _ any) bool {
+		tabIds = append(tabIds, key.(string))
+		return true
+	})
+	for _, tid := range tabIds {
+		s.CloseTabSession(tid)
+	}
+
+	// Clear any cached evicted session contexts.
+	s.app.evictedContexts.Range(func(key, _ any) bool {
+		s.app.evictedContexts.Delete(key)
+		return true
+	})
+
+	// Clear the session query log on disconnect and notify the frontend so it
+	// drops stale entries (the component may still be mounted).
+	if s.app.querySvc != nil {
+		s.app.querySvc.clearOnDisconnect()
+	}
+
+	s.app.connMu.Lock()
+	client := s.app.client
+	s.app.client = nil
+	s.app.connectParams = nil
+	s.app.connMu.Unlock()
+
+	// Grey out the connection-dependent native menu items again.
+	if s.app.setMenuConnected != nil {
+		s.app.setMenuConnected(false)
+	}
+
+	if client == nil {
+		return nil
+	}
+	return client.Close()
+}
+
+// IsConnected returns true when a Snowflake connection is active.
+func (s *ConnectionService) IsConnected() bool {
+	client := s.app.currentClient()
+	return client != nil && client.IsAlive()
+}

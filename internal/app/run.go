@@ -46,6 +46,11 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 			application.NewService(app.aiSvc),
 			application.NewService(app.mcpSvc),
 			application.NewService(app.updaterSvc),
+			application.NewService(app.connectionSvc),
+			application.NewService(app.querySvc),
+			application.NewService(app.snowparkSvc),
+			application.NewService(app.migrationSvc),
+			application.NewService(app.erDesignerSvc),
 			application.NewService(sqleditor.NewService()),
 		},
 		Assets: application.AssetOptions{

@@ -72,7 +72,7 @@
                 <mxCell id="br-wailsjs" value="bindings/thaw/internal/app/*.ts&#xa;+ sqleditor/service.ts&#xa;(auto-generated TS bindings)" style="rounded=1;whiteSpace=wrap;fillColor=#f3e8ff;strokeColor=#9673a6;fontSize=10;" parent="layer-bridge" vertex="1">
                     <mxGeometry x="20" y="35" width="200" height="45" as="geometry"/>
                 </mxCell>
-                <mxCell id="br-ipc" value="internal/app — App + Domain Services&#xa;(Filesystem, Git, Settings, AI, MCP, Updater;&#xa;per-tab sessions &amp; query lifecycle)" style="rounded=1;whiteSpace=wrap;fillColor=#e8d8f5;strokeColor=#7b4f9e;fontStyle=1;fontSize=10;" parent="layer-bridge" vertex="1">
+                <mxCell id="br-ipc" value="internal/app — App + 11 Domain Services&#xa;(Filesystem, Git, Settings, AI, MCP, Updater,&#xa;Connection, Query, Snowpark, Migration, ERDesigner)" style="rounded=1;whiteSpace=wrap;fillColor=#e8d8f5;strokeColor=#7b4f9e;fontStyle=1;fontSize=10;" parent="layer-bridge" vertex="1">
                     <mxGeometry x="260" y="30" width="340" height="55" as="geometry"/>
                 </mxCell>
                 <mxCell id="br-events" value="Wails Event Bus&#xa;(EventsEmit / EventsOn)&#xa;menu:*, query:result, chat:chunk" style="rounded=1;whiteSpace=wrap;fillColor=#f3e8ff;strokeColor=#9673a6;fontSize=10;" parent="layer-bridge" vertex="1">

@@ -31,8 +31,8 @@ import {
   CreateBackupPolicy,
   DropBackupPolicy,
   AlterBackupPolicy,
-  GetQuotedIdentifiersIgnoreCase,
 } from "../../../bindings/thaw/internal/app/app";
+import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as backup from "../../../bindings/thaw/internal/backup/models";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
 import { escapeTextLit } from "../shared/sqlEscape";

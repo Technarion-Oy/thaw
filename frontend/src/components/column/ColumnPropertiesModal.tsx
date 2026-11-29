@@ -18,7 +18,6 @@ import {
   ExecDDL,
   GetColumnDetails,
   GetColumnTagReferences,
-  GetQuotedIdentifiersIgnoreCase,
   ListAccountMaskingPolicies,
   ListAccountSequences,
   ListAccountTags,
@@ -34,6 +33,7 @@ import {
   BuildSetColumnMaskingPolicySql,
   BuildUnsetColumnMaskingPolicySql,
 } from "../../../bindings/thaw/internal/app/app";
+import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 
 // A schema-qualified object (masking policy or tag) parsed from a SHOW … result.
 // allowedValues is populated from SHOW TAGS' allowed_values column (empty for

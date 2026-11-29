@@ -18,7 +18,7 @@ import {
   SetDefaultProfile,
   ClearDefaultProfile,
   RenameProfile,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/connectionservice";
 import { PickPrivateKeyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models";
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";

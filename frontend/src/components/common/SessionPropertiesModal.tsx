@@ -6,7 +6,7 @@ import { CopyOutlined, EditOutlined, CheckOutlined, CloseOutlined, SearchOutline
 import { ConfirmSwitch } from "./ConfirmSwitch";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
-import { SetSessionParameter, SetSessionVariable } from "../../../bindings/thaw/internal/app/app";
+import { SetSessionParameter, SetSessionVariable } from "../../../bindings/thaw/internal/app/connectionservice";
 
 interface Props {
   parameters: snowflake.SessionParam[] | null;

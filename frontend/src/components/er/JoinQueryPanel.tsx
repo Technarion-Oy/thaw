@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Button, Select, Tag, Collapse, Checkbox } from "antd";
 import { CloseOutlined, CodeOutlined } from "@ant-design/icons";
-import { BuildJoinSQL } from "../../../bindings/thaw/internal/app/app";
+import { BuildJoinSQL } from "../../../bindings/thaw/internal/app/erdesignerservice";
 import type * as erdesigner from "../../../bindings/thaw/internal/erdesigner/models";
 import { tableKey, type JoinQueryState, type JoinEntry, type JoinPath } from "./erTypes";
 

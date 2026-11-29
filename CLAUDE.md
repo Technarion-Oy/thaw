@@ -85,7 +85,9 @@ thaw/
 │   │                    #   app.go=App shell+lifecycle, run.go=application.New wiring, menu.go=native menu,
 │   │                    #   runtime.go=Wails v3 helpers, events.go=typed events; domain services
 │   │                    #   (FilesystemService, GitService, SettingsService, AIService, MCPService,
-│   │                    #   UpdaterService) + remaining *App <domain>.go bindings. See internal/app/README.md.
+│   │                    #   UpdaterService, ConnectionService, QueryService, SnowparkService,
+│   │                    #   MigrationService, ERDesignerService) + remaining *App <domain>.go bindings.
+│   │                    #   See internal/app/README.md.
 │   ├── snowflake/       # gosnowflake driver wrapper, pool, object-cache, result helpers
 │   ├── objectkind/      # canonical object-kind registry (KIND, SHOW plural, label, order,
 │   │                    #   GET_DDL type) — every consumer derives from it; generates
@@ -105,7 +107,7 @@ thaw/
         └── store/       # ~17 Zustand stores
 ```
 
-**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages. Full detail: [`docs/concepts/architecture.md`](docs/concepts/architecture.md). Every package/folder has a `README.md`.
+**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages. Full detail: [`docs/concepts/architecture.md`](docs/concepts/architecture.md). Every package/folder has a `README.md`.
 
 ---
 

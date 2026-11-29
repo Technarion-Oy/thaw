@@ -33,9 +33,6 @@ import * as column$0 from "../column/models.js";
 import * as computepool$0 from "../computepool/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as config$0 from "../config/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as contact$0 from "../contact/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -58,9 +55,6 @@ import * as ddl$0 from "../ddl/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as dynamictable$0 from "../dynamictable/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as erdesigner$0 from "../erdesigner/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as eventtable$0 from "../eventtable/models.js";
@@ -108,13 +102,7 @@ import * as maskingpolicy$0 from "../maskingpolicy/models.js";
 import * as materializedview$0 from "../materializedview/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as mcp$0 from "../mcp/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as mcpserver$0 from "../mcpserver/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as migration$0 from "../migration/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as model$0 from "../model/models.js";
@@ -147,15 +135,6 @@ import * as procedure$0 from "../procedure/models.js";
 import * as projectionpolicy$0 from "../projectionpolicy/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as queryhistory$0 from "../queryhistory/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as querylog$0 from "../querylog/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as queryprofile$0 from "../queryprofile/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as rowaccesspolicy$0 from "../rowaccesspolicy/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -174,9 +153,6 @@ import * as service$0 from "../service/models.js";
 import * as sessionpolicy$0 from "../sessionpolicy/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as sfconfig$0 from "../sfconfig/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as snapshot$0 from "../snapshot/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -184,9 +160,6 @@ import * as snowflake$0 from "../snowflake/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as snowgitrepo$0 from "../snowgitrepo/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as snowpark$0 from "../snowpark/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as stage$0 from "../stage/models.js";
@@ -952,13 +925,6 @@ export function AlterWarehouseSuspend(name: string): $CancellablePromise<void> {
 }
 
 /**
- * AnalyzeMigration diffs local objects against the live Snowflake database.
- */
-export function AnalyzeMigration(objects: migration$0.MigrationObject[] | null, database: string): $CancellablePromise<migration$0.MigrationDiffItem[] | null> {
-    return $Call.ByID(3230928664, objects, database);
-}
-
-/**
  * AuthenticationPolicyBagOptions returns the fixed enumerations the nested
  * property-bag editors offer (MFA methods / enforce, PAT network-policy
  * evaluation & require-role, workload providers), so the bag editors render their
@@ -1485,22 +1451,6 @@ export function BuildInsertRowsSql(database: string, schema: string, tableName: 
 }
 
 /**
- * BuildJoinSQL generates a formatted SELECT ... JOIN ... SQL string from a
- * JoinQueryState. Pure computation — no database access required.
- */
-export function BuildJoinSQL(state: erdesigner$0.JoinQueryState): $CancellablePromise<string> {
-    return $Call.ByID(390169564, state);
-}
-
-/**
- * BuildJoinState converts a join path into a JoinQueryState for SQL
- * generation. Pure computation — no database access required.
- */
-export function BuildJoinState(path: erdesigner$0.JoinPath, selectedTables: erdesigner$0.TableRef[] | null, database: string): $CancellablePromise<erdesigner$0.JoinQueryState> {
-    return $Call.ByID(992036101, path, selectedTables, database);
-}
-
-/**
  * BuildMFAPolicyValue serializes an MFA_POLICY bag into its `( … )` SET value.
  */
 export function BuildMFAPolicyValue(p: authenticationpolicy$0.MFAPolicy): $CancellablePromise<string> {
@@ -1585,35 +1535,11 @@ export function BuildWorkloadIdentityPolicyValue(p: authenticationpolicy$0.Workl
 }
 
 /**
- * CancelConnect aborts an in-progress Connect call.
- */
-export function CancelConnect(): $CancellablePromise<void> {
-    return $Call.ByID(3502710520);
-}
-
-/**
  * CancelExport aborts an in-progress DDL export started by ExportAllDatabasesDDL
  * or ExportDatabaseDDL. It is a no-op if no export is running.
  */
 export function CancelExport(): $CancellablePromise<void> {
     return $Call.ByID(3952007288);
-}
-
-/**
- * CancelMigration cancels an in-flight schema migration.
- */
-export function CancelMigration(): $CancellablePromise<void> {
-    return $Call.ByID(2608241962);
-}
-
-/**
- * CancelQuery cancels the query currently in flight for tabId (started by
- * StartQuery).  It is a no-op if no query is running for that tab.  In addition
- * to canceling the local context, it issues SYSTEM$CANCEL_QUERY so that
- * Snowflake stops the query server-side and stops consuming credits.
- */
-export function CancelQuery(tabId: string): $CancellablePromise<void> {
-    return $Call.ByID(2844859206, tabId);
 }
 
 /**
@@ -1623,31 +1549,6 @@ export function CancelQuery(tabId: string): $CancellablePromise<void> {
  */
 export function CheckAvailableKeyTools(): $CancellablePromise<string[] | null> {
     return $Call.ByID(877345189);
-}
-
-export function CheckPythonSyntax(tabId: string, code: string, mode: string): $CancellablePromise<snowpark$0.NotebookSyntaxError[] | null> {
-    return $Call.ByID(1576722269, tabId, code, mode);
-}
-
-export function CheckSnowparkEnv(): $CancellablePromise<snowpark$0.SnowparkCheckResult> {
-    return $Call.ByID(838848658);
-}
-
-/**
- * ClearDefaultProfile removes the default_connection_name value in the
- * Snowflake CLI configuration file.
- */
-export function ClearDefaultProfile(): $CancellablePromise<void> {
-    return $Call.ByID(4182053195);
-}
-
-/**
- * ClearERDesignerState removes the ER designer state from the MCP manager's
- * cache, indicating the designer is closed. Called by the frontend on
- * unmount.
- */
-export function ClearERDesignerState(): $CancellablePromise<void> {
-    return $Call.ByID(3913171480);
 }
 
 /**
@@ -1667,43 +1568,12 @@ export function ClearObjectCacheForDatabase(database: string): $CancellablePromi
 }
 
 /**
- * ClearQueryLog removes all entries from the session query log.
- */
-export function ClearQueryLog(): $CancellablePromise<void> {
-    return $Call.ByID(736221179);
-}
-
-/**
  * CloneChildTask clones a task and replaces its predecessors.
  * caseSensitive controls whether newName is double-quoted (preserving exact case)
  * or left unquoted when it is a valid bare identifier (Snowflake uppercases it).
  */
 export function CloneChildTask(database: string, schema: string, oldName: string, newName: string, caseSensitive: boolean, newPredecessors: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(738400156, database, schema, oldName, newName, caseSensitive, newPredecessors);
-}
-
-/**
- * CloneProfile duplicates an existing profile under a new name.
- */
-export function CloneProfile(sourceName: string, newName: string): $CancellablePromise<void> {
-    return $Call.ByID(991611366, sourceName, newName);
-}
-
-/**
- * CloseTabSession cancels any in-flight query and closes the Snowflake
- * connection for the given tab, then removes it from the session map.
- * It is a no-op when no session exists for tabId.
- */
-export function CloseTabSession(tabId: string): $CancellablePromise<void> {
-    return $Call.ByID(1416675645, tabId);
-}
-
-/**
- * Connect opens a Snowflake connection with the provided parameters.
- * It can be interrupted by calling CancelConnect.
- */
-export function Connect(params: snowflake$0.ConnectParams): $CancellablePromise<void> {
-    return $Call.ByID(3232642006, params);
 }
 
 /**
@@ -1766,14 +1636,6 @@ export function CreateHybridTableIndex(database: string, schema: string, table: 
 }
 
 /**
- * CreateMigrationSnapshot optionally creates a backup set and/or a zero-copy
- * clone of the target database as a safety net before deployment.
- */
-export function CreateMigrationSnapshot(database: string, backupSetDB: string, backupSetSchema: string, backupSetName: string, doBackup: boolean, cloneDB: string, doClone: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1298676876, database, backupSetDB, backupSetSchema, backupSetName, doBackup, cloneDB, doClone);
-}
-
-/**
  * CreateNotificationIntegration builds and executes a CREATE NOTIFICATION INTEGRATION DDL.
  */
 export function CreateNotificationIntegration(params: integrations$0.NotificationIntegrationParams): $CancellablePromise<void> {
@@ -1804,10 +1666,6 @@ export function CreateStreamlitFromTemplate(templateName: string, destDir: strin
     return $Call.ByID(3134833747, templateName, destDir);
 }
 
-export function DebugNotebookCell(tabId: string, cellId: string, code: string): $CancellablePromise<snowpark$0.NotebookCellOutput> {
-    return $Call.ByID(974277650, tabId, cellId, code);
-}
-
 /**
  * DeclineLicense quits the application. Called when the user declines the
  * license agreement; the choice is intentionally not persisted, so relaunching
@@ -1823,27 +1681,6 @@ export function DeclineLicense(): $CancellablePromise<void> {
  */
 export function DeleteOldestBackup(backupSetName: string, bsDb: string, bsSchema: string): $CancellablePromise<void> {
     return $Call.ByID(1883258746, backupSetName, bsDb, bsSchema);
-}
-
-/**
- * DeleteProfile removes a named connection profile from the Snowflake CLI
- * configuration file. If it was the default profile, the default is cleared.
- */
-export function DeleteProfile(name: string): $CancellablePromise<void> {
-    return $Call.ByID(4107132484, name);
-}
-
-export function DeleteVenvFolder(): $CancellablePromise<void> {
-    return $Call.ByID(3528305410);
-}
-
-/**
- * DeployNotebook uploads a local .ipynb file to a temporary Snowflake internal
- * stage and creates a NOTEBOOK object from it. The temporary stage is dropped
- * automatically after the notebook is created (or on error).
- */
-export function DeployNotebook(params: snowflake$0.DeployNotebookParams): $CancellablePromise<void> {
-    return $Call.ByID(2924798846, params);
 }
 
 /**
@@ -2025,13 +1862,6 @@ export function DetectStreamlitMainFile(dir: string): $CancellablePromise<stream
 }
 
 /**
- * Disconnect closes the active Snowflake connection and all per-tab sessions.
- */
-export function Disconnect(): $CancellablePromise<void> {
-    return $Call.ByID(2634034234);
-}
-
-/**
  * DownloadFileFromStage executes a GET command to download files from an internal stage to a local directory.
  */
 export function DownloadFileFromStage(stageName: string, localDirPath: string, parallel: number, pattern: string): $CancellablePromise<void> {
@@ -2167,31 +1997,6 @@ export function ExecuteGitFile(database: string, schema: string, repoName: strin
 }
 
 /**
- * ExecuteMigration deploys the selected objects to Snowflake.
- */
-export function ExecuteMigration(selected: migration$0.MigrationObject[] | null, database: string, maxPasses: number, strategy: migration$0.TableMigrationStrategy): $CancellablePromise<migration$0.MigrationExecEvent[] | null> {
-    return $Call.ByID(1799844449, selected, database, maxPasses, strategy);
-}
-
-/**
- * ExecuteNotebook runs EXECUTE NOTEBOOK against a Snowflake Notebook object and
- * returns the resulting query ID. Each element of params is treated as a string
- * literal value and is automatically single-quoted in the generated SQL.
- */
-export function ExecuteNotebook(database: string, schema: string, name: string, params: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(1246665690, database, schema, name, params);
-}
-
-/**
- * ExecuteQuery runs a SQL statement and returns the result set.
- * Used by context-menu shortcuts (e.g. "Select Top 1000"). For the main editor
- * flow use StartQuery + WaitForQueryResult to surface the query ID early.
- */
-export function ExecuteQuery(sql: string): $CancellablePromise<snowflake$0.QueryResult | null> {
-    return $Call.ByID(2828154421, sql);
-}
-
-/**
  * ExecuteStageFile executes a SQL file from an internal named stage.
  * Only .sql files are accepted; the frontend gates this too, but we validate server-side for defense-in-depth.
  */
@@ -2249,43 +2054,12 @@ export function ExportGraphDDL(database: string, schema: string, rootName: strin
 }
 
 /**
- * ExportQueryLog writes the assembled query-log text to path with credential
- * literals masked (redactSQLSecrets). The live in-memory log and its UI panel
- * stay unredacted for readability, but an exported file is the same
- * bug-report-artifact class as thaw.log, so secrets are scrubbed on the way out.
- * The redactor matches KEYWORD=<literal> anywhere in the text, so it works on
- * the already-formatted export blob regardless of the surrounding layout. See
- * issue #804 F1.
- */
-export function ExportQueryLog(path: string, content: string): $CancellablePromise<void> {
-    return $Call.ByID(1680388128, path, content);
-}
-
-/**
  * ExportTableData exports a Snowflake table to the local filesystem using a
  * temporary internal stage. The stage is dropped automatically after the
  * download completes or on error.
  */
 export function ExportTableData(params: snowflake$0.ExportTableParams): $CancellablePromise<snowflake$0.ExportTableResult> {
     return $Call.ByID(3576151626, params);
-}
-
-/**
- * FetchNotebookContent retrieves the content of a Snowflake Notebook object.
- * It describes the notebook to find its stage URI, downloads the .ipynb file
- * to a temporary local directory, reads the file, and returns the nbformat JSON.
- * The temporary directory is cleaned up automatically.
- */
-export function FetchNotebookContent(database: string, schema: string, name: string): $CancellablePromise<string> {
-    return $Call.ByID(2642555310, database, schema, name);
-}
-
-/**
- * FindJoinPaths finds join paths connecting selected tables via FK
- * relationships. Pure computation — no database access required.
- */
-export function FindJoinPaths(selectedTables: erdesigner$0.TableRef[] | null, fks: snowflake$0.ERForeignKey[] | null): $CancellablePromise<erdesigner$0.JoinPath[] | null> {
-    return $Call.ByID(1531101037, selectedTables, fks);
 }
 
 /**
@@ -2345,10 +2119,6 @@ export function FormatSecondaryRoles(roles: string[] | null): $CancellablePromis
     return $Call.ByID(3953006336, roles);
 }
 
-export function FreezeRequirements(path: string): $CancellablePromise<void> {
-    return $Call.ByID(658808399, path);
-}
-
 /**
  * GenerateKeyPair generates an RSA-2048 key pair using the specified method
  * ("go", "openssl", or "ssh-keygen").
@@ -2359,23 +2129,6 @@ export function FreezeRequirements(path: string): $CancellablePromise<void> {
  */
 export function GenerateKeyPair(method: string, privateKeyPath: string, passphrase: string): $CancellablePromise<keypair$0.KeyPairResult> {
     return $Call.ByID(1321451110, method, privateKeyPath, passphrase);
-}
-
-/**
- * GenerateMigrationScript returns a human-readable migration script.
- */
-export function GenerateMigrationScript(items: migration$0.MigrationDiffItem[] | null, database: string, strategy: migration$0.TableMigrationStrategy): $CancellablePromise<string> {
-    return $Call.ByID(292817758, items, database, strategy);
-}
-
-/**
- * GetAccountParameters returns the account-level parameters from
- * SHOW PARAMETERS IN ACCOUNT. Read-only: altering account parameters requires
- * ACCOUNTADMIN and ALTER ACCOUNT SET. Unprivileged roles may see limited or no
- * rows, which the frontend renders gracefully.
- */
-export function GetAccountParameters(): $CancellablePromise<snowflake$0.SessionParam[] | null> {
-    return $Call.ByID(1060818027);
 }
 
 /**
@@ -2447,16 +2200,6 @@ export function GetAvailableShells(): $CancellablePromise<string[] | null> {
 }
 
 /**
- * GetClientVersionInfo returns Snowflake's supported / recommended client &
- * driver versions by running SELECT SYSTEM$CLIENT_VERSION_INFO(). General
- * account-level info exposed for reuse — any feature needing client version data
- * (e.g. the authentication-policy CLIENT_POLICY editor) can call it.
- */
-export function GetClientVersionInfo(): $CancellablePromise<snowflake$0.ClientVersionInfo[] | null> {
-    return $Call.ByID(2042850261);
-}
-
-/**
  * GetCollationLocales returns the supported collation locales (building blocks
  * for assembling a custom collation specification).
  */
@@ -2503,25 +2246,6 @@ export function GetColumnDetails(database: string, schema: string, table: string
  */
 export function GetColumnTagReferences(domain: string, database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(314708440, domain, database, schema, name);
-}
-
-/**
- * GetCurrentRegion returns the result of SELECT CURRENT_REGION(), which
- * encodes both the cloud provider and the deployment region, e.g.
- * "AWS_US_EAST_1", "AZURE_EASTUS2", or "GCP_US_CENTRAL1".
- */
-export function GetCurrentRegion(): $CancellablePromise<string> {
-    return $Call.ByID(2682453249);
-}
-
-/**
- * GetCurrentUser returns the result of SELECT CURRENT_USER(), which reflects
- * the canonical Snowflake username exactly as stored (preserving case). Cached
- * for the connection's lifetime — the user is constant, so repeated callers
- * (e.g. each Query Activity modal open) don't re-run the round-trip.
- */
-export function GetCurrentUser(): $CancellablePromise<string> {
-    return $Call.ByID(464962758);
 }
 
 /**
@@ -2583,15 +2307,6 @@ export function GetDatabaseTableSummary(dbName: string): $CancellablePromise<tab
  */
 export function GetDynamicTableRefreshHistory(database: string, schema: string, name: string, days: number): $CancellablePromise<dynamictable$0.RefreshHistoryRow[] | null> {
     return $Call.ByID(1136109242, database, schema, name, days);
-}
-
-/**
- * GetERDiagramData fetches column metadata, primary keys, and foreign keys for
- * every table in the database and returns the data needed to render an Entity
- * Relationship Diagram on the frontend.
- */
-export function GetERDiagramData(database: string): $CancellablePromise<snowflake$0.ERDiagramData> {
-    return $Call.ByID(1802572656, database);
 }
 
 /**
@@ -2670,10 +2385,6 @@ export function GetJoinPolicyReferences(database: string, schema: string, name: 
     return $Call.ByID(1578069904, database, schema, name);
 }
 
-export function GetKernelPythonVersion(tabId: string): $CancellablePromise<string> {
-    return $Call.ByID(3898845045, tabId);
-}
-
 /**
  * GetLicenseText returns the full license text (embedded LICENSE, GPL-3.0)
  * displayed in the first-launch license agreement gate.
@@ -2700,22 +2411,6 @@ export function GetLocalFilePreview(path: string, cfg: fileformat$0.FileFormatCo
  */
 export function GetMaskingPolicyReferences(database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(3131647328, database, schema, name);
-}
-
-export function GetNotebookCompletions(tabId: string, code: string, line: number, col: number): $CancellablePromise<snowpark$0.NotebookCompletion[] | null> {
-    return $Call.ByID(1389470532, tabId, code, line, col);
-}
-
-export function GetNotebookHover(tabId: string, code: string, line: number, col: number): $CancellablePromise<string> {
-    return $Call.ByID(1543342709, tabId, code, line, col);
-}
-
-/**
- * GetNotebookQueryWarehouse returns the QUERY_WAREHOUSE currently configured on
- * the given Snowflake Notebook, or an empty string if none is set.
- */
-export function GetNotebookQueryWarehouse(database: string, schema: string, name: string): $CancellablePromise<string> {
-    return $Call.ByID(468907622, database, schema, name);
 }
 
 /**
@@ -2820,10 +2515,6 @@ export function GetPasswordPolicyReferences(database: string, schema: string, na
     return $Call.ByID(3862682245, database, schema, name);
 }
 
-export function GetPipRegistryConfig(): $CancellablePromise<config$0.PipRegistryConfig> {
-    return $Call.ByID(3917300536);
-}
-
 /**
  * GetPipeCopyHistory returns copy history rows for the given pipe from INFORMATION_SCHEMA.
  * startTime is an optional ISO-8601 timestamp; if empty, defaults to 24 hours ago.
@@ -2874,52 +2565,6 @@ export function GetProcedureParams(database: string, schema: string, name: strin
  */
 export function GetProjectionPolicyReferences(database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(1079684025, database, schema, name);
-}
-
-/**
- * GetQueryHistory queries SNOWFLAKE.INFORMATION_SCHEMA.QUERY_HISTORY* table
- * functions and returns a slice of QueryHistoryRow ordered by start time desc.
- * 
- *   - filterType:             "session" | "user" | "warehouse" | "all"
- *   - sessionID:              non-empty → SESSION_ID => <id> (filterType="session")
- *   - userName:               non-empty → USER_NAME => '<name>'
- *   - warehouseName:          non-empty → WAREHOUSE_NAME => '<name>'
- *   - endTimeStart/End:       RFC3339 strings or "" for no filter
- *   - resultLimit:            max rows returned (1–10 000)
- *   - includeClientGenerated: include client-generated statements
- *   - filters:                extra WHERE-clause filters (execution status, query
- *     type, minimum duration, database, schema); a zero value applies none
- */
-export function GetQueryHistory(filterType: string, sessionID: string, userName: string, warehouseName: string, endTimeStart: string, endTimeEnd: string, resultLimit: number, includeClientGenerated: boolean, filters: queryhistory$0.QueryHistoryFilters): $CancellablePromise<queryhistory$0.QueryHistoryRow[] | null> {
-    return $Call.ByID(4109608960, filterType, sessionID, userName, warehouseName, endTimeStart, endTimeEnd, resultLimit, includeClientGenerated, filters);
-}
-
-/**
- * GetQueryLogEntries returns all entries in the session query log.
- */
-export function GetQueryLogEntries(): $CancellablePromise<querylog$0.Entry[] | null> {
-    return $Call.ByID(293696210);
-}
-
-/**
- * GetQueryOperatorStats runs GET_QUERY_OPERATOR_STATS for the given Snowflake
- * query ID and returns the typed execution-plan operator statistics.  The JSON
- * object columns (operator_statistics, execution_time_breakdown,
- * operator_attributes) are pre-parsed so the frontend receives them as JSON
- * objects rather than raw strings.
- */
-export function GetQueryOperatorStats(queryID: string): $CancellablePromise<queryprofile$0.OperatorStat[] | null> {
-    return $Call.ByID(1859659915, queryID);
-}
-
-/**
- * GetQuotedIdentifiersIgnoreCase returns true when the current session's
- * QUOTED_IDENTIFIERS_IGNORE_CASE parameter is TRUE, meaning Snowflake treats
- * quoted identifiers as case-insensitive (double-quoting does not preserve
- * case). The frontend uses this to warn users when creating objects.
- */
-export function GetQuotedIdentifiersIgnoreCase(): $CancellablePromise<boolean> {
-    return $Call.ByID(2669737298);
 }
 
 /**
@@ -3015,24 +2660,6 @@ export function GetServiceLogs(database: string, schema: string, name: string, c
 }
 
 /**
- * GetSessionContext returns the currently active role, warehouse, database and
- * schema for the given tab's isolated session.
- * Fast path: if the tab session hasn't been created yet but the shared client
- * is available (i.e. immediately after Connect()), use client to avoid
- * triggering a full NewClient re-login just to read session variables.
- */
-export function GetSessionContext(tabId: string): $CancellablePromise<snowflake$0.SessionContext> {
-    return $Call.ByID(3083090731, tabId);
-}
-
-/**
- * GetSessionParameters returns the current session parameters from SHOW PARAMETERS IN SESSION.
- */
-export function GetSessionParameters(): $CancellablePromise<snowflake$0.SessionParam[] | null> {
-    return $Call.ByID(2857412988);
-}
-
-/**
  * GetSessionPolicyReferences returns the users (and/or the account) to which the
  * given session policy is currently attached, by querying
  * SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES filtered to POLICY_KIND =
@@ -3042,39 +2669,6 @@ export function GetSessionParameters(): $CancellablePromise<snowflake$0.SessionP
  */
 export function GetSessionPolicyReferences(database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(3039995564, database, schema, name);
-}
-
-/**
- * GetSessionVariables returns the current session variables from SHOW VARIABLES.
- */
-export function GetSessionVariables(): $CancellablePromise<snowflake$0.SessionVar[] | null> {
-    return $Call.ByID(2820127921);
-}
-
-/**
- * GetSnowflakeCLIConfigPath returns the current path from which Snowflake CLI
- * connection profiles are being loaded.
- */
-export function GetSnowflakeCLIConfigPath(): $CancellablePromise<string> {
-    return $Call.ByID(3976962123);
-}
-
-export function GetSnowparkConfig(): $CancellablePromise<snowpark$0.SnowparkConfigResult> {
-    return $Call.ByID(2770680745);
-}
-
-/**
- * GetSnowsightURL returns the Snowsight URL for the current account in the
- * canonical new-style form https://app.snowflake.com/<org>/<account> using
- * CURRENT_ORGANIZATION_NAME() and CURRENT_ACCOUNT_NAME(). The older
- * https://<org>-<account>.snowflakecomputing.com host simply redirects here, so
- * emitting the new form directly avoids the redirect hop and yields URLs that
- * concatenate cleanly with Snowsight route fragments (e.g. the Streamlit
- * deep-link "/#/streamlit-apps/<DB>.<SCHEMA>.<NAME>"). No trailing slash is
- * appended so callers can suffix a "/#/…" fragment without doubling the slash.
- */
-export function GetSnowsightURL(): $CancellablePromise<string> {
-    return $Call.ByID(1555546541);
 }
 
 /**
@@ -3096,14 +2690,6 @@ export function GetStageFilePreview(stagePath: string, cfg: fileformat$0.FileFor
  */
 export function GetStorageLifecyclePolicyReferences(database: string, schema: string, name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(2773994759, database, schema, name);
-}
-
-/**
- * GetTabSessionID returns the Snowflake session ID for the given tab.
- * Returns an empty string (no error) when the tab has no active session.
- */
-export function GetTabSessionID(tabId: string): $CancellablePromise<string> {
-    return $Call.ByID(689834208, tabId);
 }
 
 /**
@@ -3291,66 +2877,10 @@ export function ImportTableData(params: snowflake$0.ImportTableParams): $Cancell
 }
 
 /**
- * InitTabSession eagerly opens a dedicated Snowflake connection for the given
- * tab ID.  Calling this after Connect ensures the tab session exists before the
- * first query runs; subsequent calls for the same ID are no-ops.
- */
-export function InitTabSession(tabId: string): $CancellablePromise<void> {
-    return $Call.ByID(1732937539, tabId);
-}
-
-export function InstallCondaEnv(): $CancellablePromise<void> {
-    return $Call.ByID(1145241125);
-}
-
-export function InstallEnvPackage(pkg: string): $CancellablePromise<void> {
-    return $Call.ByID(1440693190, pkg);
-}
-
-export function InstallJupyterNotebook(): $CancellablePromise<void> {
-    return $Call.ByID(3477196657);
-}
-
-export function InstallJupyterVenv(): $CancellablePromise<void> {
-    return $Call.ByID(670918405);
-}
-
-export function InstallPyprojectFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3560967091, path);
-}
-
-export function InstallRequirementsFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3192901785, path);
-}
-
-export function InstallSnowparkPackage(): $CancellablePromise<void> {
-    return $Call.ByID(49820992);
-}
-
-export function InstallSnowparkVenv(withPandas: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3865652725, withPandas);
-}
-
-export function InstallVenvEnv(): $CancellablePromise<void> {
-    return $Call.ByID(1398110357);
-}
-
-export function IsAppleSilicon(): $CancellablePromise<boolean> {
-    return $Call.ByID(704298957);
-}
-
-/**
  * IsBoolean reports whether the given Snowflake data type is a boolean.
  */
 export function IsBoolean(dataType: string): $CancellablePromise<boolean> {
     return $Call.ByID(3188599540, dataType);
-}
-
-/**
- * IsConnected returns true when a Snowflake connection is active.
- */
-export function IsConnected(): $CancellablePromise<boolean> {
-    return $Call.ByID(1187264991);
 }
 
 /**
@@ -3368,13 +2898,6 @@ export function IsLicenseAccepted(): $CancellablePromise<boolean> {
  */
 export function IsNumeric(dataType: string): $CancellablePromise<boolean> {
     return $Call.ByID(1256737859, dataType);
-}
-
-/**
- * IsQueryLogEnabled reports whether the query log is currently active.
- */
-export function IsQueryLogEnabled(): $CancellablePromise<boolean> {
-    return $Call.ByID(1793851723);
 }
 
 /**
@@ -3454,14 +2977,6 @@ export function ListApiIntegrations(): $CancellablePromise<snowflake$0.ApiIntegr
 }
 
 /**
- * ListAvailableRoles returns only the roles the current user can switch to
- * (CURRENT_AVAILABLE_ROLES). Used for the role-selection toolbar dropdown.
- */
-export function ListAvailableRoles(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(731333228);
-}
-
-/**
  * ListBackupPolicies runs SHOW BACKUP POLICIES and returns all visible policies.
  */
 export function ListBackupPolicies(): $CancellablePromise<backup$0.BackupPolicyRow[] | null> {
@@ -3504,14 +3019,6 @@ export function ListComputePoolInstanceFamilies(): $CancellablePromise<snowflake
  */
 export function ListComputePoolNodes(name: string): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(2874406044, name);
-}
-
-/**
- * ListComputePools returns all compute pools visible to the current role. Used
- * by the Create Service modal to populate the compute-pool picker.
- */
-export function ListComputePools(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1554849468);
 }
 
 /**
@@ -3582,10 +3089,6 @@ export function ListDroppedSchemas(database: string): $CancellablePromise<snowfl
  */
 export function ListDroppedTables(database: string, schema: string): $CancellablePromise<snowflake$0.DroppedTable[] | null> {
     return $Call.ByID(3670779395, database, schema);
-}
-
-export function ListEnvPackages(): $CancellablePromise<snowpark$0.PackageInfo[] | null> {
-    return $Call.ByID(723801018);
 }
 
 /**
@@ -3747,14 +3250,6 @@ export function ListNotificationIntegrations(): $CancellablePromise<string[] | n
  */
 export function ListObjects(database: string, schema: string): $CancellablePromise<snowflake$0.SnowflakeObject[] | null> {
     return $Call.ByID(2537178020, database, schema);
-}
-
-/**
- * ListRoles returns all roles visible to the current role (SHOW ROLES).
- * Used for informational displays and user-management role pickers.
- */
-export function ListRoles(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1215110833);
 }
 
 /**
@@ -3930,10 +3425,6 @@ export function ListSupportedDbtVersions(): $CancellablePromise<dbtproject$0.Dbt
     return $Call.ByID(480661101);
 }
 
-export function ListSystemPythons(): $CancellablePromise<snowpark$0.PythonInfo[] | null> {
-    return $Call.ByID(1662146592);
-}
-
 /**
  * ListUserDatabases returns the user-managed databases visible to the current
  * role — all databases except shared / imported ones (non-empty origin, e.g.
@@ -3987,13 +3478,6 @@ export function ListUsers(): $CancellablePromise<snowflake$0.SnowflakeUser[] | n
 }
 
 /**
- * ListWarehouses returns all warehouses visible to the current role.
- */
-export function ListWarehouses(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1694745368);
-}
-
-/**
  * ListWorkspaceEntries returns directory-aware entries within a workspace.
  */
 export function ListWorkspaceEntries(database: string, schema: string, workspaceName: string, dirPath: string): $CancellablePromise<snowflake$0.GitRepoEntry[] | null> {
@@ -4007,36 +3491,11 @@ export function ListWorkspaces(): $CancellablePromise<snowflake$0.WorkspaceInfo[
     return $Call.ByID(2527679410);
 }
 
-export function LoadNotebookBreakpoints(notebookPath: string): $CancellablePromise<{ [_ in string]?: number[] | null } | null> {
-    return $Call.ByID(862077423, notebookPath);
-}
-
-/**
- * LoadSnowflakeCLIConfig reads the Snowflake CLI configuration file (either from
- * the custom path set by PickSnowflakeCLIConfigPath or the default location)
- * and returns all named connection profiles together with the default one.
- */
-export function LoadSnowflakeCLIConfig(): $CancellablePromise<sfconfig$0.Config> {
-    return $Call.ByID(4126206636);
-}
-
-/**
- * MakeNotebookLive promotes the latest saved version of the notebook to the
- * live version via ALTER NOTEBOOK … ADD LIVE VERSION FROM LAST.
- */
-export function MakeNotebookLive(database: string, schema: string, name: string): $CancellablePromise<void> {
-    return $Call.ByID(2936545017, database, schema, name);
-}
-
 /**
  * NeedsQuotes reports whether a value of the given data type should be quoted in SQL.
  */
 export function NeedsQuotes(dataType: string): $CancellablePromise<boolean> {
     return $Call.ByID(1482097980, dataType);
-}
-
-export function NewNotebook(): $CancellablePromise<string> {
-    return $Call.ByID(2124298767);
 }
 
 /**
@@ -4046,10 +3505,6 @@ export function NewNotebook(): $CancellablePromise<string> {
  */
 export function NormalizeSqlScalar(raw: string): $CancellablePromise<string> {
     return $Call.ByID(2361203149, raw);
-}
-
-export function NotebookUseContext(tabId: string, role: string, warehouse: string, database: string, schema: string): $CancellablePromise<void> {
-    return $Call.ByID(3661063179, tabId, role, warehouse, database, schema);
 }
 
 /**
@@ -4114,43 +3569,6 @@ export function ParseWorkloadIdentityPolicy(raw: string): $CancellablePromise<au
     return $Call.ByID(3298212402, raw);
 }
 
-export function PickCACertFile(): $CancellablePromise<string> {
-    return $Call.ByID(3542009205);
-}
-
-export function PickFreezeOutputFile(): $CancellablePromise<string> {
-    return $Call.ByID(1884785601);
-}
-
-export function PickNotebookFile(): $CancellablePromise<string> {
-    return $Call.ByID(4110195954);
-}
-
-export function PickPyprojectFile(): $CancellablePromise<string> {
-    return $Call.ByID(1704664601);
-}
-
-/**
- * PickQueryLogExportFile opens a native save-file dialog with log/text filters
- * and returns the chosen path, or an empty string if the user cancels.
- */
-export function PickQueryLogExportFile(defaultName: string): $CancellablePromise<string> {
-    return $Call.ByID(1695546667, defaultName);
-}
-
-export function PickRequirementsFile(): $CancellablePromise<string> {
-    return $Call.ByID(3964268635);
-}
-
-/**
- * PickSnowflakeCLIConfigPath opens a native file dialog to select a new
- * Snowflake CLI configuration file. The selected path is persisted and
- * used for all subsequent profile loads.
- */
-export function PickSnowflakeCLIConfigPath(): $CancellablePromise<string> {
-    return $Call.ByID(1810380758);
-}
-
 /**
  * QuoteSqlText wraps s in single-quotes as a free-text SQL string literal,
  * escaping backslashes and single-quotes (the quoting used for human-entered text
@@ -4158,10 +3576,6 @@ export function PickSnowflakeCLIConfigPath(): $CancellablePromise<string> {
  */
 export function QuoteSqlText(s: string): $CancellablePromise<string> {
     return $Call.ByID(3813522375, s);
-}
-
-export function ReadNotebook(path: string): $CancellablePromise<string> {
-    return $Call.ByID(2155381285, path);
 }
 
 /**
@@ -4220,23 +3634,11 @@ export function RemoveUserMfaMethod(name: string, method: string): $CancellableP
 }
 
 /**
- * RenameProfile renames an existing connection profile. If the old name was the
- * default, the default is updated to the new name.
- */
-export function RenameProfile(oldName: string, newName: string): $CancellablePromise<void> {
-    return $Call.ByID(972854783, oldName, newName);
-}
-
-/**
  * RenameUser runs ALTER USER … RENAME TO. newName is typed free-hand (bare names
  * fold; a name needing quoting must be typed quoted).
  */
 export function RenameUser(name: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(811394373, name, newName);
-}
-
-export function ResetPipRegistryConfig(): $CancellablePromise<void> {
-    return $Call.ByID(4113768849);
 }
 
 /**
@@ -4282,70 +3684,6 @@ export function RevokeServiceRole(database: string, schema: string, name: string
 }
 
 /**
- * RunExplain runs EXPLAIN USING JSON for the provided SQL and returns both
- * the parsed plan tree and detected performance issues in a single response.
- * Used by the editor context-menu "Explain SQL" action.
- */
-export function RunExplain(tabId: string, sql: string): $CancellablePromise<queryprofile$0.ExplainResult | null> {
-    return $Call.ByID(3529543116, tabId, sql);
-}
-
-export function RunNotebookCell(tabId: string, cellId: string, code: string): $CancellablePromise<snowpark$0.NotebookCellOutput> {
-    return $Call.ByID(1522434908, tabId, cellId, code);
-}
-
-export function RunNotebookCellSql(tabId: string, sql: string): $CancellablePromise<snowpark$0.NotebookSqlResult> {
-    return $Call.ByID(1269974584, tabId, sql);
-}
-
-export function RunNotebookSql(sql: string): $CancellablePromise<snowpark$0.NotebookSqlResult> {
-    return $Call.ByID(4101265308, sql);
-}
-
-export function SaveNotebook(path: string, content: string): $CancellablePromise<void> {
-    return $Call.ByID(4095915400, path, content);
-}
-
-export function SaveNotebookBreakpoints(notebookPath: string, bps: { [_ in string]?: number[] | null } | null): $CancellablePromise<void> {
-    return $Call.ByID(634139332, notebookPath, bps);
-}
-
-export function SavePipRegistryConfig(cfg: config$0.PipRegistryConfig): $CancellablePromise<void> {
-    return $Call.ByID(3064142671, cfg);
-}
-
-/**
- * SaveProfile creates or updates a named connection profile in the Snowflake
- * CLI configuration file.
- */
-export function SaveProfile(profile: sfconfig$0.Connection): $CancellablePromise<void> {
-    return $Call.ByID(1345940038, profile);
-}
-
-export function SaveSnowparkCondaPython(version: string): $CancellablePromise<void> {
-    return $Call.ByID(2169154591, version);
-}
-
-export function SaveSnowparkConfig(backend: string): $CancellablePromise<void> {
-    return $Call.ByID(2772231148, backend);
-}
-
-export function SaveSnowparkPythonPath(pythonPath: string): $CancellablePromise<void> {
-    return $Call.ByID(1573371795, pythonPath);
-}
-
-export function SaveSnowparkVenvPath(path: string): $CancellablePromise<void> {
-    return $Call.ByID(816040300, path);
-}
-
-/**
- * ScanMigrationSource walks dir and returns one MigrationObject per DDL statement.
- */
-export function ScanMigrationSource(dir: string): $CancellablePromise<migration$0.MigrationObject[] | null> {
-    return $Call.ByID(3474081226, dir);
-}
-
-/**
  * SearchAccountObjects finds objects across the whole account for the sidebar
  * object-browser search. It runs one SHOW … IN ACCOUNT query per object kind
  * (instead of walking every schema of every database), optionally pushing a
@@ -4359,36 +3697,10 @@ export function SearchAccountObjects(namePattern: string, kinds: string[] | null
 }
 
 /**
- * SetAccountParameter applies ALTER ACCOUNT SET key = value for the given
- * parameter. Requires the ACCOUNTADMIN role (or a role with the MANAGE
- * ACCOUNT-level privilege); Snowflake returns a privilege error otherwise,
- * which the frontend surfaces via message.error.
- */
-export function SetAccountParameter(name: string, value: string, paramType: string): $CancellablePromise<void> {
-    return $Call.ByID(3531007054, name, value, paramType);
-}
-
-/**
- * SetDefaultProfile sets the default_connection_name in the Snowflake CLI
- * configuration file.
- */
-export function SetDefaultProfile(name: string): $CancellablePromise<void> {
-    return $Call.ByID(442631478, name);
-}
-
-/**
  * SetGitCommitFilter sets a commit hash filter for a specific repository.
  */
 export function SetGitCommitFilter(database: string, schema: string, repoName: string, commitHash: string): $CancellablePromise<void> {
     return $Call.ByID(4087431439, database, schema, repoName, commitHash);
-}
-
-/**
- * SetNotebookQueryWarehouse updates the QUERY_WAREHOUSE property of the given
- * Snowflake Notebook via ALTER NOTEBOOK … SET QUERY_WAREHOUSE.
- */
-export function SetNotebookQueryWarehouse(database: string, schema: string, name: string, warehouse: string): $CancellablePromise<void> {
-    return $Call.ByID(2534285458, database, schema, name, warehouse);
 }
 
 /**
@@ -4414,28 +3726,6 @@ export function SetObjectTag(ref: tag$0.ObjectTagRef, tagDatabase: string, tagSc
 }
 
 /**
- * SetQueryLogEnabled enables or disables the query log, emits a state event,
- * and keeps the native menu checkbox in sync.
- */
-export function SetQueryLogEnabled(enabled: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2346481491, enabled);
-}
-
-/**
- * SetSessionParameter applies ALTER SESSION SET key = value for the given parameter.
- */
-export function SetSessionParameter(name: string, value: string, paramType: string): $CancellablePromise<void> {
-    return $Call.ByID(714937635, name, value, paramType);
-}
-
-/**
- * SetSessionVariable applies SET name = value for the given session variable.
- */
-export function SetSessionVariable(name: string, value: string, varType: string): $CancellablePromise<void> {
-    return $Call.ByID(935398548, name, value, varType);
-}
-
-/**
  * SetUserPolicy runs ALTER USER … SET { AUTHENTICATION | PASSWORD | SESSION }
  * POLICY <policy_name> [ FORCE ]. kind is the policy kind; force detaches any
  * same-kind policy already attached before attaching the new one.
@@ -4451,26 +3741,6 @@ export function SetUserTags(name: string, tags: users$0.TagPair[] | null): $Canc
     return $Call.ByID(2692362502, name, tags);
 }
 
-export function StartDapProxy(): $CancellablePromise<void> {
-    return $Call.ByID(1565166679);
-}
-
-export function StartNotebookSession(tabId: string): $CancellablePromise<void> {
-    return $Call.ByID(1996672591, tabId);
-}
-
-/**
- * StartQuery submits a SQL statement and returns the Snowflake query ID as
- * soon as Snowflake assigns one.  For queries that need more than one HTTP
- * round-trip (slow queries) this returns while execution is still in progress,
- * giving the frontend a chance to display the query ID in the loading spinner.
- * Call WaitForQueryResult afterwards to obtain the actual rows.
- * An in-flight query can be stopped with CancelQuery.
- */
-export function StartQuery(tabId: string, sql: string): $CancellablePromise<string> {
-    return $Call.ByID(1875498136, tabId, sql);
-}
-
 /**
  * StartShell launches the given shell in a pseudo-terminal.
  * If a shell is already running it is stopped first.
@@ -4483,28 +3753,11 @@ export function StartShell(shell: string, dir: string): $CancellablePromise<void
 }
 
 /**
- * StartStreamlitPreview runs `streamlit run <mainFile>` locally from appDir using
- * the Snowpark environment's Python, for a pre-deploy preview. Streams output as
- * "snowpark:streamlit-*" events and returns the local URL.
- */
-export function StartStreamlitPreview(appDir: string, mainFile: string): $CancellablePromise<snowpark$0.StreamlitPreviewResult> {
-    return $Call.ByID(758487239, appDir, mainFile);
-}
-
-/**
  * StopAllComputePoolServices runs ALTER COMPUTE POOL <name> STOP ALL
  * [OF TYPE …], terminating every service and job on the pool.
  */
 export function StopAllComputePoolServices(name: string, workloadTypes: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(108882598, name, workloadTypes);
-}
-
-export function StopDapProxy(): $CancellablePromise<void> {
-    return $Call.ByID(168203363);
-}
-
-export function StopNotebookSession(tabId: string): $CancellablePromise<void> {
-    return $Call.ByID(3642608283, tabId);
 }
 
 /**
@@ -4513,22 +3766,6 @@ export function StopNotebookSession(tabId: string): $CancellablePromise<void> {
  */
 export function StopShell(): $CancellablePromise<void> {
     return $Call.ByID(2223917770);
-}
-
-/**
- * StopStreamlitPreview terminates the running local Streamlit preview, if any.
- */
-export function StopStreamlitPreview(): $CancellablePromise<void> {
-    return $Call.ByID(2429849355);
-}
-
-/**
- * SubmitMFACode delivers a one-time MFA passcode the user entered in response to
- * an "mfa:prompt-code" event. An empty code signals cancellation. Unknown or
- * already-resolved request ids are ignored (e.g. a late submit after timeout).
- */
-export function SubmitMFACode(requestID: string, code: string): $CancellablePromise<void> {
-    return $Call.ByID(4294476067, requestID, code);
 }
 
 /**
@@ -4565,10 +3802,6 @@ export function UndropSnapshot(database: string, schema: string, name: string): 
     return $Call.ByID(3300541190, database, schema, name);
 }
 
-export function UninstallEnvPackage(pkg: string): $CancellablePromise<void> {
-    return $Call.ByID(3906990459, pkg);
-}
-
 /**
  * UnsetObjectParameter applies ALTER <objectType> <name> UNSET <param>, reverting
  * the parameter to the value inherited from a higher scope (account/database/…).
@@ -4602,66 +3835,10 @@ export function UnsetUserTags(name: string, tagNames: string[] | null): $Cancell
 }
 
 /**
- * UpdateERDesignerState pushes the current ER designer state into the MCP
- * manager's cache. Called by the frontend on mount, on debounced table
- * changes, and before unmount.
- */
-export function UpdateERDesignerState(database: string, tables: mcp$0.ERDesignerTableOut[] | null): $CancellablePromise<void> {
-    return $Call.ByID(4253228156, database, tables);
-}
-
-/**
  * UploadFileToStage executes a PUT command to upload a local file to an internal stage.
  */
 export function UploadFileToStage(localPath: string, stageName: string, parallel: number, autoCompress: boolean, sourceCompression: string, overwrite: boolean): $CancellablePromise<void> {
     return $Call.ByID(1728062348, localPath, stageName, parallel, autoCompress, sourceCompression, overwrite);
-}
-
-/**
- * UseDatabase switches the given tab's isolated session to the specified database.
- */
-export function UseDatabase(tabId: string, database: string): $CancellablePromise<void> {
-    return $Call.ByID(1361871702, tabId, database);
-}
-
-/**
- * UseRole switches the given tab's isolated session to the specified role.
- */
-export function UseRole(tabId: string, role: string): $CancellablePromise<void> {
-    return $Call.ByID(280949511, tabId, role);
-}
-
-/**
- * UseSchema switches the given tab's isolated session to the specified schema.
- */
-export function UseSchema(tabId: string, schema: string): $CancellablePromise<void> {
-    return $Call.ByID(1691381556, tabId, schema);
-}
-
-/**
- * UseWarehouse switches the given tab's isolated session to the specified warehouse.
- */
-export function UseWarehouse(tabId: string, warehouse: string): $CancellablePromise<void> {
-    return $Call.ByID(1900853470, tabId, warehouse);
-}
-
-export function VenvFolderExists(): $CancellablePromise<boolean> {
-    return $Call.ByID(1062804373);
-}
-
-/**
- * WaitForQueryResult blocks until the query submitted by StartQuery for tabId
- * completes and returns the result set with the query ID embedded.
- * 
- * If CancelQuery is called and the background goroutine does not finish within
- * a 2-second grace period (e.g. the gosnowflake driver stalls while draining
- * Arrow chunks after context cancellation), WaitForQueryResult returns
- * context.Canceled immediately so the UI can reset without waiting for the
- * driver to recover.  The background goroutine continues running and will clean
- * up on its own once the driver eventually releases the connection.
- */
-export function WaitForQueryResult(tabId: string): $CancellablePromise<snowflake$0.QueryResult | null> {
-    return $Call.ByID(683521977, tabId);
 }
 
 /**

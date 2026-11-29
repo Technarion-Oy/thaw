@@ -18,8 +18,8 @@ import {
   ListIntegrations,
   ExecDDL,
   GetDatabaseRetentionDays,
-  GetQuotedIdentifiersIgnoreCase,
 } from "../../../bindings/thaw/internal/app/app";
+import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
 

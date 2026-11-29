@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Modal, Table, Tag, Spin, Alert, Space, Typography, Statistic, Row, Col, Divider } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { WarningOutlined, CheckCircleOutlined } from "@ant-design/icons";
-import { RunExplain } from "../../../bindings/thaw/internal/app/app";
+import { RunExplain } from "../../../bindings/thaw/internal/app/queryservice";
 import type * as queryprofile from "../../../bindings/thaw/internal/queryprofile/models";
 
 const { Text } = Typography;

@@ -7,7 +7,7 @@ import { Button, Input, Select, Table, Tag, Tooltip, Typography, message } from 
 import { ClearOutlined, CopyOutlined, DownloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { EventsOn, ClipboardSetText } from "../../utils/wailsRuntime";
-import { GetQueryLogEntries, ClearQueryLog, IsQueryLogEnabled, SetQueryLogEnabled, PickQueryLogExportFile, ExportQueryLog } from "../../../bindings/thaw/internal/app/app";
+import { GetQueryLogEntries, ClearQueryLog, IsQueryLogEnabled, SetQueryLogEnabled, PickQueryLogExportFile, ExportQueryLog } from "../../../bindings/thaw/internal/app/queryservice";
 import { Status as QueryLogStatus, type Entry as QueryLogEntry } from "../../../bindings/thaw/internal/querylog/models";
 
 const { Text } = Typography;

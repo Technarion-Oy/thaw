@@ -18,7 +18,7 @@ the backend `snowpark` package via IPC and streams installation output via Wails
 
 ## Patterns & integration
 
-**IPC calls:**
+**IPC calls (from `bindings/thaw/internal/app/snowparkservice`, plus `PickDirectory` from `filesystemservice`):**
 - `CheckSnowparkEnv()` — returns `snowpark.SnowparkCheckResult` with per-check pass/fail flags
 - `InstallSnowparkStep(step, backend)` — installs one step (conda/venv setup or package install); streams output via `snowpark:install-output` Wails event
 - `ListEnvPackages()` / `InstallEnvPackage(name)` / `UninstallEnvPackage(name)` — package manager in Step 3

@@ -149,9 +149,9 @@ reopened with `Cmd+Shift+T` / `Ctrl+Shift+T`.
 
 ### IPC entry points called directly by QueryPage
 
-All are imported from `bindings/thaw/internal/app/app` or `bindings/thaw/internal/sqleditor/service`:
+Imported from per-service bindings under `bindings/thaw/internal/app/` (`queryservice`, `connectionservice`, `snowparkservice`, `filesystemservice`, `settingsservice`, `app`) and `bindings/thaw/internal/sqleditor/service`:
 
-`StartQuery`, `WaitForQueryResult`, `CancelQuery`, `GetSqlStatementRanges`,
+`StartQuery`, `WaitForQueryResult`, `CancelQuery`, `SetQueryLogEnabled`, `GetSqlStatementRanges`,
 `GetSessionContext`, `InitTabSession`, `CloseTabSession`, `GetSessionInitMode`,
 `ReadFile`, `ReadNotebook`, `NotebookUseContext`, `SaveFile`, `SaveNotebook`,
 `PickSaveFile`, `PickOpenFile`, `PickNotebookFile`, `SaveBinaryFile`,

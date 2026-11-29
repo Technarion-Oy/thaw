@@ -39,7 +39,7 @@ import {
   InstallPyprojectFile,
   PickFreezeOutputFile,
   FreezeRequirements,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/snowparkservice";
 import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as snowpark from "../../../bindings/thaw/internal/snowpark/models";
 import { EventsOn } from "../../utils/wailsRuntime";

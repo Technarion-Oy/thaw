@@ -7,166 +7,197 @@ import (
 	"thaw/internal/snowpark"
 )
 
-func (a *App) IsAppleSilicon() bool { return snowpark.IsAppleSilicon() }
-
-func (a *App) GetSnowparkConfig() snowpark.SnowparkConfigResult {
-	return a.snowparkSvc.GetSnowparkConfig()
+// SnowparkService exposes Snowpark/Jupyter environment management, local
+// notebook kernel execution & debugging, local Streamlit preview, and native
+// Snowflake Notebook execution/deployment as a Wails-bound service.
+type SnowparkService struct {
+	app     *App
+	backend *snowpark.Service
 }
 
-func (a *App) SaveSnowparkConfig(backend string) error {
-	return a.snowparkSvc.SaveSnowparkConfig(backend)
+// NewSnowparkService creates a SnowparkService backed by app. Its inner
+// snowpark.Service backend is initialized in App.startup once the Wails
+// context is available.
+func NewSnowparkService(app *App) *SnowparkService {
+	return &SnowparkService{app: app}
 }
 
-func (a *App) SaveSnowparkVenvPath(path string) error {
-	return a.snowparkSvc.SaveSnowparkVenvPath(path)
+func (s *SnowparkService) IsAppleSilicon() bool { return snowpark.IsAppleSilicon() }
+
+func (s *SnowparkService) GetSnowparkConfig() snowpark.SnowparkConfigResult {
+	return s.backend.GetSnowparkConfig()
 }
 
-func (a *App) VenvFolderExists() bool { return a.snowparkSvc.VenvFolderExists() }
-
-func (a *App) SaveSnowparkPythonPath(pythonPath string) error {
-	return a.snowparkSvc.SaveSnowparkPythonPath(pythonPath)
+func (s *SnowparkService) SaveSnowparkConfig(backend string) error {
+	return s.backend.SaveSnowparkConfig(backend)
 }
 
-func (a *App) SaveSnowparkCondaPython(version string) error {
-	return a.snowparkSvc.SaveSnowparkCondaPython(version)
+func (s *SnowparkService) SaveSnowparkVenvPath(path string) error {
+	return s.backend.SaveSnowparkVenvPath(path)
 }
 
-func (a *App) GetPipRegistryConfig() (config.PipRegistryConfig, error) {
-	return a.snowparkSvc.GetPipRegistryConfig()
+func (s *SnowparkService) VenvFolderExists() bool { return s.backend.VenvFolderExists() }
+
+func (s *SnowparkService) SaveSnowparkPythonPath(pythonPath string) error {
+	return s.backend.SaveSnowparkPythonPath(pythonPath)
 }
 
-func (a *App) SavePipRegistryConfig(cfg config.PipRegistryConfig) error {
-	return a.snowparkSvc.SavePipRegistryConfig(cfg)
+func (s *SnowparkService) SaveSnowparkCondaPython(version string) error {
+	return s.backend.SaveSnowparkCondaPython(version)
 }
 
-func (a *App) ResetPipRegistryConfig() error { return a.snowparkSvc.ResetPipRegistryConfig() }
-
-func (a *App) PickCACertFile() (string, error) { return a.snowparkSvc.PickCACertFile() }
-
-func (a *App) ListSystemPythons() []snowpark.PythonInfo { return a.snowparkSvc.ListSystemPythons() }
-
-func (a *App) CheckSnowparkEnv() snowpark.SnowparkCheckResult {
-	return a.snowparkSvc.CheckSnowparkEnv()
+func (s *SnowparkService) GetPipRegistryConfig() (config.PipRegistryConfig, error) {
+	return s.backend.GetPipRegistryConfig()
 }
 
-func (a *App) ListEnvPackages() ([]snowpark.PackageInfo, error) {
-	return a.snowparkSvc.ListEnvPackages()
+func (s *SnowparkService) SavePipRegistryConfig(cfg config.PipRegistryConfig) error {
+	return s.backend.SavePipRegistryConfig(cfg)
 }
 
-func (a *App) InstallEnvPackage(pkg string) error { return a.snowparkSvc.InstallEnvPackage(pkg) }
+func (s *SnowparkService) ResetPipRegistryConfig() error { return s.backend.ResetPipRegistryConfig() }
 
-func (a *App) UninstallEnvPackage(pkg string) error { return a.snowparkSvc.UninstallEnvPackage(pkg) }
+func (s *SnowparkService) PickCACertFile() (string, error) { return s.backend.PickCACertFile() }
 
-func (a *App) PickRequirementsFile() (string, error) { return a.snowparkSvc.PickRequirementsFile() }
-
-func (a *App) PickPyprojectFile() (string, error) { return a.snowparkSvc.PickPyprojectFile() }
-
-func (a *App) InstallRequirementsFile(path string) error {
-	return a.snowparkSvc.InstallRequirementsFile(path)
+func (s *SnowparkService) ListSystemPythons() []snowpark.PythonInfo {
+	return s.backend.ListSystemPythons()
 }
 
-func (a *App) InstallPyprojectFile(path string) error {
-	return a.snowparkSvc.InstallPyprojectFile(path)
+func (s *SnowparkService) CheckSnowparkEnv() snowpark.SnowparkCheckResult {
+	return s.backend.CheckSnowparkEnv()
 }
 
-func (a *App) PickFreezeOutputFile() (string, error) {
-	return a.snowparkSvc.PickFreezeOutputFile()
+func (s *SnowparkService) ListEnvPackages() ([]snowpark.PackageInfo, error) {
+	return s.backend.ListEnvPackages()
 }
 
-func (a *App) FreezeRequirements(path string) error {
-	return a.snowparkSvc.FreezeRequirements(path)
+func (s *SnowparkService) InstallEnvPackage(pkg string) error {
+	return s.backend.InstallEnvPackage(pkg)
 }
 
-func (a *App) InstallCondaEnv() error { return a.snowparkSvc.InstallCondaEnv() }
-
-func (a *App) InstallSnowparkPackage() error { return a.snowparkSvc.InstallSnowparkPackage() }
-
-func (a *App) InstallJupyterNotebook() error { return a.snowparkSvc.InstallJupyterNotebook() }
-
-func (a *App) InstallVenvEnv() error { return a.snowparkSvc.InstallVenvEnv() }
-
-func (a *App) InstallSnowparkVenv(withPandas bool) error {
-	return a.snowparkSvc.InstallSnowparkVenv(withPandas)
+func (s *SnowparkService) UninstallEnvPackage(pkg string) error {
+	return s.backend.UninstallEnvPackage(pkg)
 }
 
-func (a *App) DeleteVenvFolder() error { return a.snowparkSvc.DeleteVenvFolder() }
-
-func (a *App) InstallJupyterVenv() error { return a.snowparkSvc.InstallJupyterVenv() }
-
-func (a *App) NewNotebook() (string, error) { return a.snowparkSvc.NewNotebook() }
-
-func (a *App) PickNotebookFile() (string, error) { return a.snowparkSvc.PickNotebookFile() }
-
-func (a *App) ReadNotebook(path string) (string, error) { return a.snowparkSvc.ReadNotebook(path) }
-
-func (a *App) SaveNotebook(path string, content string) error {
-	return a.snowparkSvc.SaveNotebook(path, content)
+func (s *SnowparkService) PickRequirementsFile() (string, error) {
+	return s.backend.PickRequirementsFile()
 }
 
-func (a *App) SaveNotebookBreakpoints(notebookPath string, bps map[string][]int) error {
-	return a.snowparkSvc.SaveNotebookBreakpoints(notebookPath, bps)
+func (s *SnowparkService) PickPyprojectFile() (string, error) {
+	return s.backend.PickPyprojectFile()
 }
 
-func (a *App) LoadNotebookBreakpoints(notebookPath string) (map[string][]int, error) {
-	return a.snowparkSvc.LoadNotebookBreakpoints(notebookPath)
+func (s *SnowparkService) InstallRequirementsFile(path string) error {
+	return s.backend.InstallRequirementsFile(path)
 }
 
-func (a *App) StopDapProxy() { a.snowparkSvc.StopDapProxy() }
-
-func (a *App) StopNotebookSession(tabId string) error {
-	return a.snowparkSvc.StopNotebookSession(tabId)
+func (s *SnowparkService) InstallPyprojectFile(path string) error {
+	return s.backend.InstallPyprojectFile(path)
 }
 
-func (a *App) RunNotebookSql(sql string) (snowpark.NotebookSqlResult, error) {
-	return a.snowparkSvc.RunNotebookSql(a.currentClient(), sql)
+func (s *SnowparkService) PickFreezeOutputFile() (string, error) {
+	return s.backend.PickFreezeOutputFile()
 }
 
-func (a *App) StartNotebookSession(tabId string) error {
-	return a.snowparkSvc.StartNotebookSession(a.currentClient(), a.currentConnectParams(), tabId)
+func (s *SnowparkService) FreezeRequirements(path string) error {
+	return s.backend.FreezeRequirements(path)
 }
 
-func (a *App) GetKernelPythonVersion(tabId string) string {
-	return a.snowparkSvc.GetKernelPythonVersion(tabId)
+func (s *SnowparkService) InstallCondaEnv() error { return s.backend.InstallCondaEnv() }
+
+func (s *SnowparkService) InstallSnowparkPackage() error { return s.backend.InstallSnowparkPackage() }
+
+func (s *SnowparkService) InstallJupyterNotebook() error { return s.backend.InstallJupyterNotebook() }
+
+func (s *SnowparkService) InstallVenvEnv() error { return s.backend.InstallVenvEnv() }
+
+func (s *SnowparkService) InstallSnowparkVenv(withPandas bool) error {
+	return s.backend.InstallSnowparkVenv(withPandas)
 }
 
-func (a *App) RunNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
-	return a.snowparkSvc.RunNotebookCell(tabId, cellId, code)
+func (s *SnowparkService) DeleteVenvFolder() error { return s.backend.DeleteVenvFolder() }
+
+func (s *SnowparkService) InstallJupyterVenv() error { return s.backend.InstallJupyterVenv() }
+
+func (s *SnowparkService) NewNotebook() (string, error) { return s.backend.NewNotebook() }
+
+func (s *SnowparkService) PickNotebookFile() (string, error) { return s.backend.PickNotebookFile() }
+
+func (s *SnowparkService) ReadNotebook(path string) (string, error) {
+	return s.backend.ReadNotebook(path)
 }
 
-func (a *App) StartDapProxy() error {
-	return a.snowparkSvc.StartDapProxy()
+func (s *SnowparkService) SaveNotebook(path string, content string) error {
+	return s.backend.SaveNotebook(path, content)
 }
 
-func (a *App) DebugNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
-	return a.snowparkSvc.DebugNotebookCell(tabId, cellId, code)
+func (s *SnowparkService) SaveNotebookBreakpoints(notebookPath string, bps map[string][]int) error {
+	return s.backend.SaveNotebookBreakpoints(notebookPath, bps)
 }
 
-func (a *App) RunNotebookCellSql(tabId, sql string) (snowpark.NotebookSqlResult, error) {
-	return a.snowparkSvc.RunNotebookCellSql(a.currentClient(), tabId, sql)
+func (s *SnowparkService) LoadNotebookBreakpoints(notebookPath string) (map[string][]int, error) {
+	return s.backend.LoadNotebookBreakpoints(notebookPath)
 }
 
-func (a *App) NotebookUseContext(tabId, role, warehouse, database, schema string) error {
-	return a.snowparkSvc.NotebookUseContext(tabId, role, warehouse, database, schema)
+func (s *SnowparkService) StopDapProxy() { s.backend.StopDapProxy() }
+
+func (s *SnowparkService) StopNotebookSession(tabId string) error {
+	return s.backend.StopNotebookSession(tabId)
 }
 
-func (a *App) GetNotebookCompletions(tabId, code string, line, col int) ([]snowpark.NotebookCompletion, error) {
-	return a.snowparkSvc.GetNotebookCompletions(tabId, code, line, col)
+func (s *SnowparkService) RunNotebookSql(sql string) (snowpark.NotebookSqlResult, error) {
+	return s.backend.RunNotebookSql(s.app.currentClient(), sql)
 }
 
-func (a *App) GetNotebookHover(tabId, code string, line, col int) (string, error) {
-	return a.snowparkSvc.GetNotebookHover(tabId, code, line, col)
+func (s *SnowparkService) StartNotebookSession(tabId string) error {
+	return s.backend.StartNotebookSession(s.app.currentClient(), s.app.currentConnectParams(), tabId)
 }
 
-func (a *App) CheckPythonSyntax(tabId, code, mode string) ([]snowpark.NotebookSyntaxError, error) {
-	return a.snowparkSvc.CheckPythonSyntax(tabId, code, mode)
+func (s *SnowparkService) GetKernelPythonVersion(tabId string) string {
+	return s.backend.GetKernelPythonVersion(tabId)
+}
+
+func (s *SnowparkService) RunNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
+	return s.backend.RunNotebookCell(tabId, cellId, code)
+}
+
+func (s *SnowparkService) StartDapProxy() error {
+	return s.backend.StartDapProxy()
+}
+
+func (s *SnowparkService) DebugNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
+	return s.backend.DebugNotebookCell(tabId, cellId, code)
+}
+
+func (s *SnowparkService) RunNotebookCellSql(tabId, sql string) (snowpark.NotebookSqlResult, error) {
+	return s.backend.RunNotebookCellSql(s.app.currentClient(), tabId, sql)
+}
+
+func (s *SnowparkService) NotebookUseContext(tabId, role, warehouse, database, schema string) error {
+	return s.backend.NotebookUseContext(tabId, role, warehouse, database, schema)
+}
+
+func (s *SnowparkService) GetNotebookCompletions(tabId, code string, line, col int) ([]snowpark.NotebookCompletion, error) {
+	return s.backend.GetNotebookCompletions(tabId, code, line, col)
+}
+
+func (s *SnowparkService) GetNotebookHover(tabId, code string, line, col int) (string, error) {
+	return s.backend.GetNotebookHover(tabId, code, line, col)
+}
+
+func (s *SnowparkService) CheckPythonSyntax(tabId, code, mode string) ([]snowpark.NotebookSyntaxError, error) {
+	return s.backend.CheckPythonSyntax(tabId, code, mode)
 }
 
 // StartStreamlitPreview runs `streamlit run <mainFile>` locally from appDir using
 // the Snowpark environment's Python, for a pre-deploy preview. Streams output as
 // "snowpark:streamlit-*" events and returns the local URL.
-func (a *App) StartStreamlitPreview(appDir, mainFile string) (snowpark.StreamlitPreviewResult, error) {
-	return a.snowparkSvc.StartStreamlitPreview(appDir, mainFile)
+func (s *SnowparkService) StartStreamlitPreview(appDir, mainFile string) (snowpark.StreamlitPreviewResult, error) {
+	return s.backend.StartStreamlitPreview(appDir, mainFile)
 }
 
 // StopStreamlitPreview terminates the running local Streamlit preview, if any.
-func (a *App) StopStreamlitPreview() { a.snowparkSvc.StopStreamlitPreview() }
+func (s *SnowparkService) StopStreamlitPreview() {
+	if s.backend != nil {
+		s.backend.StopStreamlitPreview()
+	}
+}

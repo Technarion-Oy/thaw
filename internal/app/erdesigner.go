@@ -3,19 +3,42 @@
 package app
 
 import (
+	"thaw/internal/apperrors"
 	"thaw/internal/erdesigner"
 	"thaw/internal/mcp"
 	"thaw/internal/snowflake"
 )
 
+// ERDesignerService exposes ER diagram metadata loading, ER designer MCP state
+// sync, and visual join pathfinding / SQL generation as a Wails-bound service.
+type ERDesignerService struct {
+	app *App
+}
+
+// NewERDesignerService creates an ERDesignerService backed by app.
+func NewERDesignerService(app *App) *ERDesignerService {
+	return &ERDesignerService{app: app}
+}
+
+// GetERDiagramData fetches column metadata, primary keys, and foreign keys for
+// every table in the database and returns the data needed to render an Entity
+// Relationship Diagram on the frontend.
+func (s *ERDesignerService) GetERDiagramData(database string) (snowflake.ERDiagramData, error) {
+	client := s.app.currentClient()
+	if client == nil {
+		return snowflake.ERDiagramData{}, apperrors.ErrNotConnected
+	}
+	return client.GetERDiagramData(s.app.fctx(FeatureERDiagram), database)
+}
+
 // UpdateERDesignerState pushes the current ER designer state into the MCP
 // manager's cache. Called by the frontend on mount, on debounced table
 // changes, and before unmount.
-func (a *App) UpdateERDesignerState(database string, tables []mcp.ERDesignerTableOut) {
-	if a.mcpManager == nil {
+func (s *ERDesignerService) UpdateERDesignerState(database string, tables []mcp.ERDesignerTableOut) {
+	if s.app.mcpManager == nil {
 		return
 	}
-	a.mcpManager.ERDesignerState().Set(&mcp.ERDesignerState{
+	s.app.mcpManager.ERDesignerState().Set(&mcp.ERDesignerState{
 		Database: database,
 		Tables:   tables,
 	})
@@ -24,16 +47,16 @@ func (a *App) UpdateERDesignerState(database string, tables []mcp.ERDesignerTabl
 // ClearERDesignerState removes the ER designer state from the MCP manager's
 // cache, indicating the designer is closed. Called by the frontend on
 // unmount.
-func (a *App) ClearERDesignerState() {
-	if a.mcpManager == nil {
+func (s *ERDesignerService) ClearERDesignerState() {
+	if s.app.mcpManager == nil {
 		return
 	}
-	a.mcpManager.ERDesignerState().Clear()
+	s.app.mcpManager.ERDesignerState().Clear()
 }
 
 // FindJoinPaths finds join paths connecting selected tables via FK
 // relationships. Pure computation — no database access required.
-func (a *App) FindJoinPaths(
+func (s *ERDesignerService) FindJoinPaths(
 	selectedTables []erdesigner.TableRef,
 	fks []snowflake.ERForeignKey,
 ) []erdesigner.JoinPath {
@@ -42,7 +65,7 @@ func (a *App) FindJoinPaths(
 
 // BuildJoinState converts a join path into a JoinQueryState for SQL
 // generation. Pure computation — no database access required.
-func (a *App) BuildJoinState(
+func (s *ERDesignerService) BuildJoinState(
 	path erdesigner.JoinPath,
 	selectedTables []erdesigner.TableRef,
 	database string,
@@ -52,6 +75,6 @@ func (a *App) BuildJoinState(
 
 // BuildJoinSQL generates a formatted SELECT ... JOIN ... SQL string from a
 // JoinQueryState. Pure computation — no database access required.
-func (a *App) BuildJoinSQL(state erdesigner.JoinQueryState) string {
+func (s *ERDesignerService) BuildJoinSQL(state erdesigner.JoinQueryState) string {
 	return erdesigner.BuildJoinSQL(state)
 }

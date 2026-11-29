@@ -17,7 +17,7 @@ import {
   SavePipRegistryConfig,
   ResetPipRegistryConfig,
   PickCACertFile,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/snowparkservice";
 import { SecretStorageIndicator } from "../settings/SecretStorageIndicator";
 
 const { Title, Text } = Typography;

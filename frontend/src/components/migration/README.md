@@ -21,14 +21,9 @@ optional safety snapshots, then executes the migration with real-time progress s
 ## Patterns & integration
 
 **IPC calls:**
-- `ListDatabases` — populates target DB selects on mount
-- `PickDirectory` — native OS directory picker for source mappings
-- `ScanMigrationSource(dir)` — scans a local directory for SQL objects; returns `MigrationObject[]`
-- `AnalyzeMigration(objects, fallbackDB)` — diffs local DDL against live schema; returns `MigrationDiffItem[]`; emits `migration:analyze:progress` events
-- `GenerateMigrationScript(items, db, strategy)` — generates a deployable SQL script; result is opened in a new editor tab via `queryStore.loadInNewTab`
-- `CreateMigrationSnapshot(db, ...)` — creates backup set or zero-copy clone before deploying
-- `ExecuteMigration(objects, db, concurrency, strategy)` — deploys selected objects; emits `migration:exec:progress` events
-- `CancelMigration` — signals the backend to stop an in-progress deploy
+- `ListDatabases` (`app`) — populates target DB selects on mount
+- `PickDirectory` (`filesystemservice`) — native OS directory picker for source mappings
+- `ScanMigrationSource(dir)`, `AnalyzeMigration(objects, fallbackDB)`, `GenerateMigrationScript(items, db, strategy)`, `CreateMigrationSnapshot(db, ...)`, `ExecuteMigration(objects, db, concurrency, strategy)`, `CancelMigration` — all from `bindings/thaw/internal/app/migrationservice`
 
 **Event streaming:** Both analysis and execution phases subscribe to Wails events (`EventsOn`) and update progress state in real time. The `off()` cleanup function returned by `EventsOn` is called in `finally` blocks.
 

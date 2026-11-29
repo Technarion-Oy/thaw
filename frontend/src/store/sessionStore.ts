@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { create } from "zustand";
+import { ListDatabases, ListSchemas } from "../../bindings/thaw/internal/app/app";
 import {
   GetSessionContext,
   ListAvailableRoles,
   ListWarehouses,
-  ListDatabases,
-  ListSchemas,
   UseRole,
   UseWarehouse,
   UseDatabase,
   UseSchema,
-} from "../../bindings/thaw/internal/app/app";
+} from "../../bindings/thaw/internal/app/connectionservice";
 import { useQueryStore } from "./queryStore";
 
 export interface TabSessionContext {

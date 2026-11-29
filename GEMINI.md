@@ -116,7 +116,9 @@ thaw/
 │   │                    #   app.go=App shell+lifecycle, run.go=application.New wiring, menu.go=native menu,
 │   │                    #   runtime.go=Wails v3 helpers, events.go=typed events; domain services
 │   │                    #   (FilesystemService, GitService, SettingsService, AIService, MCPService,
-│   │                    #   UpdaterService) + remaining *App <domain>.go bindings. See internal/app/README.md.
+│   │                    #   UpdaterService, ConnectionService, QueryService, SnowparkService,
+│   │                    #   MigrationService, ERDesignerService) + remaining *App <domain>.go bindings.
+│   │                    #   See internal/app/README.md.
 │   ├── snowflake/       # gosnowflake driver wrapper, pool, object-cache, datatypes, collations, result helpers
 │   ├── objectkind/      # canonical object-kind registry (leaf pkg); generates frontend/src/generated/objectKinds.ts
 │   ├── sqltok/          # single-pass Snowflake SQL tokenizer & splitter (leaf pkg)
@@ -135,7 +137,7 @@ thaw/
         └── generated/   # Go-generated TS artifacts (objectKinds.ts, snowflakeDataTypes.ts — DO NOT EDIT)
 ```
 
-**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages.
+**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages.
 
 ---
 

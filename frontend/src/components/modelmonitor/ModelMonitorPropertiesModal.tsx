@@ -10,7 +10,8 @@ import {
   LineChartOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   PauseCircleOutlined, PlayCircleOutlined, PlusOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterModelMonitor, ListWarehouses, ParseSqlList } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterModelMonitor, ParseSqlList } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

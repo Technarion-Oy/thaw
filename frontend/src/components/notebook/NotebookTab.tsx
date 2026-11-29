@@ -32,12 +32,12 @@ import {
   CaretDownOutlined,
   CopyOutlined,
 } from "@ant-design/icons";
+import { GetTableColumns } from "../../../bindings/thaw/internal/app/app";
 import {
   StartNotebookSession,
   RunNotebookCell,
   RunNotebookCellSql,
   StopNotebookSession,
-  GetTableColumns,
   GetNotebookCompletions,
   GetNotebookHover,
   CheckPythonSyntax,
@@ -46,7 +46,7 @@ import {
   SaveNotebookBreakpoints,
   LoadNotebookBreakpoints,
   GetKernelPythonVersion,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/snowparkservice";
 import { DapClient, type CellBreakpoints, type DebugVariable } from "./debugClient";
 import type * as snowpark from "../../../bindings/thaw/internal/snowpark/models";
 import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";

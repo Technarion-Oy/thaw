@@ -5,6 +5,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+
 	"thaw/internal/config"
 	"thaw/internal/sfconfig"
 )
@@ -12,7 +13,7 @@ import (
 // LoadSnowflakeCLIConfig reads the Snowflake CLI configuration file (either from
 // the custom path set by PickSnowflakeCLIConfigPath or the default location)
 // and returns all named connection profiles together with the default one.
-func (a *App) LoadSnowflakeCLIConfig() (sfconfig.Config, error) {
+func (s *ConnectionService) LoadSnowflakeCLIConfig() (sfconfig.Config, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return sfconfig.Config{}, err
@@ -26,7 +27,7 @@ func (a *App) LoadSnowflakeCLIConfig() (sfconfig.Config, error) {
 
 // GetSnowflakeCLIConfigPath returns the current path from which Snowflake CLI
 // connection profiles are being loaded.
-func (a *App) GetSnowflakeCLIConfigPath() (string, error) {
+func (s *ConnectionService) GetSnowflakeCLIConfigPath() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -42,7 +43,7 @@ func (a *App) GetSnowflakeCLIConfigPath() (string, error) {
 }
 
 // sfconfigPath returns the Snowflake CLI config path from the app config.
-func (a *App) sfconfigPath() (string, error) {
+func (s *ConnectionService) sfconfigPath() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -52,8 +53,8 @@ func (a *App) sfconfigPath() (string, error) {
 
 // SaveProfile creates or updates a named connection profile in the Snowflake
 // CLI configuration file.
-func (a *App) SaveProfile(profile sfconfig.Connection) error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) SaveProfile(profile sfconfig.Connection) error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -62,8 +63,8 @@ func (a *App) SaveProfile(profile sfconfig.Connection) error {
 
 // RenameProfile renames an existing connection profile. If the old name was the
 // default, the default is updated to the new name.
-func (a *App) RenameProfile(oldName, newName string) error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) RenameProfile(oldName, newName string) error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -72,8 +73,8 @@ func (a *App) RenameProfile(oldName, newName string) error {
 
 // DeleteProfile removes a named connection profile from the Snowflake CLI
 // configuration file. If it was the default profile, the default is cleared.
-func (a *App) DeleteProfile(name string) error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) DeleteProfile(name string) error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -81,8 +82,8 @@ func (a *App) DeleteProfile(name string) error {
 }
 
 // CloneProfile duplicates an existing profile under a new name.
-func (a *App) CloneProfile(sourceName, newName string) error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) CloneProfile(sourceName, newName string) error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -91,8 +92,8 @@ func (a *App) CloneProfile(sourceName, newName string) error {
 
 // SetDefaultProfile sets the default_connection_name in the Snowflake CLI
 // configuration file.
-func (a *App) SetDefaultProfile(name string) error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) SetDefaultProfile(name string) error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -101,8 +102,8 @@ func (a *App) SetDefaultProfile(name string) error {
 
 // ClearDefaultProfile removes the default_connection_name value in the
 // Snowflake CLI configuration file.
-func (a *App) ClearDefaultProfile() error {
-	p, err := a.sfconfigPath()
+func (s *ConnectionService) ClearDefaultProfile() error {
+	p, err := s.sfconfigPath()
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func (a *App) ClearDefaultProfile() error {
 // PickSnowflakeCLIConfigPath opens a native file dialog to select a new
 // Snowflake CLI configuration file. The selected path is persisted and
 // used for all subsequent profile loads.
-func (a *App) PickSnowflakeCLIConfigPath() (string, error) {
+func (s *ConnectionService) PickSnowflakeCLIConfigPath() (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return "", err
@@ -128,7 +129,7 @@ func (a *App) PickSnowflakeCLIConfigPath() (string, error) {
 		}
 	}
 
-	path, err := a.openFileDialog(openDialogOpts{
+	path, err := s.app.openFileDialog(openDialogOpts{
 		title:            "Select Snowflake CLI Config",
 		defaultDirectory: initialDir,
 		filters: []fileFilter{

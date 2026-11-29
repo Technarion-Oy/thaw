@@ -12,10 +12,21 @@ import {
   CloudUploadOutlined, CameraOutlined,
 } from "@ant-design/icons";
 import {
-  GetObjectProperties, AlterService, ListServiceEndpoints, GetServiceContainers, GetServiceLogs,
-  ListServiceInstances, ListServiceVolumes, ListServiceRoles, ListServiceRoleGrants,
-  GrantServiceRole, RevokeServiceRole, RedeployService, ListRoles, ListDatabaseRoles,
+  GetObjectProperties,
+  AlterService,
+  ListServiceEndpoints,
+  GetServiceContainers,
+  GetServiceLogs,
+  ListServiceInstances,
+  ListServiceVolumes,
+  ListServiceRoles,
+  ListServiceRoleGrants,
+  GrantServiceRole,
+  RevokeServiceRole,
+  RedeployService,
+  ListDatabaseRoles,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import LazyResultTable from "../shared/LazyResultTable";
 import StageFilePicker from "../shared/StageFilePicker";

@@ -12,10 +12,8 @@ import {
   PauseCircleOutlined, PlayCircleOutlined, SyncOutlined, DownOutlined,
   PlusOutlined, DeleteOutlined,
 } from "@ant-design/icons";
-import {
-  GetObjectProperties, AlterCortexSearchService, ListWarehouses,
-  FormatCortexSearchAttributes,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterCortexSearchService, FormatCortexSearchAttributes } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

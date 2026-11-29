@@ -2,7 +2,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-vi.mock("../../bindings/thaw/internal/app/app", () => ({
+vi.mock("../../bindings/thaw/internal/app/queryservice", () => ({
   ExecuteQuery: vi.fn(),
 }));
 
