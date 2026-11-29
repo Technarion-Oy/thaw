@@ -212,11 +212,12 @@ func (a *App) currentConnectParams() *snowflake.ConnectParams {
 }
 
 // workdirOverrideArg returns the directory passed via --workdir=<dir> on the
-// command line, or "" if absent. Set by "Open Folder in New Window" when it
-// relaunches the executable so the new instance opens that folder. Deliberately
-// arg-only (no env fallback): direct exec always delivers argv, and honoring a
-// stray/inherited env var would silently turn a normal launch into an override
-// window (blanked remote/branch, non-persisting saves) with no clear indicator.
+// command line, or "" if absent. Supported as an explicit CLI launch flag so a
+// Thaw process can open rooted at a specific folder without overwriting the
+// persisted workspace config. Deliberately arg-only (no env fallback): honoring
+// a stray/inherited env var would silently turn a normal launch into an
+// override window (blanked remote/branch, non-persisting saves) with no clear
+// indicator.
 func workdirOverrideArg() string {
 	for _, arg := range os.Args[1:] {
 		if dir, ok := strings.CutPrefix(arg, "--workdir="); ok && dir != "" {

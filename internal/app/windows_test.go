@@ -276,9 +276,47 @@ func TestOpenFolderInNewWindowAndGitIsolation(t *testing.T) {
 		t.Error("CreateFile outside all open workspaces succeeded, want error")
 	}
 
-	// Opening a distinct folder creates a third window.
-	if _, err := a.OpenFolderInNewWindow(folderDir); err != nil {
+	// Re-opening folderDir after winID switched its workdir to folderDir2 must
+	// still focus winID (which owns sessionKey "folder:"+folderDir) rather than
+	// spawning a second live window sharing the same storageKey and tab IDs.
+	a.windowMgr.setFocused(MainWindowID)
+	fw.mu.Lock()
+	fw.focused = false
+	fw.mu.Unlock()
+	reopenOrigID, err := a.OpenFolderInNewWindow(folderDir)
+	if err != nil {
+		t.Fatalf("OpenFolderInNewWindow(original folderDir after re-root): %v", err)
+	}
+	if reopenOrigID != winID {
+		t.Errorf("OpenFolderInNewWindow(original folderDir after re-root) = %q, want existing %q", reopenOrigID, winID)
+	}
+	if !fw.IsFocused() {
+		t.Error("expected winID to be focused when re-opening its original sessionKey folder")
+	}
+	if got := len(a.ListWindows()); got != 2 {
+		t.Errorf("ListWindows() count after re-opening original folder = %d, want 2", got)
+	}
+
+	// Re-opening folderDir2 (winID's current workdir) must also focus winID.
+	reopenNewID, err := a.OpenFolderInNewWindow(folderDir2)
+	if err != nil {
+		t.Fatalf("OpenFolderInNewWindow(re-rooted folderDir2): %v", err)
+	}
+	if reopenNewID != winID {
+		t.Errorf("OpenFolderInNewWindow(re-rooted folderDir2) = %q, want existing %q", reopenNewID, winID)
+	}
+	if got := len(a.ListWindows()); got != 2 {
+		t.Errorf("ListWindows() count after re-opening current workdir = %d, want 2", got)
+	}
+
+	// Opening a genuinely distinct third folder creates a third window.
+	folderDir3 := t.TempDir()
+	winID3, err := a.OpenFolderInNewWindow(folderDir3)
+	if err != nil {
 		t.Fatalf("OpenFolderInNewWindow(distinct): %v", err)
+	}
+	if winID3 == winID || winID3 == MainWindowID {
+		t.Errorf("expected new window ID for distinct folder, got %q", winID3)
 	}
 	if got := len(a.ListWindows()); got != 3 {
 		t.Errorf("ListWindows() count = %d, want 3", got)

@@ -759,9 +759,10 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 }
 
 // openFolderInNewWindow opens dir in an in-process native Thaw window. If an
-// open window is already rooted at dir, that window is focused and its ID is
-// returned (matching VS Code and ensuring per-folder geometry/tab storage keys
-// never collide across two windows).
+// open window is already rooted at dir or already owns dir's folder session
+// key, that window is focused and its ID is returned (matching VS Code and
+// ensuring two live windows can never share a geometry/tab storage key even
+// after a folder window switches directories via Open Folder…).
 func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("no directory given")
@@ -773,7 +774,11 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 	cleanDir := filepath.Clean(dir)
 	sessionKey := folderSessionKey(cleanDir)
 
-	// Focus the existing window if this folder is already open.
+	// Focus the existing window if one is already rooted at cleanDir OR owns
+	// sessionKey. Because a folder window's sessionKey (and ?storageKey= URL
+	// namespace) is fixed at creation while its working directory can later be
+	// changed via SaveGitConfigForWindow, checking both guarantees two live
+	// windows never share one localStorage / session.json key.
 	wm.mu.RLock()
 	var existingID string
 	var existingNative nativeWindow
@@ -782,6 +787,10 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 			existingID = id
 			existingNative = rec.native
 			break
+		}
+		if rec.sessionKey == sessionKey && existingID == "" {
+			existingID = id
+			existingNative = rec.native
 		}
 	}
 	wm.mu.RUnlock()

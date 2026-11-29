@@ -65,8 +65,9 @@ interface GitState {
   // Browser header dropdown, and pickExportDir.
   openFolder: (dir: string) => Promise<void>;
   clearRecentDirs: () => Promise<void>;
-  // openInNewWindow picks a folder and launches a second Thaw instance rooted
-  // there, leaving this window's working directory unchanged.
+  // openInNewWindow picks a folder and opens an in-process native window rooted
+  // there (or focuses the existing window if already open), leaving this
+  // window's working directory unchanged.
   openInNewWindow: () => Promise<void>;
   refreshStatus: (silent?: boolean) => Promise<void>;
   pull: () => Promise<void>;
