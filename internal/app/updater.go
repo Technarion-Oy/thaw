@@ -115,5 +115,5 @@ func (s *UpdaterService) persistUpdateCheck(res updater.CheckResult) {
 // on request, a modal with the release notes and a "Download update" button.
 func (s *UpdaterService) emitUpdateAvailable(res updater.CheckResult) {
 	logger.L.Info("update available", "current", res.CurrentVersion, "latest", res.LatestVersion)
-	s.app.emit("update:available", res)
+	s.app.emitToActiveWindow("update:available", res)
 }

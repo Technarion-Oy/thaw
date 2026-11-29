@@ -3,7 +3,7 @@
 
 /**
  * FilesystemService exposes local filesystem operations, native file/folder
- * pickers, and workspace file watching as a Wails-bound service.
+ * pickers, and per-window workspace file watching as a Wails-bound service.
  * @module
  */
 
@@ -16,7 +16,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as filesystem$0 from "../filesystem/models.js";
 
 /**
- * CopyFile copies srcPath to dstPath (both inside the export directory). srcPath
+ * CopyFile copies srcPath to dstPath (both inside the same open workspace's export directory). srcPath
  * may be a file or a directory; dstPath must not already exist. Returns the new path.
  */
 export function CopyFile(srcPath: string, dstPath: string): $CancellablePromise<string> {
@@ -25,14 +25,14 @@ export function CopyFile(srcPath: string, dstPath: string): $CancellablePromise<
 
 /**
  * CreateDirectory creates a new directory at path, including any necessary parents.
- * The path must be inside the configured export directory.
+ * The path must be inside an open workspace's export directory.
  */
 export function CreateDirectory(path: string): $CancellablePromise<void> {
     return $Call.ByID(1721988962, path);
 }
 
 /**
- * CreateFile creates an empty file at path. The path must be inside the export directory.
+ * CreateFile creates an empty file at path. The path must be inside an open workspace's export directory.
  */
 export function CreateFile(path: string): $CancellablePromise<void> {
     return $Call.ByID(3969481533, path);
@@ -40,14 +40,14 @@ export function CreateFile(path: string): $CancellablePromise<void> {
 
 /**
  * DeleteDirectory removes the directory at path and all its contents.
- * The path must be inside the configured export directory.
+ * The path must be inside an open workspace's export directory.
  */
 export function DeleteDirectory(path: string): $CancellablePromise<void> {
     return $Call.ByID(30913363, path);
 }
 
 /**
- * DeleteFile removes the file at path. The path must be inside the configured export directory.
+ * DeleteFile removes the file at path. The path must be inside an open workspace's export directory.
  */
 export function DeleteFile(path: string): $CancellablePromise<void> {
     return $Call.ByID(2161545734, path);
@@ -74,22 +74,6 @@ export function GetPlatformOS(): $CancellablePromise<string> {
  */
 export function ListDirectory(path: string): $CancellablePromise<filesystem$0.FileEntry[] | null> {
     return $Call.ByID(946031194, path);
-}
-
-/**
- * OpenFolderInNewInstance launches a second, independent instance of Thaw rooted
- * at dir (VS Code's "Open Folder in New Window"), passing it as --workdir=<dir>;
- * the new process treats it as a per-instance override and never writes it back to
- * the global config, so the two windows can work on different folders.
- * 
- * We deliberately re-exec the running binary directly rather than `open -n
- * Thaw.app`: on macOS `open` resolves the target through LaunchServices by bundle
- * ID, which can launch a stale or duplicate registered copy of the app (running
- * old code that ignores --workdir) instead of the build in hand. Direct exec runs
- * exactly this binary and reliably delivers argv.
- */
-export function OpenFolderInNewInstance(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(1647791089, dir);
 }
 
 /**
@@ -208,7 +192,7 @@ export function ReadFileHead(path: string, maxBytes: number): $CancellablePromis
 }
 
 /**
- * RenameFile renames (moves) oldPath to newPath. Both must be inside the export directory.
+ * RenameFile renames (moves) oldPath to newPath. Both must be inside the same open workspace's export directory.
  */
 export function RenameFile(oldPath: string, newPath: string): $CancellablePromise<void> {
     return $Call.ByID(512830671, oldPath, newPath);
@@ -216,7 +200,7 @@ export function RenameFile(oldPath: string, newPath: string): $CancellablePromis
 
 /**
  * RevealInFinder opens the platform file manager and selects the given path.
- * The path must be inside the configured export directory.
+ * The path must be inside an open workspace's configured export directory.
  */
 export function RevealInFinder(path: string): $CancellablePromise<void> {
     return $Call.ByID(599849761, path);
@@ -247,24 +231,22 @@ export function SearchFiles(dir: string, query: string, useRegex: boolean): $Can
 }
 
 /**
- * StartFileWatcher starts watching the given directory tree for changes.
- * Any existing watcher is stopped first. Change events are emitted to
- * the frontend as "fs:changed" Wails events.
+ * StartFileWatcherForWindow starts watching dir on behalf of windowID, stopping
+ * any previous watcher owned by windowID first. Change events are emitted
+ * exclusively to windowID as "fs:changed" Wails events.
  * 
  * User-configurable watcher controls (exclude globs, a distinct-directory cap,
  * optional FD-limit raising) are read from config.FileWatchConfig and applied
  * here. Failure to establish the watch is treated as non-fatal: the folder still
  * opens and works, only the auto-refresh-on-external-change convenience is lost.
- * The error is logged and swallowed so the frontend never blocks folder opening
- * on a watcher that a network drive or FD ceiling prevented from starting.
  */
-export function StartFileWatcher(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(2455610473, dir);
+export function StartFileWatcherForWindow(windowID: string, dir: string): $CancellablePromise<void> {
+    return $Call.ByID(2150191120, windowID, dir);
 }
 
 /**
- * StopFileWatcher stops the current file system watcher, if any.
+ * StopFileWatcherForWindow stops the file system watcher owned by windowID, if any.
  */
-export function StopFileWatcher(): $CancellablePromise<void> {
-    return $Call.ByID(4183682063);
+export function StopFileWatcherForWindow(windowID: string): $CancellablePromise<void> {
+    return $Call.ByID(3751317078, windowID);
 }

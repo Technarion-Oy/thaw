@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Modal, theme, message, notification } from "antd";
 import AppLayout from "./components/layout/AppLayout";
-import { useConnectionStore } from "./store/connectionStore";
+import { useConnectionStore, type ConnectionParams } from "./store/connectionStore";
 import ConnectModal from "./components/connection/ConnectModal";
 import LayoutSettingsModal from "./components/settings/LayoutSettingsModal";
 import AISettingsModal from "./components/settings/AISettingsModal";
@@ -20,8 +20,9 @@ import AboutModal from "./components/help/AboutModal";
 import UpdateNotification from "./components/help/UpdateNotification";
 import LicenseAgreement from "./components/setup/LicenseAgreement";
 import { IsLicenseAccepted } from "../bindings/thaw/internal/app/app";
-import { IsConnected, SubmitMFACode } from "../bindings/thaw/internal/app/connectionservice";
+import { GetConnectionInfo, SubmitMFACode } from "../bindings/thaw/internal/app/connectionservice";
 import { ClipboardGetText, ClipboardSetText, EventsOn } from "./utils/wailsRuntime";
+import { isMainWindow } from "./utils/windowContext";
 import { useMonaco } from "@monaco-editor/react";
 import { useThemeStore, type ThemePreference } from "./store/themeStore";
 import { useDiffStore } from "./store/diffStore";
@@ -31,7 +32,9 @@ import { useNotebookPrefsStore } from "./store/notebookPrefsStore";
 export default function App() {
   const monaco = useMonaco();
   const isConnected    = useConnectionStore((s) => s.isConnected);
+  const setConnected   = useConnectionStore((s) => s.setConnected);
   const setIsConnected = useConnectionStore((s) => s.setIsConnected);
+  const disconnect     = useConnectionStore((s) => s.disconnect);
   const resolved      = useThemeStore((s) => s.resolved);
   const syncSystem    = useThemeStore((s) => s.syncSystem);
   const setPreference = useThemeStore((s) => s.setPreference);
@@ -53,6 +56,7 @@ export default function App() {
   // First-launch license gate: null = still checking, false = must accept
   // (gate shown, workspace withheld), true = accepted (workspace revealed).
   const [licenseAccepted, setLicenseAccepted]           = useState<boolean | null>(null);
+  const [connectionChecked, setConnectionChecked]       = useState(false);
   const diffError    = useDiffStore((s) => s.error);
   const clearDiffError = useDiffStore((s) => s.clearError);
 
@@ -89,15 +93,44 @@ export default function App() {
     }
   }, [diffError]);
 
-  // After a frontend reload the Go backend keeps the connection alive.
-  // Sync the store to the actual backend state: set connected if the backend
-  // is still alive, or clear it if the backend was restarted (so the user
-  // gets ConnectModal with pre-filled params rather than a broken AppLayout).
+  // Sync this window's connection store with the Go backend's shared Snowflake
+  // connection on mount (covers frontend reloads and newly opened secondary
+  // windows) and subscribe to live connect/disconnect broadcasts.
   useEffect(() => {
-    IsConnected().then((alive) => {
-      setIsConnected(alive);
+    let active = true;
+    GetConnectionInfo()
+      .then((info) => {
+        if (!active) return;
+        if (info?.connected) {
+          if (info.params) {
+            setConnected(info.params as unknown as ConnectionParams);
+          } else {
+            setIsConnected(true);
+          }
+        } else {
+          setIsConnected(false);
+        }
+      })
+      .catch(() => {
+        if (active) setIsConnected(false);
+      })
+      .finally(() => {
+        if (active) setConnectionChecked(true);
+      });
+
+    const off = EventsOn("connection:changed", (payload) => {
+      if (payload?.connected) {
+        if (payload.params) {
+          setConnected(payload.params as unknown as ConnectionParams);
+        } else {
+          setIsConnected(true);
+        }
+      } else {
+        disconnect();
+      }
     });
-  }, []);
+    return () => { active = false; off(); };
+  }, [setConnected, setIsConnected, disconnect]);
 
   // Check whether the license has been accepted. Until it has, the license gate
   // blocks the workspace. On any error, fail safe toward showing the gate.
@@ -266,13 +299,15 @@ export default function App() {
     return () => off();
   }, []);
 
-  // Open the connect modal on cold startup when not yet connected — but only
-  // once the license has been accepted, so the gate is never buried under it.
-  // Depends on [hydrated, licenseAccepted] so disconnecting during a session
-  // does NOT reopen it.
+  // Open the connect modal on cold startup in the main window when not yet
+  // connected — once the license has been accepted and initial connection
+  // state has been checked. Secondary folder windows inherit the shared
+  // connection if connected and open straight into their folder otherwise.
   useEffect(() => {
-    if (hydrated && licenseAccepted && !isConnected) setConnectModalOpen(true);
-  }, [hydrated, licenseAccepted]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (hydrated && licenseAccepted && connectionChecked && isMainWindow() && !isConnected) {
+      setConnectModalOpen(true);
+    }
+  }, [hydrated, licenseAccepted, connectionChecked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-close the connect modal once a connection is established.
   useEffect(() => {

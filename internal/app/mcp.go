@@ -27,14 +27,16 @@ func NewMCPService(app *App) *MCPService {
 }
 
 // StartMCPSession opens a dedicated Snowflake connection (inheriting the
-// current connect params) and starts an MCP server bound to it. The label
-// must be unique among running sessions; if port is 0 a free port is
+// current connect params) and starts an MCP server bound to it. windowID
+// identifies the calling window so workspace tools resolve against that
+// window's folder (rather than always using the main window's folder). The
+// label must be unique among running sessions; if port is 0 a free port is
 // auto-assigned starting at 9100. Credentials (port + token) are persisted
 // per label so restarting Thaw and re-launching the same label reuses the
 // same URL, keeping external AI client configs valid. The role, warehouse,
 // and secondaryRoles parameters configure optional session pinning for
 // non-metadata modes.
-func (s *MCPService) StartMCPSession(label, mode string, port int, role, warehouse, secondaryRoles string) (mcp.SessionInfo, error) {
+func (s *MCPService) StartMCPSession(windowID, label, mode string, port int, role, warehouse, secondaryRoles string) (mcp.SessionInfo, error) {
 	// Effective flags include IT-admin overrides so a locked flag cannot be bypassed.
 	if !loadEffectiveFeatureFlags().MCPServer {
 		return mcp.SessionInfo{}, fmt.Errorf("MCP Server is disabled. Enable it under View → Enabled Features…")
@@ -81,11 +83,10 @@ func (s *MCPService) StartMCPSession(label, mode string, port int, role, warehou
 		return mcp.SessionInfo{}, fmt.Errorf("mcp: failed to open connection: %w", err)
 	}
 
-	// Read the cached export directory (non-blocking). An empty value means
-	// no workspace is configured — workspace tools will not be registered.
-	s.app.exportDirMu.RLock()
-	workspaceRoot := s.app.cachedExportDir
-	s.app.exportDirMu.RUnlock()
+	// Resolve the workspace root from the calling window so sessions started
+	// from a secondary folder window register workspace tools against that
+	// window's directory (an empty value disables workspace tools).
+	workspaceRoot := s.app.resolveWindowWorkdir(windowID)
 
 	cfg := mcp.SessionConfig{
 		PinnedRole:      role != "",

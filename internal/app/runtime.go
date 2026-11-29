@@ -10,13 +10,45 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-
-	"thaw/internal/session"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // errRuntimeNotInitialized is returned by dialog helpers when invoked without a
 // live Wails application (e.g. unit tests that construct App directly).
 var errRuntimeNotInitialized = errors.New("wails runtime not initialized")
+
+// wailsWindowAdapter wraps a Wails v3 *application.WebviewWindow to satisfy
+// WindowManager's nativeWindow interface without leaking Wails imports into
+// windows.go.
+type wailsWindowAdapter struct {
+	w *application.WebviewWindow
+}
+
+func wrapWailsWindow(w *application.WebviewWindow) nativeWindow {
+	if w == nil {
+		return nil
+	}
+	return &wailsWindowAdapter{w: w}
+}
+
+func (a *wailsWindowAdapter) SetTitle(title string) { a.w.SetTitle(title) }
+func (a *wailsWindowAdapter) Size() (int, int)      { return a.w.Size() }
+func (a *wailsWindowAdapter) Position() (int, int)  { return a.w.Position() }
+func (a *wailsWindowAdapter) IsMaximised() bool     { return a.w.IsMaximised() }
+func (a *wailsWindowAdapter) IsFocused() bool       { return a.w.IsFocused() }
+func (a *wailsWindowAdapter) Focus()                { a.w.Focus() }
+func (a *wailsWindowAdapter) Close()                { a.w.Close() }
+
+func (a *wailsWindowAdapter) dispatchEvent(name string, data any) {
+	a.w.DispatchWailsEvent(&application.CustomEvent{
+		Name: name,
+		Data: data,
+	})
+}
+
+func (a *wailsWindowAdapter) rawWailsWindow() application.Window {
+	return a.w
+}
 
 // fileFilter describes one file-type filter in native open/save dialogs.
 // Kept decoupled from application.FileFilter so domain binding files in
@@ -109,13 +141,169 @@ func isDialogCancelled(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "cancelled by user") //nolint:misspell // exact upstream cfd.ErrorCancelled message
 }
 
-// emit sends a Wails runtime event to the frontend. It is a no-op when App has
-// no Wails application (e.g. in unit tests).
+func packEventData(data []any) any {
+	if len(data) == 1 {
+		return data[0]
+	}
+	if len(data) > 1 {
+		return data
+	}
+	return nil
+}
+
+// emit broadcasts a Wails runtime event to all open windows (and Go-side
+// listeners). It is a no-op when App has no Wails application (e.g. in unit tests).
 func (a *App) emit(eventName string, data ...any) {
 	if a.wailsApp == nil {
 		return
 	}
 	a.wailsApp.Event.Emit(eventName, data...)
+}
+
+// emitToWindow dispatches a Wails custom event exclusively to windowID. If
+// windowID is no longer open or has no attached native window, the event is
+// silently dropped rather than broadcast to another window.
+func (a *App) emitToWindow(windowID, eventName string, data ...any) {
+	if a.windowMgr == nil {
+		return
+	}
+	native := a.windowMgr.nativeFor(windowID)
+	if native == nil {
+		return
+	}
+	native.dispatchEvent(eventName, packEventData(data))
+}
+
+// emitToActiveWindow dispatches a Wails custom event to the currently focused
+// native window (falling back to the last-focused or main window). Used for
+// menu actions, interactive prompts, and MCP UI events so multi-window
+// sessions do not duplicate dialogs or tabs across every open window.
+func (a *App) emitToActiveWindow(eventName string, data ...any) {
+	if a.windowMgr != nil {
+		id := a.windowMgr.activeWindowID()
+		if native := a.windowMgr.nativeFor(id); native != nil {
+			native.dispatchEvent(eventName, packEventData(data))
+			return
+		}
+	}
+	a.emit(eventName, data...)
+}
+
+// focusedNativeWindowID queries Wails for the currently focused native window's
+// Name (which equals its WindowManager ID). Returns "" when no Wails runtime is
+// active or no window currently has OS focus.
+func (a *App) focusedNativeWindowID() string {
+	if a.wailsApp == nil {
+		return ""
+	}
+	if cur := a.wailsApp.Window.Current(); cur != nil {
+		return cur.Name()
+	}
+	return ""
+}
+
+// activeWailsWindow returns the Wails Window that should parent native file
+// dialogs: the currently focused window, falling back to WindowManager's active
+// window handle (accessed strictly under WindowManager's lock).
+func (a *App) activeWailsWindow() application.Window {
+	if a.wailsApp != nil {
+		if cur := a.wailsApp.Window.Current(); cur != nil {
+			return cur
+		}
+	}
+	if a.windowMgr != nil {
+		if native := a.windowMgr.nativeFor(a.windowMgr.activeWindowID()); native != nil {
+			if provider, ok := native.(interface{ rawWailsWindow() application.Window }); ok {
+				return provider.rawWailsWindow()
+			}
+		}
+	}
+	return nil
+}
+
+// createNativeWindow constructs a Wails v3 WebviewWindow from opts, attaches
+// focus/ready/closing hooks, and returns it wrapped as a nativeWindow.
+func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
+	if a.windowFactory != nil {
+		return a.windowFactory(opts)
+	}
+	if a.wailsApp == nil {
+		return nil, errRuntimeNotInitialized
+	}
+
+	winOpts := application.WebviewWindowOptions{
+		Name:               opts.id,
+		Title:              opts.title,
+		Width:              opts.width,
+		Height:             opts.height,
+		BackgroundColour:   application.NewRGB(18, 18, 18),
+		UseApplicationMenu: true,
+		URL:                opts.url,
+		Mac: application.MacWindow{
+			TitleBar: application.MacTitleBarHiddenInset,
+		},
+	}
+
+	restoreMaximizedOnMac := false
+	if opts.maximized {
+		if goruntime.GOOS == "darwin" {
+			// On macOS Wails v3 calls windowCenter() right after
+			// StartState=WindowStateMaximised on the still-hidden window,
+			// canceling the zoom animation before Show(). Maximize once
+			// the window is shown in WindowRuntimeReady instead.
+			restoreMaximizedOnMac = true
+		} else {
+			// Do not combine WindowStateMaximised with WindowXY: Wails calls
+			// setPosition(X, Y) after maximizing on Windows, shifting the
+			// maximized window off-frame.
+			winOpts.StartState = application.WindowStateMaximised
+		}
+	} else if opts.hasPosition {
+		winOpts.InitialPosition = application.WindowXY
+		winOpts.X = opts.x
+		winOpts.Y = opts.y
+	}
+
+	win := a.wailsApp.Window.NewWithOptions(winOpts)
+
+	win.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
+		a.windowMgr.setFocused(opts.id)
+	})
+
+	// On macOS, Wails v3 activates the app at ApplicationDidFinishLaunching
+	// (before the window is visible) and later calls Show() using only
+	// makeKeyAndOrderFront: without re-activating the app — leaving the window
+	// behind the launching terminal/IDE during `wails3 dev`. Focus once on
+	// initial runtime ready to bring the window to the foreground (and apply
+	// any deferred macOS maximize).
+	var initialReadyOnce sync.Once
+	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		initialReadyOnce.Do(func() {
+			if restoreMaximizedOnMac {
+				win.Maximise() //nolint:misspell // upstream Wails v3 API spelling
+			}
+			win.Show()
+			win.Focus()
+		})
+	})
+
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !a.windowMgr.handleWindowClosing(opts.id) {
+			e.Cancel()
+		}
+	})
+
+	// For secondary windows opened after wailsApp.Run(), NewWithOptions starts
+	// loading the embedded URL immediately; on macOS, WebViewDidFinishNavigation
+	// can occasionally complete before Wails registers its internal Show()
+	// callback. Calling Show()+Focus() explicitly here guarantees the new window
+	// is always visible and focused.
+	if opts.id != MainWindowID {
+		win.Show()
+		win.Focus()
+	}
+
+	return wrapWailsWindow(win), nil
 }
 
 // onEvent subscribes to a Wails custom event emitted from the frontend. It is a
@@ -145,8 +333,8 @@ func (a *App) openFileDialog(opts openDialogOpts) (string, error) {
 		Filters:              wailsFilters,
 		AllowsOtherFileTypes: allowsOther,
 	}
-	if a.mainWindow != nil {
-		dopts.Window = a.mainWindow
+	if w := a.activeWailsWindow(); w != nil {
+		dopts.Window = w
 	}
 	path, err := a.wailsApp.Dialog.OpenFileWithOptions(dopts).PromptForSingleSelection()
 	if isDialogCancelled(err) {
@@ -172,8 +360,8 @@ func (a *App) openMultipleFilesDialog(opts openDialogOpts) ([]string, error) {
 		Filters:                 wailsFilters,
 		AllowsOtherFileTypes:    allowsOther,
 	}
-	if a.mainWindow != nil {
-		dopts.Window = a.mainWindow
+	if w := a.activeWailsWindow(); w != nil {
+		dopts.Window = w
 	}
 	paths, err := a.wailsApp.Dialog.OpenFileWithOptions(dopts).PromptForMultipleSelection()
 	if isDialogCancelled(err) {
@@ -200,8 +388,8 @@ func (a *App) saveFileDialog(opts saveDialogOpts) (string, error) {
 		CanCreateDirectories: true,
 		Filters:              toWailsFilters(opts.filters),
 	}
-	if a.mainWindow != nil {
-		dopts.Window = a.mainWindow
+	if w := a.activeWailsWindow(); w != nil {
+		dopts.Window = w
 	}
 	path, err := a.wailsApp.Dialog.SaveFileWithOptions(dopts).PromptForSingleSelection()
 	if isDialogCancelled(err) {
@@ -223,8 +411,8 @@ func (a *App) openDirectoryDialog(opts openDialogOpts) (string, error) {
 		CanChooseDirectories: true,
 		CanCreateDirectories: opts.canCreateDirectories,
 	}
-	if a.mainWindow != nil {
-		dopts.Window = a.mainWindow
+	if w := a.activeWailsWindow(); w != nil {
+		dopts.Window = w
 	}
 	path, err := a.wailsApp.Dialog.OpenFileWithOptions(dopts).PromptForSingleSelection()
 	if isDialogCancelled(err) {
@@ -235,6 +423,9 @@ func (a *App) openDirectoryDialog(opts openDialogOpts) (string, error) {
 
 // confirmDialog displays a native question dialog and returns the clicked button label.
 func (a *App) confirmDialog(opts confirmDialogOpts) (string, error) {
+	if a.confirmDialogFn != nil {
+		return a.confirmDialogFn(opts)
+	}
 	if a.wailsApp == nil {
 		return "", errRuntimeNotInitialized
 	}
@@ -280,23 +471,12 @@ func (a *App) confirmDialog(opts confirmDialogOpts) (string, error) {
 	return <-resultCh, nil
 }
 
-// windowState captures the current window position, size, and maximized state.
-func (a *App) windowState() session.WindowState {
-	if a.mainWindow == nil {
-		return session.WindowState{}
-	}
-	w, h := a.mainWindow.Size()
-	x, y := a.mainWindow.Position()
-	m := a.mainWindow.IsMaximised()
-	return session.WindowState{X: x, Y: y, Width: w, Height: h, Maximized: m}
-}
-
-// setWindowTitle updates the native window title bar text.
+// setWindowTitle updates the main native window title bar text.
 func (a *App) setWindowTitle(title string) {
-	if a.mainWindow == nil {
+	if a.windowMgr == nil {
 		return
 	}
-	a.mainWindow.SetTitle(title)
+	a.windowMgr.setTitle(MainWindowID, title)
 }
 
 // quit terminates the Wails application.

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"thaw/internal/session"
 )
 
 func TestToWailsFilters(t *testing.T) {
@@ -143,13 +141,15 @@ func TestRuntimeHelpersSafeWithNilApp(t *testing.T) {
 
 	// Void helpers must be silent no-ops without a Wails application.
 	a.emit("test:event", "payload")
+	a.emitToWindow(MainWindowID, "test:event", "payload")
+	a.emitToActiveWindow("test:event", "payload")
 	a.onEvent("test:event", func(any) {})
 	a.setWindowTitle("Thaw")
 	a.quit()
 	a.logErrorf("msg: %s", "test")
 
-	if got := a.windowState(); got != (session.WindowState{}) {
-		t.Errorf("windowState() with nil mainWindow = %+v, want zero value", got)
+	if got := a.focusedNativeWindowID(); got != "" {
+		t.Errorf("focusedNativeWindowID() with nil wailsApp = %q, want empty", got)
 	}
 
 	// Dialog helpers must return errRuntimeNotInitialized rather than panicking.

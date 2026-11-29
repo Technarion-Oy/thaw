@@ -6,8 +6,9 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { Select, Button, Space } from "antd";
 import { CloseOutlined, ReloadOutlined, PoweroffOutlined } from "@ant-design/icons";
-import { GetAvailableShells, StartShell, WriteShell, ResizeShell, StopShell } from "../../../bindings/thaw/internal/app/app";
+import { GetAvailableShells, StartShellForWindow, WriteShellForWindow, ResizeShellForWindow, StopShellForWindow } from "../../../bindings/thaw/internal/app/app";
 import { EventsOn } from "../../utils/wailsRuntime";
+import { getWindowId } from "../../utils/windowContext";
 import { useThemeStore } from "../../store/themeStore";
 import { useGitStore } from "../../store/gitStore";
 
@@ -107,10 +108,11 @@ export default function TerminalPanel({ onClose }: Props) {
         fitAddon.fit();
       }
 
-      await StartShell(shell, exportDir);
+      const windowId = getWindowId();
+      await StartShellForWindow(windowId, shell, exportDir);
 
       term.onData((data) => {
-        WriteShell(data);
+        WriteShellForWindow(windowId, data);
       });
 
       offData = EventsOn("terminal:data", (b64) => {
@@ -135,7 +137,7 @@ export default function TerminalPanel({ onClose }: Props) {
       offExit?.();
       termRef.current?.dispose();
       termRef.current = null;
-      StopShell();
+      StopShellForWindow(getWindowId());
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -153,7 +155,7 @@ export default function TerminalPanel({ onClose }: Props) {
       if (!fitRef.current || !termRef.current) return;
       try {
         fitRef.current.fit();
-        ResizeShell(termRef.current.cols, termRef.current.rows);
+        ResizeShellForWindow(getWindowId(), termRef.current.cols, termRef.current.rows);
       } catch (_) {
         // ignore errors during resize
       }
@@ -163,25 +165,27 @@ export default function TerminalPanel({ onClose }: Props) {
   }, []);
 
   const handleNew = async () => {
-    await StopShell();
+    const windowId = getWindowId();
+    await StopShellForWindow(windowId);
     termRef.current?.clear();
-    await StartShell(activeShell, exportDir);
+    await StartShellForWindow(windowId, activeShell, exportDir);
   };
 
   const handleKill = async () => {
-    await StopShell();
+    await StopShellForWindow(getWindowId());
   };
 
   const handleClose = async () => {
-    await StopShell();
+    await StopShellForWindow(getWindowId());
     onClose();
   };
 
   const handleShellChange = async (newShell: string) => {
+    const windowId = getWindowId();
     setActiveShell(newShell);
-    await StopShell();
+    await StopShellForWindow(windowId);
     termRef.current?.clear();
-    await StartShell(newShell, exportDir);
+    await StartShellForWindow(windowId, newShell, exportDir);
   };
 
   return (

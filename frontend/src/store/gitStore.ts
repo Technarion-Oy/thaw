@@ -3,9 +3,11 @@
 // @thaw-domain: Git Integration
 
 import { create } from "zustand";
-import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfig, SaveGitConfig, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
-import { PickDirectory, OpenFolderInNewInstance } from "../../bindings/thaw/internal/app/filesystemservice";
+import { OpenFolderInNewWindow } from "../../bindings/thaw/internal/app/app";
+import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfigForWindow, SaveGitConfigForWindow, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
+import { PickDirectory } from "../../bindings/thaw/internal/app/filesystemservice";
 import type * as gitrepo from "../../bindings/thaw/internal/gitrepo/models";
+import { getWindowId } from "../utils/windowContext";
 
 export type RepoStatus = gitrepo.RepoStatus;
 export type PushParams = gitrepo.PushParams;
@@ -63,8 +65,9 @@ interface GitState {
   // Browser header dropdown, and pickExportDir.
   openFolder: (dir: string) => Promise<void>;
   clearRecentDirs: () => Promise<void>;
-  // openInNewWindow picks a folder and launches a second Thaw instance rooted
-  // there, leaving this window's working directory unchanged.
+  // openInNewWindow picks a folder and opens an in-process native window rooted
+  // there (or focuses the existing window if already open), leaving this
+  // window's working directory unchanged.
   openInNewWindow: () => Promise<void>;
   refreshStatus: (silent?: boolean) => Promise<void>;
   pull: () => Promise<void>;
@@ -133,7 +136,7 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   loadConfig: async () => {
     try {
-      const cfg = await GetGitConfig();
+      const cfg = await GetGitConfigForWindow(getWindowId());
       set({
         exportDir:            cfg.exportDir            || "",
         remoteURL:            cfg.remoteURL            || "",
@@ -162,7 +165,7 @@ export const useGitStore = create<GitState>((set, get) => ({
     const merged = { exportDir, remoteURL, branch, ...patch };
     set(merged);
     try {
-      await SaveGitConfig(merged as any);
+      await SaveGitConfigForWindow(getWindowId(), merged as any);
     } catch {
       // non-fatal — in-memory state is still updated
     }
@@ -237,11 +240,11 @@ export const useGitStore = create<GitState>((set, get) => ({
     if (!get().configLoaded) await get().loadConfig();
     const dir = await PickDirectory();
     if (!dir) return;
-    // Spawn first so a bad folder (missing/unmounted) surfaces its error before we
-    // record it as recent; the new instance opens rooted there without touching
-    // this window's exportDir.
+    // Open in-process first so a bad folder (missing/unmounted) surfaces its error
+    // before we record it as recent; the new window opens rooted there without
+    // touching this window's exportDir.
     try {
-      await OpenFolderInNewInstance(dir);
+      await OpenFolderInNewWindow(dir);
     } catch (e) {
       set({ error: String(e) });
       return;

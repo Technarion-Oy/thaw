@@ -206,6 +206,16 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		return "", err
 	}
 
+	// Route per-statement progress events strictly to the window owning tabId.
+	var ownerWinID string
+	if s.app.windowMgr != nil {
+		ownerWinID = s.app.windowMgr.ownerOfTab(tabId)
+		if ownerWinID == "" {
+			ownerWinID = s.app.windowMgr.activeWindowID()
+			s.app.windowMgr.bindTabIfUnowned(ownerWinID, tabId)
+		}
+	}
+
 	// Create a per-query cancellable context and replace any previous one.
 	ctx, cancel := context.WithCancel(s.app.ctx)
 	ctx = querylog.WithSource(ctx, querylog.SourceUser)
@@ -249,11 +259,18 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 	var wg sync.WaitGroup
 	go func() {
 		result, err := ts.client.Execute(ctx, sql, func(idx, total int, stmtQidChan <-chan string) {
-			// Notify the frontend which statement is about to run.
-			s.app.emit("query:statement-start", QueryStatementStartPayload{
-				Index: idx,
-				Total: total,
-			})
+			// Notify the owning window which statement is about to run.
+			if ownerWinID != "" {
+				s.app.emitToWindow(ownerWinID, "query:statement-start", QueryStatementStartPayload{
+					Index: idx,
+					Total: total,
+				})
+			} else {
+				s.app.emitToActiveWindow("query:statement-start", QueryStatementStartPayload{
+					Index: idx,
+					Total: total,
+				})
+			}
 			// Watch for the per-statement query ID.  The channel is closed
 			// by Execute once queryOnConn returns, so this goroutine always
 			// terminates without needing ctx.Done().
@@ -272,10 +289,15 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 						ts.queryMu.Lock()
 						ts.queryID = qid
 						ts.queryMu.Unlock()
-						s.app.emit("query:statement-qid", QueryStatementQIDPayload{
+						payload := QueryStatementQIDPayload{
 							Index:   i,
 							QueryID: qid,
-						})
+						}
+						if ownerWinID != "" {
+							s.app.emitToWindow(ownerWinID, "query:statement-qid", payload)
+						} else {
+							s.app.emitToActiveWindow("query:statement-qid", payload)
+						}
 					}
 				case <-ctx.Done():
 				}

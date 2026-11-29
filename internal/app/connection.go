@@ -14,6 +14,28 @@ import (
 	"thaw/internal/snowflake"
 )
 
+// ConnectionChangedPayload is broadcast on "connection:changed" whenever the
+// shared Snowflake connection connects or disconnects so every open window
+// stays in sync. Sensitive credential fields are always stripped from Params.
+type ConnectionChangedPayload struct {
+	Connected bool                     `json:"connected"`
+	Params    *snowflake.ConnectParams `json:"params,omitempty"`
+}
+
+func sanitizeConnectParams(p *snowflake.ConnectParams) *snowflake.ConnectParams {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.Password = ""
+	cp.Passcode = ""
+	cp.PrivateKeyPassphrase = ""
+	cp.Token = ""
+	cp.OAuthClientSecret = ""
+	cp.ProxyPassword = ""
+	return &cp
+}
+
 // ConnectionService exposes Snowflake connection lifecycle, per-tab session
 // management, session context/parameters, Snowflake CLI profile CRUD, and
 // interactive MFA passcode submission as a Wails-bound service.
@@ -48,6 +70,9 @@ func (s *ConnectionService) InitTabSession(tabId string) error {
 // connection for the given tab, then removes it from the session map.
 // It is a no-op when no session exists for tabId.
 func (s *ConnectionService) CloseTabSession(tabId string) {
+	if s.app.windowMgr != nil {
+		s.app.windowMgr.removeTab(tabId)
+	}
 	val, ok := s.app.tabSessions.LoadAndDelete(tabId)
 	if !ok {
 		s.app.evictedContexts.Delete(tabId)
@@ -113,6 +138,11 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 	if s.app.setMenuConnected != nil {
 		s.app.setMenuConnected(true)
 	}
+	// Broadcast connection state so every open window updates its toolbar/sidebar.
+	s.app.emit("connection:changed", ConnectionChangedPayload{
+		Connected: true,
+		Params:    sanitizeConnectParams(&params),
+	})
 
 	logger.L.Info("connected", "account", params.Account, "user", params.User)
 
@@ -150,7 +180,7 @@ func (s *ConnectionService) maybeHintMFACaching(client *snowflake.Client) {
 	}
 	status := client.GetMFACachingEnabled(s.app.fctx(FeatureSessionSetup))
 	if status.Known && !status.Enabled {
-		s.app.emit("mfa:enable-caching-hint")
+		s.app.emitToActiveWindow("mfa:enable-caching-hint")
 	}
 }
 
@@ -204,6 +234,8 @@ func (s *ConnectionService) Disconnect() error {
 	if s.app.setMenuConnected != nil {
 		s.app.setMenuConnected(false)
 	}
+	// Broadcast disconnection so secondary windows immediately clear connection state.
+	s.app.emit("connection:changed", ConnectionChangedPayload{Connected: false})
 
 	if client == nil {
 		return nil
@@ -215,4 +247,17 @@ func (s *ConnectionService) Disconnect() error {
 func (s *ConnectionService) IsConnected() bool {
 	client := s.app.currentClient()
 	return client != nil && client.IsAlive()
+}
+
+// GetConnectionInfo returns the live shared connection status and non-secret
+// connection parameters so newly opened windows can hydrate immediately.
+func (s *ConnectionService) GetConnectionInfo() ConnectionChangedPayload {
+	client := s.app.currentClient()
+	if client == nil || !client.IsAlive() {
+		return ConnectionChangedPayload{Connected: false}
+	}
+	return ConnectionChangedPayload{
+		Connected: true,
+		Params:    sanitizeConnectParams(s.app.currentConnectParams()),
+	}
 }

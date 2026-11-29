@@ -276,3 +276,22 @@ describe("queryStore preview tabs (#849)", () => {
     expect(state.tabs.find((t) => t.id === previewId)?.preview).toBeFalsy();
   });
 });
+
+describe("queryStore multi-window localStorage partitioning", () => {
+  it("uses unprefixed key for main and folder/windowId-partitioned key for secondary windows", async () => {
+    const mainStore = await loadStore();
+    expect(mainStore.persist.getOptions().name).toBe("thaw-query-store");
+
+    vi.resetModules();
+    stubBrowserGlobals();
+    (globalThis as any).window.location = { search: "?windowId=win-7&storageKey=folder%3A%2Ftmp%2Frepo-a" };
+    const folderMod = await import("./queryStore");
+    expect(folderMod.useQueryStore.persist.getOptions().name).toBe("thaw-query-store:folder:/tmp/repo-a");
+
+    vi.resetModules();
+    stubBrowserGlobals();
+    (globalThis as any).window.location = { search: "?windowId=win-7" };
+    const secMod = await import("./queryStore");
+    expect(secMod.useQueryStore.persist.getOptions().name).toBe("thaw-query-store:win-7");
+  });
+});

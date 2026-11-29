@@ -76,34 +76,59 @@ export function IsLicenseAccepted(): $CancellablePromise<boolean> {
 }
 
 /**
- * ResizeShell updates the terminal window size of the running pseudo-terminal.
+ * ListWindows returns metadata for every open native window (main window first).
  */
-export function ResizeShell(cols: number, rows: number): $CancellablePromise<void> {
-    return $Call.ByID(3675674698, cols, rows);
+export function ListWindows(): $CancellablePromise<$models.WindowInfo[] | null> {
+    return $Call.ByID(662064229);
 }
 
 /**
- * StartShell launches the given shell in a pseudo-terminal.
- * If a shell is already running it is stopped first.
- * dir sets the working directory; when empty the shell inherits the process cwd.
- * Output from the shell is emitted as base64-encoded "terminal:data" events;
- * process exit is signaled by a "terminal:exit" event.
+ * OpenFolderInNewWindow opens dir in a new in-process native Thaw window that
+ * shares the Snowflake connection and caches while isolating its workspace
+ * folder, file watcher, embedded terminal, and editor tabs. If a window is
+ * already open on dir, that window is focused instead. Returns the window ID.
  */
-export function StartShell(shell: string, dir: string): $CancellablePromise<void> {
-    return $Call.ByID(3749672558, shell, dir);
+export function OpenFolderInNewWindow(dir: string): $CancellablePromise<string> {
+    return $Call.ByID(3357534059, dir);
 }
 
 /**
- * StopShell kills the running shell and closes the pseudo-terminal.
- * It is a no-op when no shell is running.
+ * ResizeShellForWindow updates the terminal window size of windowID's PTY.
  */
-export function StopShell(): $CancellablePromise<void> {
-    return $Call.ByID(2223917770);
+export function ResizeShellForWindow(windowID: string, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(2163345961, windowID, cols, rows);
 }
 
 /**
- * WriteShell sends data (keystrokes) to the running shell's stdin.
+ * StartShellForWindow launches the given shell in a pseudo-terminal owned by
+ * windowID. Any previously running shell for that window is stopped first.
+ * Output is emitted as base64-encoded "terminal:data" events targeted solely to
+ * windowID; process exit is signaled by a "terminal:exit" event to windowID.
  */
-export function WriteShell(data: string): $CancellablePromise<void> {
-    return $Call.ByID(2373768131, data);
+export function StartShellForWindow(windowID: string, shell: string, dir: string): $CancellablePromise<void> {
+    return $Call.ByID(3590672509, windowID, shell, dir);
+}
+
+/**
+ * StopShellForWindow kills windowID's running shell and closes its PTY.
+ * It is a no-op when no shell is running for windowID.
+ */
+export function StopShellForWindow(windowID: string): $CancellablePromise<void> {
+    return $Call.ByID(128793001, windowID);
+}
+
+/**
+ * SyncWindowTabs informs the backend which editor/notebook tab IDs belong to
+ * windowID so per-window close guards, query progress events, and tab-session
+ * teardown operate exclusively on that window's tabs.
+ */
+export function SyncWindowTabs(windowID: string, tabIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3890266251, windowID, tabIDs);
+}
+
+/**
+ * WriteShellForWindow sends data (keystrokes) to windowID's running shell stdin.
+ */
+export function WriteShellForWindow(windowID: string, data: string): $CancellablePromise<void> {
+    return $Call.ByID(3026742042, windowID, data);
 }

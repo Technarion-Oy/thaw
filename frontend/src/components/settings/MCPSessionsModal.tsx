@@ -25,6 +25,7 @@ import {
   UpdateMCPSessionMode,
 } from "../../../bindings/thaw/internal/app/mcpservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
+import { getWindowId } from "../../utils/windowContext";
 import { useMCPStore } from "../../store/mcpStore";
 import { useConnectionStore } from "../../store/connectionStore";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
@@ -100,6 +101,7 @@ export default function MCPSessionsModal({ onClose }: Props) {
     setError(null);
     try {
       await StartMCPSession(
+        getWindowId(),
         trimmed,
         mode,
         port ?? 0,

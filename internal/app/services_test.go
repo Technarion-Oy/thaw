@@ -49,9 +49,9 @@ func TestGitServiceWorkdirOverrideBlanksRepoFields(t *testing.T) {
 	a.workdirOverridden = true
 	a.setExportDir("/override/dir")
 
-	got, err := a.gitSvc.GetGitConfig()
+	got, err := a.gitSvc.GetGitConfigForWindow(MainWindowID)
 	if err != nil {
-		t.Fatalf("GetGitConfig: %v", err)
+		t.Fatalf("GetGitConfigForWindow: %v", err)
 	}
 	if got.ExportDir != "/override/dir" {
 		t.Errorf("ExportDir = %q, want /override/dir", got.ExportDir)

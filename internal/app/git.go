@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 
 	"thaw/internal/config"
@@ -26,49 +27,68 @@ func NewGitService(app *App) *GitService {
 	return &GitService{app: app}
 }
 
-// GetGitConfig returns the persisted git / export settings.
+func (s *GitService) windowOverrideState(windowID string) (dir string, overridden bool) {
+	windowID = normalizeWindowID(windowID)
+	if s.app.windowMgr != nil {
+		if d, ov, ok := s.app.windowMgr.workdirFor(windowID); ok {
+			dir = d
+			overridden = ov
+		}
+	}
+	if windowID == MainWindowID && s.app.workdirOverridden {
+		overridden = true
+		if dir == "" {
+			s.app.exportDirMu.RLock()
+			dir = s.app.cachedExportDir
+			s.app.exportDirMu.RUnlock()
+		}
+	}
+	return dir, overridden
+}
+
+// GetGitConfigForWindow returns the persisted git / export settings scoped to
+// windowID.
 //
-// In an "Open Folder in New Window" instance (workdirOverridden), the per-repository
-// fields are corrected so this window operates on its own folder, not the shared
-// config's project: ExportDir is this window's folder, and RemoteURL/Branch are
-// blanked so git operations fall back to the live status of the actual repo at that
-// folder — otherwise a pull/push here would target (and CommitAndPush would even
-// repoint) the main window's origin. Author/export prefs/RecentDirs are
-// genuinely shared (global identity/prefs) and pass through unchanged.
-func (s *GitService) GetGitConfig() (config.GitConfig, error) {
+// In an "Open Folder in New Window" window (or a --workdir override main
+// window), the per-repository fields are corrected so the window operates on
+// its own folder, not the shared config's project: ExportDir is that window's
+// folder, and RemoteURL/Branch are blanked so git operations fall back to the
+// live status of the actual repo at that folder. Author/export prefs/RecentDirs
+// are genuinely shared and pass through unchanged.
+func (s *GitService) GetGitConfigForWindow(windowID string) (config.GitConfig, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return config.GitConfig{}, err
 	}
-	if s.app.workdirOverridden {
-		cfg.Git.ExportDir = s.app.currentWorkdir()
+	if dir, overridden := s.windowOverrideState(windowID); overridden {
+		cfg.Git.ExportDir = dir
 		cfg.Git.RemoteURL = ""
 		cfg.Git.Branch = ""
 	}
 	return cfg.Git, nil
 }
 
-// SaveGitConfig persists only the per-repo/instance git fields — ExportDir,
-// RemoteURL, Branch. The genuinely-shared fields (AuthorName, AuthorEmail,
-// ExportPathTemplate, ExportOverloadNaming, RecentDirs) are each owned by a
-// dedicated atomic method (SaveGitAuthor / SaveGitExportPathTemplate /
-// SaveGitExportOverloadNaming / AddRecentDir-ClearRecentDirs) and
-// preserved from disk here, so this whole-struct call can never write a stale
-// snapshot of them back — the lost-update trap when a second window (its own
-// process) saves a shared field concurrently. The token field is never written.
-func (s *GitService) SaveGitConfig(gitCfg config.GitConfig) error {
-	return config.Update(func(cfg *config.AppConfig) error {
-		// An override window owns none of these: ExportDir is per-instance (memory
-		// only) and RemoteURL/Branch are per-repo (blanked in GetGitConfig so ops use
-		// the folder's live status). Just track the folder in memory.
-		if s.app.workdirOverridden {
-			s.app.setExportDir(gitCfg.ExportDir)
-			return nil
+// SaveGitConfigForWindow persists only the per-repo/instance git fields —
+// ExportDir, RemoteURL, Branch — for windowID. The genuinely-shared fields
+// (AuthorName, AuthorEmail, ExportPathTemplate, ExportOverloadNaming,
+// RecentDirs) are each owned by a dedicated atomic method and preserved from
+// disk here so a whole-struct call can never revert another window's edit.
+func (s *GitService) SaveGitConfigForWindow(windowID string, gitCfg config.GitConfig) error {
+	windowID = normalizeWindowID(windowID)
+	if _, overridden := s.windowOverrideState(windowID); overridden {
+		// An override / secondary folder window owns none of the persisted
+		// per-repo fields: track the folder in memory and retitle the window.
+		s.app.setWindowExportDir(windowID, gitCfg.ExportDir)
+		if gitCfg.ExportDir != "" && s.app.windowMgr != nil {
+			s.app.windowMgr.setTitle(windowID, "Thaw — "+filepath.Base(gitCfg.ExportDir))
 		}
+		return nil
+	}
+	return config.Update(func(cfg *config.AppConfig) error {
 		cfg.Git.ExportDir = gitCfg.ExportDir
 		cfg.Git.RemoteURL = gitCfg.RemoteURL
 		cfg.Git.Branch = gitCfg.Branch
-		s.app.setExportDir(gitCfg.ExportDir)
+		s.app.setWindowExportDir(windowID, gitCfg.ExportDir)
 		return nil
 	})
 }
@@ -302,8 +322,9 @@ func (s *GitService) GitLoginWithOAuth(provider string) (string, error) {
 	s.oauthMu.Unlock()
 	defer cancel() // free our flow's server/goroutine on return (idempotent)
 
+	targetWin := s.app.activeWindowID()
 	return gitrepo.PerformOAuthFlow(ctx, provider, func(authURL string) {
-		s.app.emit("git:oauth-url", authURL)
+		s.app.emitToWindow(targetWin, "git:oauth-url", authURL)
 	})
 }
 

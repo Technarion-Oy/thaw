@@ -30,9 +30,17 @@ Thaw is a native desktop Snowflake manager built with **Wails v3**: a Go backend
 1. A component calls a generated binding in `frontend/bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, `objectsservice`, `ddlservice`, `accountservice`, `policyservice`, `containerservice`) or `frontend/bindings/thaw/internal/sqleditor/service.ts` for SQL-editor analysis.
 2. The Wails v3 runtime dispatches to the matching Go method on the bound service in `internal/app` or `sqleditor.Service`.
 3. Bound IPC methods are **thin delegators**: nil-check the connection (when Snowflake-backed), then call into an `internal/<domain>` package that does the real work.
-4. Results flow back as JSON; long-running work emits Wails events (`a.emit("event:name", payload)`) which components subscribe to via `EventsOn(...)` from `frontend/src/utils/wailsRuntime.ts` (which unwraps Wails v3's `event.data` payload).
+4. Results flow back as JSON; long-running work emits Wails events — either broadcast (`a.emit`) for app-wide state (`connection:changed`, `querylog:*`, `menu:theme`) or targeted to a single window (`a.emitToWindow` / `a.emitToActiveWindow`, backed by `WebviewWindow.DispatchWailsEvent`) for window-scoped actions (`menu:*`, `fs:changed`, `query:statement-*`, `terminal:*`). Components subscribe via `EventsOn(...)` from `frontend/src/utils/wailsRuntime.ts` (which unwraps Wails v3's `event.data` payload).
 
 `frontend/bindings/` is **auto-generated** by `wails3 generate bindings -ts -i -clean=true` — never edit it by hand. After changing any bound service method signature, regenerate.
+
+## Multi-window state ownership
+
+Thaw runs multiple native Wails v3 windows (`/?windowId=main`, `/?windowId=win-<n>`) inside a single Go process, coordinated by `WindowManager` (`internal/app/windows.go`):
+
+- **Shared across windows (Go)**: Snowflake `client` and `connectParams` (broadcast via sanitized `connection:changed`), object metadata cache, `fnmeta` SQLite cache, session query log, and global app config (`config.json`).
+- **Per-window (Go)**: `workdir` & `workdirOverridden`, `filesystem.Watcher` (emitting `fs:changed` only to its owning window), embedded terminal PTY (`terminal:*`), `tabSessions` ownership (`SyncWindowTabs`), MCP session workspace-root resolution (`StartMCPSession`), per-window `WindowClosing` close guard + app-level `ShouldQuit`, and per-window geometry in `internal/session` (`session.json` preserves top-level `"maximised"` single-window fields alongside a `"windows"` map). Opening an already-open folder focuses its existing window.
+- **Per-window vs shared (Frontend)**: `queryStore` and `panelLayoutStore` partition `localStorage` keys via `windowStorageKey` (`frontend/src/utils/windowContext.ts` — `"main"` keeps unprefixed keys, folder windows key by `&storageKey=folder:<dir>` so tabs and panel layout persist per folder across close and reopen). Global UI preferences (`themeStore`, `editorTabPrefsStore`) stay unprefixed and sync live via `storage` events.
 
 ## Backend package map
 

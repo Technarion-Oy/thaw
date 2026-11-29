@@ -258,7 +258,7 @@ func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	}
 
 	// 3. Wait for main window and mounted React root (#root has children).
-	inst.waitForAppReady(30 * time.Second)
+	inst.waitForAppReady(45 * time.Second)
 	return inst
 }
 
@@ -514,8 +514,9 @@ func (w *wailsE2EInstance) callBoundMethod(method string, dst any, args ...any) 
 		args = []any{}
 	}
 	return w.callToolJSON("call_bound_method", map[string]any{
-		"name": method,
-		"args": args,
+		"name":   method,
+		"args":   args,
+		"window": "main",
 	}, dst)
 }
 

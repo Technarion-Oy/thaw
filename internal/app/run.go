@@ -5,12 +5,9 @@ package app
 import (
 	"embed"
 	"net/http"
-	goruntime "runtime"
 	"strings"
-	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"thaw/internal/crashreport"
 	"thaw/internal/session"
@@ -30,7 +27,7 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 	app := NewApp(thirdPartyNotices, licenseText)
 
 	winW, winH := 1400, 900
-	if saved, ok := session.LoadWindowState(); ok {
+	if saved, ok := session.LoadWindowStateFor(MainWindowID); ok {
 		winW, winH = saved.Width, saved.Height
 		app.savedWindowState = &saved
 	}
@@ -68,15 +65,12 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		ShouldQuit: func() bool {
 			// Note (Linux GTK4): ShouldQuit runs on the GTK main thread via
 			// InvokeSync, whereas GTK4 question dialogs dispatch via InvokeAsync.
-			// Normal window close goes through the WindowClosing hook (goroutine)
-			// first and sets closeConfirmed, and DeclineLicense has no active
-			// queries; do not add a Linux quit() caller while queries may run
-			// without first confirming off the GTK main thread.
-			if !app.confirmClose() {
-				return false
-			}
-			app.saveWindowStateOnce()
-			return true
+			// Normal window close goes through the per-window WindowClosing hook
+			// (goroutine) first, canceling and removing that window's tab sessions,
+			// and DeclineLicense has no active queries; do not add a Linux quit()
+			// caller while queries may run without first confirming off the GTK
+			// main thread.
+			return app.windowMgr.handleShouldQuit()
 		},
 	})
 	app.wailsApp = wailsApp
@@ -95,65 +89,27 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		return true, item.Enabled()
 	})
 
-	winOpts := application.WebviewWindowOptions{
-		Title:              "Thaw — Snowflake Manager",
-		Width:              winW,
-		Height:             winH,
-		BackgroundColour:   application.NewRGB(18, 18, 18),
-		UseApplicationMenu: true,
-		URL:                "/",
-		Mac: application.MacWindow{
-			TitleBar: application.MacTitleBarHiddenInset,
-		},
+	mainOpts := windowCreateOpts{
+		id:     MainWindowID,
+		title:  "Thaw — Snowflake Manager",
+		url:    "/?windowId=" + MainWindowID,
+		width:  winW,
+		height: winH,
 	}
-	restoreMaximizedOnMac := false
 	if app.savedWindowState != nil {
-		if app.savedWindowState.Maximized {
-			if goruntime.GOOS == "darwin" {
-				// On macOS Wails v3 calls windowCenter() right after
-				// StartState=WindowStateMaximised on the still-hidden window,
-				// canceling the zoom animation before Show(). Maximize once
-				// the window is shown in WindowRuntimeReady instead.
-				restoreMaximizedOnMac = true
-			} else {
-				// Do not combine WindowStateMaximised with WindowXY: Wails calls
-				// setPosition(X, Y) after maximizing on Windows, shifting the
-				// maximized window off-frame.
-				winOpts.StartState = application.WindowStateMaximised
-			}
-		} else {
-			winOpts.InitialPosition = application.WindowXY
-			winOpts.X = app.savedWindowState.X
-			winOpts.Y = app.savedWindowState.Y
+		mainOpts.maximized = app.savedWindowState.Maximized
+		if !app.savedWindowState.Maximized {
+			mainOpts.hasPosition = true
+			mainOpts.x = app.savedWindowState.X
+			mainOpts.y = app.savedWindowState.Y
 		}
 	}
 
-	mainWindow := wailsApp.Window.NewWithOptions(winOpts)
-	app.mainWindow = mainWindow
-
-	// On macOS, Wails v3 activates the app at ApplicationDidFinishLaunching
-	// (before the window is visible) and later calls Show() using only
-	// makeKeyAndOrderFront: without re-activating the app — leaving the window
-	// behind the launching terminal/IDE during `wails3 dev`. Focus once on
-	// initial runtime ready to bring the window to the foreground (and apply
-	// any deferred macOS maximize).
-	var initialReadyOnce sync.Once
-	mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-		initialReadyOnce.Do(func() {
-			if restoreMaximizedOnMac {
-				mainWindow.Maximise() //nolint:misspell // upstream Wails v3 API spelling
-			}
-			mainWindow.Focus()
-		})
-	})
-
-	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !app.confirmClose() {
-			e.Cancel()
-			return
-		}
-		app.saveWindowStateOnce()
-	})
+	native, err := app.createNativeWindow(mainOpts)
+	if err != nil {
+		return err
+	}
+	app.windowMgr.attachNative(MainWindowID, native)
 
 	return wailsApp.Run()
 }

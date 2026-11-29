@@ -4,22 +4,16 @@ package app
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"strings"
-	"sync"
 
 	"thaw/internal/config"
 	"thaw/internal/filesystem"
-	"thaw/internal/logger"
 )
 
 // FilesystemService exposes local filesystem operations, native file/folder
-// pickers, and workspace file watching as a Wails-bound service.
+// pickers, and per-window workspace file watching as a Wails-bound service.
 type FilesystemService struct {
-	app         *App
-	fsWatcherMu sync.Mutex
-	fsWatcher   *filesystem.Watcher
+	app *App
 }
 
 // NewFilesystemService creates a FilesystemService backed by app.
@@ -27,64 +21,27 @@ func NewFilesystemService(app *App) *FilesystemService {
 	return &FilesystemService{app: app}
 }
 
-// StartFileWatcher starts watching the given directory tree for changes.
-// Any existing watcher is stopped first. Change events are emitted to
-// the frontend as "fs:changed" Wails events.
+// StartFileWatcherForWindow starts watching dir on behalf of windowID, stopping
+// any previous watcher owned by windowID first. Change events are emitted
+// exclusively to windowID as "fs:changed" Wails events.
 //
 // User-configurable watcher controls (exclude globs, a distinct-directory cap,
 // optional FD-limit raising) are read from config.FileWatchConfig and applied
 // here. Failure to establish the watch is treated as non-fatal: the folder still
 // opens and works, only the auto-refresh-on-external-change convenience is lost.
-// The error is logged and swallowed so the frontend never blocks folder opening
-// on a watcher that a network drive or FD ceiling prevented from starting.
-func (s *FilesystemService) StartFileWatcher(dir string) error {
-	s.fsWatcherMu.Lock()
-	defer s.fsWatcherMu.Unlock()
-
-	if s.fsWatcher != nil {
-		s.fsWatcher.Close()
-		s.fsWatcher = nil
-	}
-
-	fw := config.DefaultFileWatchConfig()
-	if cfg, err := config.Load(); err == nil {
-		fw = config.FileWatchConfigWithDefaults(cfg.FileWatch)
-	}
-
-	// Opt-in FD soft-limit raise, before installing the watch so the higher
-	// ceiling is in effect for it (and any FD-hungry work that follows).
-	if fw.RaiseFDLimit {
-		if soft, hard, err := filesystem.RaiseFDLimit(); err != nil {
-			logger.L.Warn("file watcher: failed to raise FD soft limit", "err", err)
-		} else {
-			logger.L.Info("file watcher: raised FD soft limit", "soft", soft, "hard", hard)
-		}
-	}
-
-	w, err := filesystem.NewWatcher(dir, filesystem.WatchOptions{
-		ExcludeGlobs:   fw.ExcludeGlobs,
-		MaxWatchedDirs: fw.MaxWatchedDirs,
-	}, func(evt filesystem.FSChangeEvent) {
-		s.app.emit("fs:changed", evt)
-	})
-	if err != nil {
-		// Non-fatal: log and continue so the folder still opens.
-		logger.L.Warn("file watcher: could not start; external-change auto-refresh disabled", "dir", dir, "err", err)
+func (s *FilesystemService) StartFileWatcherForWindow(windowID, dir string) error {
+	if s.app.windowMgr == nil {
 		return nil
 	}
-	s.fsWatcher = w
-	return nil
+	return s.app.windowMgr.startFileWatcher(windowID, dir)
 }
 
-// StopFileWatcher stops the current file system watcher, if any.
-func (s *FilesystemService) StopFileWatcher() {
-	s.fsWatcherMu.Lock()
-	defer s.fsWatcherMu.Unlock()
-
-	if s.fsWatcher != nil {
-		s.fsWatcher.Close()
-		s.fsWatcher = nil
+// StopFileWatcherForWindow stops the file system watcher owned by windowID, if any.
+func (s *FilesystemService) StopFileWatcherForWindow(windowID string) {
+	if s.app.windowMgr == nil {
+		return
 	}
+	s.app.windowMgr.stopFileWatcher(windowID)
 }
 
 // ListDirectory returns the direct children of path (dirs first, then files).
@@ -116,9 +73,9 @@ func (s *FilesystemService) SearchFiles(dir, query string, useRegex bool) ([]fil
 }
 
 // RevealInFinder opens the platform file manager and selects the given path.
-// The path must be inside the configured export directory.
+// The path must be inside an open workspace's configured export directory.
 func (s *FilesystemService) RevealInFinder(path string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return err
 	}
@@ -131,9 +88,9 @@ func (s *FilesystemService) GetPlatformOS() string {
 	return filesystem.RuntimeOS()
 }
 
-// DeleteFile removes the file at path. The path must be inside the configured export directory.
+// DeleteFile removes the file at path. The path must be inside an open workspace's export directory.
 func (s *FilesystemService) DeleteFile(path string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return err
 	}
@@ -141,18 +98,18 @@ func (s *FilesystemService) DeleteFile(path string) error {
 }
 
 // DeleteDirectory removes the directory at path and all its contents.
-// The path must be inside the configured export directory.
+// The path must be inside an open workspace's export directory.
 func (s *FilesystemService) DeleteDirectory(path string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return err
 	}
 	return filesystem.DeleteDirectory(path, root)
 }
 
-// RenameFile renames (moves) oldPath to newPath. Both must be inside the export directory.
+// RenameFile renames (moves) oldPath to newPath. Both must be inside the same open workspace's export directory.
 func (s *FilesystemService) RenameFile(oldPath, newPath string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(oldPath, newPath)
 	if err != nil {
 		return err
 	}
@@ -160,18 +117,18 @@ func (s *FilesystemService) RenameFile(oldPath, newPath string) error {
 }
 
 // CreateDirectory creates a new directory at path, including any necessary parents.
-// The path must be inside the configured export directory.
+// The path must be inside an open workspace's export directory.
 func (s *FilesystemService) CreateDirectory(path string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return err
 	}
 	return filesystem.MkDir(path, root)
 }
 
-// CreateFile creates an empty file at path. The path must be inside the export directory.
+// CreateFile creates an empty file at path. The path must be inside an open workspace's export directory.
 func (s *FilesystemService) CreateFile(path string) error {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return err
 	}
@@ -181,25 +138,30 @@ func (s *FilesystemService) CreateFile(path string) error {
 // DuplicateFile creates a copy of the file at path in the same directory with a unique name.
 // Returns the full path of the new copy.
 func (s *FilesystemService) DuplicateFile(path string) (string, error) {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(path)
 	if err != nil {
 		return "", err
 	}
 	return filesystem.DuplicateFile(path, root)
 }
 
-// CopyFile copies srcPath to dstPath (both inside the export directory). srcPath
+// CopyFile copies srcPath to dstPath (both inside the same open workspace's export directory). srcPath
 // may be a file or a directory; dstPath must not already exist. Returns the new path.
 func (s *FilesystemService) CopyFile(srcPath, dstPath string) (string, error) {
-	root, err := s.app.exportRoot()
+	root, err := s.app.exportRootForPaths(srcPath, dstPath)
 	if err != nil {
 		return "", err
 	}
 	return filesystem.CopyFile(srcPath, dstPath, root)
 }
 
-// exportRoot returns the cached export directory, or an error if not set.
+// exportRoot returns the active (or main) window's export directory, or an error if not set.
 func (a *App) exportRoot() (string, error) {
+	if a.windowMgr != nil {
+		if dirs := a.windowMgr.workdirsInPriorityOrder(); len(dirs) > 0 {
+			return dirs[0], nil
+		}
+	}
 	a.exportDirMu.RLock()
 	dir := a.cachedExportDir
 	a.exportDirMu.RUnlock()
@@ -209,19 +171,76 @@ func (a *App) exportRoot() (string, error) {
 	return dir, nil
 }
 
-// setExportDir updates the cached export directory under write lock.
-func (a *App) setExportDir(dir string) {
-	a.exportDirMu.Lock()
-	a.cachedExportDir = dir
-	a.exportDirMu.Unlock()
+// exportRootForPaths finds an open window's workspace root that contains all
+// given paths (checking the focused window first). When no open workspace
+// contains them, it falls back to exportRoot() so the filesystem package
+// surfaces the standard containment or unconfigured-root error.
+func (a *App) exportRootForPaths(paths ...string) (string, error) {
+	if a.windowMgr != nil {
+		for _, root := range a.windowMgr.workdirsInPriorityOrder() {
+			allInside := true
+			for _, p := range paths {
+				if err := filesystem.ValidatePathOrAncestorInsideOrEqual(p, root); err != nil {
+					allInside = false
+					break
+				}
+			}
+			if allInside {
+				return root, nil
+			}
+		}
+	}
+	return a.exportRoot()
 }
 
-// currentWorkdir returns this process's working directory for dialog defaults
-// (never errors on empty, unlike exportRoot). An override window's folder lives
-// only in memory (it's never persisted), so read cachedExportDir there; an ordinary
-// window reads fresh from disk so it picks up a folder change made by another
-// ordinary window since startup, matching the pre-override behavior.
+// setExportDir updates the main window's cached export directory under write lock.
+func (a *App) setExportDir(dir string) {
+	a.setWindowExportDir(MainWindowID, dir)
+}
+
+// setWindowExportDir updates windowID's cached working directory.
+func (a *App) setWindowExportDir(windowID, dir string) {
+	windowID = normalizeWindowID(windowID)
+	if windowID == MainWindowID {
+		a.exportDirMu.Lock()
+		a.cachedExportDir = dir
+		a.exportDirMu.Unlock()
+	}
+	if a.windowMgr != nil {
+		a.windowMgr.setWorkdir(windowID, dir)
+	}
+}
+
+// activeWindowID returns the currently focused window's ID, or MainWindowID.
+func (a *App) activeWindowID() string {
+	if a.windowMgr != nil {
+		return a.windowMgr.activeWindowID()
+	}
+	return MainWindowID
+}
+
+// currentWorkdir returns the active window's working directory for dialog
+// defaults (never errors on empty, unlike exportRoot). An override / folder
+// window's directory lives only in memory (never persisted), so read from
+// WindowManager there; an ordinary main window reads fresh from disk so it
+// picks up persisted folder changes cleanly.
 func (a *App) currentWorkdir() string {
+	if a.windowMgr != nil {
+		winID := a.windowMgr.activeWindowID()
+		if dir, overridden, ok := a.windowMgr.workdirFor(winID); ok {
+			if overridden || (winID == MainWindowID && a.workdirOverridden) {
+				if dir != "" {
+					return dir
+				}
+				a.exportDirMu.RLock()
+				defer a.exportDirMu.RUnlock()
+				return a.cachedExportDir
+			}
+			if dir != "" {
+				return dir
+			}
+		}
+	}
 	if a.workdirOverridden {
 		a.exportDirMu.RLock()
 		defer a.exportDirMu.RUnlock()
@@ -455,39 +474,6 @@ func (s *FilesystemService) PickDirectory() string {
 		return ""
 	}
 	return path
-}
-
-// OpenFolderInNewInstance launches a second, independent instance of Thaw rooted
-// at dir (VS Code's "Open Folder in New Window"), passing it as --workdir=<dir>;
-// the new process treats it as a per-instance override and never writes it back to
-// the global config, so the two windows can work on different folders.
-//
-// We deliberately re-exec the running binary directly rather than `open -n
-// Thaw.app`: on macOS `open` resolves the target through LaunchServices by bundle
-// ID, which can launch a stale or duplicate registered copy of the app (running
-// old code that ignores --workdir) instead of the build in hand. Direct exec runs
-// exactly this binary and reliably delivers argv.
-func (s *FilesystemService) OpenFolderInNewInstance(dir string) error {
-	if dir == "" {
-		return fmt.Errorf("no directory given")
-	}
-	// Fail up front on a stale Recent entry (deleted/renamed/unmounted) rather than
-	// spawning a window rooted at a nonexistent folder that then degrades silently.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return fmt.Errorf("folder is not available: %s", dir)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(exe, "--workdir="+dir)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	// Reap the child once it exits so it doesn't linger as a zombie in this
-	// long-lived parent's process table after its window is closed.
-	go func() { _ = cmd.Wait() }()
-	return nil
 }
 
 // PickFileForFormatPreview opens a native file-picker filtered to common data

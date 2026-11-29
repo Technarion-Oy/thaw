@@ -28,8 +28,7 @@ for how it works.
 
 The header also carries a **folder-switch button** (open-folder icon) whose dropdown offers
 **Open Folder…** (native directory picker → `gitStore.pickExportDir`), **Open Folder in New
-Window…** (`gitStore.openInNewWindow` → `OpenFolderInNewInstance` IPC — spawns a second Thaw
-instance rooted at the folder), a **Recent** list of the last working directories
+Window…** (`gitStore.openInNewWindow` → `App.OpenFolderInNewWindow` IPC — opens an in-process native Wails window rooted at the folder while sharing the Snowflake connection, or focuses the existing window if already open), a **Recent** list of the last working directories
 (`gitStore.recentDirs` → `openFolder`), and **Clear Recent**. This is the discoverable,
 always-visible way to change the operating folder without opening Git Operations; the same
 **Open Folder…** action is bound to **File → Open Folder…** (`⌘⇧O`) and **Open Folder in New

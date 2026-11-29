@@ -35,18 +35,18 @@ export function ClearRecentDirs(): $CancellablePromise<void> {
 }
 
 /**
- * GetGitConfig returns the persisted git / export settings.
+ * GetGitConfigForWindow returns the persisted git / export settings scoped to
+ * windowID.
  * 
- * In an "Open Folder in New Window" instance (workdirOverridden), the per-repository
- * fields are corrected so this window operates on its own folder, not the shared
- * config's project: ExportDir is this window's folder, and RemoteURL/Branch are
- * blanked so git operations fall back to the live status of the actual repo at that
- * folder — otherwise a pull/push here would target (and CommitAndPush would even
- * repoint) the main window's origin. Author/export prefs/RecentDirs are
- * genuinely shared (global identity/prefs) and pass through unchanged.
+ * In an "Open Folder in New Window" window (or a --workdir override main
+ * window), the per-repository fields are corrected so the window operates on
+ * its own folder, not the shared config's project: ExportDir is that window's
+ * folder, and RemoteURL/Branch are blanked so git operations fall back to the
+ * live status of the actual repo at that folder. Author/export prefs/RecentDirs
+ * are genuinely shared and pass through unchanged.
  */
-export function GetGitConfig(): $CancellablePromise<config$0.GitConfig> {
-    return $Call.ByID(40072192);
+export function GetGitConfigForWindow(windowID: string): $CancellablePromise<config$0.GitConfig> {
+    return $Call.ByID(2623958415, windowID);
 }
 
 /**
@@ -257,17 +257,14 @@ export function SaveGitAuthor(name: string, email: string): $CancellablePromise<
 }
 
 /**
- * SaveGitConfig persists only the per-repo/instance git fields — ExportDir,
- * RemoteURL, Branch. The genuinely-shared fields (AuthorName, AuthorEmail,
- * ExportPathTemplate, ExportOverloadNaming, RecentDirs) are each owned by a
- * dedicated atomic method (SaveGitAuthor / SaveGitExportPathTemplate /
- * SaveGitExportOverloadNaming / AddRecentDir-ClearRecentDirs) and
- * preserved from disk here, so this whole-struct call can never write a stale
- * snapshot of them back — the lost-update trap when a second window (its own
- * process) saves a shared field concurrently. The token field is never written.
+ * SaveGitConfigForWindow persists only the per-repo/instance git fields —
+ * ExportDir, RemoteURL, Branch — for windowID. The genuinely-shared fields
+ * (AuthorName, AuthorEmail, ExportPathTemplate, ExportOverloadNaming,
+ * RecentDirs) are each owned by a dedicated atomic method and preserved from
+ * disk here so a whole-struct call can never revert another window's edit.
  */
-export function SaveGitConfig(gitCfg: config$0.GitConfig): $CancellablePromise<void> {
-    return $Call.ByID(2775205863, gitCfg);
+export function SaveGitConfigForWindow(windowID: string, gitCfg: config$0.GitConfig): $CancellablePromise<void> {
+    return $Call.ByID(2031491038, windowID, gitCfg);
 }
 
 /**

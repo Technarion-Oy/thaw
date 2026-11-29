@@ -19,9 +19,10 @@ import {
 import { FolderOpenOutlined, LinkOutlined } from "@ant-design/icons";
 import { CreateDbtProject, ListDatabases, ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import { GetDatabaseCrossDeps, GetSchemaCrossDeps } from "../../../bindings/thaw/internal/app/ddlservice";
-import { GetGitConfig } from "../../../bindings/thaw/internal/app/gitservice";
+import { GetGitConfigForWindow } from "../../../bindings/thaw/internal/app/gitservice";
 import { ListDirectory, PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as dbt from "../../../bindings/thaw/internal/dbt/models";
+import { getWindowId } from "../../utils/windowContext";
 
 const { Text } = Typography;
 
@@ -74,9 +75,9 @@ export default function DbtProjectModal({ onClose }: Props) {
     };
   }, []);
 
-  // Pre-fill output dir from git config on mount
+  // Pre-fill output dir from this window's git config on mount
   useEffect(() => {
-    GetGitConfig()
+    GetGitConfigForWindow(getWindowId())
       .then((cfg) => {
         if (cfg.exportDir) setOutputDir(cfg.exportDir);
       })

@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -55,16 +54,13 @@ var tabSessionInitMu sync.Mutex
 
 // App is the main application struct. Methods bound here are callable from the frontend.
 type App struct {
-	ctx        context.Context
-	wailsApp   *application.App
-	mainWindow *application.WebviewWindow
+	ctx       context.Context
+	wailsApp  *application.App
+	windowMgr *WindowManager
 
-	// closeConfirmed avoids double-prompting when both WindowClosing and
-	// ShouldQuit fire during a single close/quit sequence.
-	closeConfirmed atomic.Bool
-	// windowStateSaved ensures persisted window geometry is captured once while
-	// the native window is still alive (before shutdown destroys it).
-	windowStateSaved atomic.Bool
+	// Optional test hooks (nil in production).
+	windowFactory   func(windowCreateOpts) (nativeWindow, error)
+	confirmDialogFn func(confirmDialogOpts) (string, error)
 
 	// connMu guards the shared connection state — client and connectParams —
 	// which Connect/Disconnect write and many IPC methods read. Wails invokes
@@ -134,10 +130,9 @@ type App struct {
 	// without fighting. Set once in NewApp and never mutated, so no lock is needed.
 	workdirOverridden bool
 
-	// Embedded terminal (pseudo-terminal).
-	ptyMu  sync.Mutex
-	ptmx   *os.File
-	ptyCmd *exec.Cmd
+	// Embedded terminal (pseudo-terminal), keyed per window ID.
+	ptyMu sync.Mutex
+	ptys  map[string]*windowPTY
 
 	setQueryLogMenuCheck func(bool) // set by buildMenu; updates the native menu checkbox
 
@@ -174,7 +169,9 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
+		ptys:              make(map[string]*windowPTY),
 	}
+	a.windowMgr = newWindowManager(a, a.workdirOverridden)
 	a.filesystemSvc = NewFilesystemService(a)
 	a.gitSvc = NewGitService(a)
 	a.settingsSvc = NewSettingsService(a)
@@ -215,11 +212,12 @@ func (a *App) currentConnectParams() *snowflake.ConnectParams {
 }
 
 // workdirOverrideArg returns the directory passed via --workdir=<dir> on the
-// command line, or "" if absent. Set by "Open Folder in New Window" when it
-// relaunches the executable so the new instance opens that folder. Deliberately
-// arg-only (no env fallback): direct exec always delivers argv, and honoring a
-// stray/inherited env var would silently turn a normal launch into an override
-// window (blanked remote/branch, non-persisting saves) with no clear indicator.
+// command line, or "" if absent. Supported as an explicit CLI launch flag so a
+// Thaw process can open rooted at a specific folder without overwriting the
+// persisted workspace config. Deliberately arg-only (no env fallback): honoring
+// a stray/inherited env var would silently turn a normal launch into an
+// override window (blanked remote/branch, non-persisting saves) with no clear
+// indicator.
 func workdirOverrideArg() string {
 	for _, arg := range os.Args[1:] {
 		if dir, ok := strings.CutPrefix(arg, "--workdir="); ok && dir != "" {
@@ -241,44 +239,6 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 func (a *App) ServiceShutdown() error {
 	a.shutdown(a.ctx)
 	return nil
-}
-
-// confirmClose guards window close and application quit against losing an
-// in-flight Snowflake query. Returns true when close/quit may proceed.
-func (a *App) confirmClose() bool {
-	if a.closeConfirmed.Load() {
-		return true
-	}
-	if !a.isQueryRunning() {
-		return true
-	}
-	result, err := a.confirmDialog(confirmDialogOpts{
-		title:         "Query running",
-		message:       "A query is currently running. Close anyway?",
-		buttons:       []string{"Close anyway", "Cancel"},
-		defaultButton: "Cancel",
-		cancelButton:  "Cancel",
-	})
-	if err != nil || result != "Close anyway" {
-		return false
-	}
-	a.closeConfirmed.Store(true)
-	return true
-}
-
-// saveWindowStateOnce captures and persists the window geometry at most once
-// while the main window is still alive.
-func (a *App) saveWindowStateOnce() {
-	if a.mainWindow == nil {
-		return
-	}
-	if !a.windowStateSaved.CompareAndSwap(false, true) {
-		return
-	}
-	st := a.windowState()
-	if st.Width >= 100 && st.Height >= 100 {
-		_ = session.SaveWindowState(st)
-	}
 }
 
 // startup is called by ServiceStartup when the Wails runtime initializes the
@@ -312,10 +272,17 @@ func (a *App) startup(ctx context.Context) {
 		}
 		a.emit(eventName, data)
 	}
+	emitToActiveIfPresent := func(eventName string, data any) {
+		if data == nil {
+			a.emitToActiveWindow(eventName)
+			return
+		}
+		a.emitToActiveWindow(eventName, data)
+	}
 
-	// Initialize the MCP manager with the Wails event emitter so MCP tools
-	// can send events to the frontend (e.g. open_sql_tab).
-	a.mcpManager = mcp.NewManager(emitIfPresent)
+	// Initialize the MCP manager with a window-targeted emitter so MCP UI tools
+	// (e.g. open_sql_tab, open_er_designer) target only the focused window.
+	a.mcpManager = mcp.NewManager(emitToActiveIfPresent)
 
 	// Initialize delegated service backends.
 	a.migrationSvc.backend = migration.NewService(emitIfPresent)
@@ -391,12 +358,9 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) isQueryRunning() bool {
 	found := false
 	a.tabSessions.Range(func(_, val any) bool {
-		ts := val.(*tabSession)
-		ts.queryMu.Lock()
-		if ts.queryID != "" {
+		if isTabSessionRunning(val.(*tabSession)) {
 			found = true
 		}
-		ts.queryMu.Unlock()
 		return !found
 	})
 	return found
@@ -577,8 +541,11 @@ func (a *App) restoreSessionContext(tabId string, ts *tabSession) {
 // It stops the embedded terminal, cancels any in-flight query, closes the
 // Snowflake connection, and flushes logs.
 func (a *App) shutdown(_ context.Context) {
-	// Persist window geometry if WindowClosing/ShouldQuit did not already save it.
-	a.saveWindowStateOnce()
+	// Persist geometry for every open window if WindowClosing/ShouldQuit did
+	// not already save it.
+	if a.windowMgr != nil {
+		a.windowMgr.saveAllWindowStatesOnce()
+	}
 
 	// Stop idle eviction loop.
 	a.sessionConfigMu.Lock()
@@ -588,16 +555,18 @@ func (a *App) shutdown(_ context.Context) {
 	}
 	a.sessionConfigMu.Unlock()
 
-	// Stop file system watcher.
-	a.filesystemSvc.StopFileWatcher()
+	// Stop all per-window file system watchers.
+	if a.windowMgr != nil {
+		a.windowMgr.stopAllFileWatchers()
+	}
 
 	// Stop all MCP sessions so their HTTP listeners and connections are freed.
 	if a.mcpManager != nil {
 		a.mcpManager.StopAll()
 	}
 
-	// Stop any running terminal process cleanly before the app exits.
-	a.StopShell() //nolint:errcheck
+	// Stop any running terminal processes cleanly before the app exits.
+	a.stopAllShells()
 
 	// Stop any running local Streamlit preview so its `streamlit run` subprocess
 	// (and the localhost port it binds) isn't orphaned when Thaw quits.
