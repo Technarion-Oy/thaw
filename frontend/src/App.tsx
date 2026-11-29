@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Modal, theme, message, notification } from "antd";
 import AppLayout from "./components/layout/AppLayout";
 import { useConnectionStore, type ConnectionParams } from "./store/connectionStore";
@@ -22,7 +22,9 @@ import LicenseAgreement from "./components/setup/LicenseAgreement";
 import { IsLicenseAccepted } from "../bindings/thaw/internal/app/app";
 import { GetConnectionInfo, SubmitMFACode } from "../bindings/thaw/internal/app/connectionservice";
 import { ClipboardGetText, ClipboardSetText, EventsOn } from "./utils/wailsRuntime";
-import { isMainWindow } from "./utils/windowContext";
+import { isDetachedWindow, isMainWindow } from "./utils/windowContext";
+
+const DetachedWindowPage = lazy(() => import("./pages/DetachedWindowPage"));
 import { useMonaco } from "@monaco-editor/react";
 import { useThemeStore, type ThemePreference } from "./store/themeStore";
 import { useDiffStore } from "./store/diffStore";
@@ -510,7 +512,11 @@ export default function App() {
         {licenseAccepted === false && (
           <LicenseAgreement onAccept={() => setLicenseAccepted(true)} />
         )}
-        {hydrated && licenseAccepted && <AppLayout />}
+        {hydrated && licenseAccepted && (
+          isDetachedWindow()
+            ? <Suspense fallback={null}><DetachedWindowPage /></Suspense>
+            : <AppLayout />
+        )}
         {connectModalOpen && <ConnectModal onClose={() => setConnectModalOpen(false)} />}
         {layoutModalOpen && (
           <LayoutSettingsModal onClose={() => setLayoutModalOpen(false)} />

@@ -50,6 +50,7 @@ import {
 import { DapClient, type CellBreakpoints, type DebugVariable } from "./debugClient";
 import type * as snowpark from "../../../bindings/thaw/internal/snowpark/models";
 import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
+import { isTabTransferring } from "../../utils/detachedHandoff";
 import { useNotebookPrefsStore } from "../../store/notebookPrefsStore";
 
 // Install a document-level capture-phase Cmd+C handler that routes clipboard
@@ -473,7 +474,11 @@ export default function NotebookTab({ tabId }: Props) {
   // ── start kernel on mount, stop on unmount ────────────────────────────────
   useEffect(() => {
     startKernel();
-    return () => { StopNotebookSession(tabId).catch(() => {}); };
+    return () => {
+      if (!isTabTransferring(tabId)) {
+        StopNotebookSession(tabId).catch(() => {});
+      }
+    };
   }, [tabId, startKernel]);
 
   // ── sync session context changes from Python cells back to the toolbar ────

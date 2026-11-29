@@ -78,6 +78,10 @@ var registeredEventSamples = map[string]any{
 	// Connection lifecycle events
 	"connection:changed": ConnectionChangedPayload{Connected: true},
 
+	// Multi-window detach / re-attach events
+	"window:reattach": WindowReattachPayload{HandoffID: "abc", Kind: "tab", Title: "SQL 1", TabID: "t1"},
+	"window:open-sql": WindowOpenSQLPayload{SQL: "SELECT 1"},
+
 	// MFA events
 	"mfa:enable-caching-hint": nil,
 	"mfa:prompt-code":         MFAPromptPayload{RequestID: "1", User: "alice", Account: "acme"},
@@ -272,7 +276,7 @@ func TestAllEmittedEventsAreRegistered(t *testing.T) {
 
 				var argIdx int
 				switch fnName {
-				case "emit", "emitToActiveWindow", "onEvent", "emitPreview":
+				case "emit", "emitToActiveWindow", "emitToWorkspaceWindow", "onEvent", "emitPreview":
 					argIdx = 0
 				case "emitToWindow", "streamCommandTo", "streamCombined", "streamAndCapture":
 					argIdx = 1

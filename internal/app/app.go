@@ -272,17 +272,18 @@ func (a *App) startup(ctx context.Context) {
 		}
 		a.emit(eventName, data)
 	}
-	emitToActiveIfPresent := func(eventName string, data any) {
+	emitToWorkspaceIfPresent := func(eventName string, data any) {
 		if data == nil {
-			a.emitToActiveWindow(eventName)
+			a.emitToWorkspaceWindow(eventName)
 			return
 		}
-		a.emitToActiveWindow(eventName, data)
+		a.emitToWorkspaceWindow(eventName, data)
 	}
 
-	// Initialize the MCP manager with a window-targeted emitter so MCP UI tools
-	// (e.g. open_sql_tab, open_er_designer) target only the focused window.
-	a.mcpManager = mcp.NewManager(emitToActiveIfPresent)
+	// Initialize the MCP manager with a workspace-window-targeted emitter so
+	// MCP UI tools (e.g. open_sql_tab, open_er_designer) target the active
+	// workspace window rather than a detached result grid or ER diagram.
+	a.mcpManager = mcp.NewManager(emitToWorkspaceIfPresent)
 
 	// Initialize delegated service backends.
 	a.migrationSvc.backend = migration.NewService(emitIfPresent)

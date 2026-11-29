@@ -28,6 +28,7 @@ with the `gridStore` singleton for shared selection/search/formatting state.
 | `ExplainModal.tsx` | Modal that calls `RunExplain` IPC, then renders a flattened EXPLAIN plan as an Ant Design Table with step/operation/cost/rows/bytes columns. |
 | `QueryProfileModal.tsx` | Modal that calls `GetQueryOperatorStats` IPC. Shows operator-level stats (type, execution time, rows, bytes, spilling) with `liveRefresh` auto-poll every 3 s while a query is still running. |
 | `QueryLogPane.tsx` | Session-scoped query log panel. Subscribes to `querylog:entry` and `querylog:update` Wails events for live updates. Calls `GetQueryLogEntries` and `ClearQueryLog` IPC. Renders a **Feature** column (which Thaw feature issued each query) and provides source/feature/status filtering, text search, and copy-to-clipboard formatting for debugging and issue reporting. Gated behind the `queryLog` feature flag. |
+| `DetachedResultView.tsx` | Full-viewport detached result window (`?mode=detached&handoff=<id>`, `kind: "result"`): renders `DetachedWindowBar`, `ResultGrid`, `GridSearch` (`⌘G`), `CellDetailPanel`, `StatusBar`, CSV/Excel export, `QueryProfileModal`, **Open SQL** (sends SQL to the workspace window via `OpenSQLInWorkspaceWindow`), and **Re-attach**. |
 
 ## Patterns & integration
 

@@ -176,11 +176,26 @@ func (a *App) emitToWindow(windowID, eventName string, data ...any) {
 
 // emitToActiveWindow dispatches a Wails custom event to the currently focused
 // native window (falling back to the last-focused or main window). Used for
-// menu actions, interactive prompts, and MCP UI events so multi-window
+// menu actions, interactive prompts, and app-level modals so multi-window
 // sessions do not duplicate dialogs or tabs across every open window.
 func (a *App) emitToActiveWindow(eventName string, data ...any) {
 	if a.windowMgr != nil {
 		id := a.windowMgr.activeWindowID()
+		if native := a.windowMgr.nativeFor(id); native != nil {
+			native.dispatchEvent(eventName, packEventData(data))
+			return
+		}
+	}
+	a.emit(eventName, data...)
+}
+
+// emitToWorkspaceWindow dispatches a Wails custom event to the currently
+// focused workspace window (main or folder), bypassing detached windows so
+// workspace-only menu actions and MCP UI events are never dropped when a
+// detached result grid or ER diagram has OS focus.
+func (a *App) emitToWorkspaceWindow(eventName string, data ...any) {
+	if a.windowMgr != nil {
+		id := a.windowMgr.activeWorkspaceWindowID()
 		if native := a.windowMgr.nativeFor(id); native != nil {
 			native.dispatchEvent(eventName, packEventData(data))
 			return

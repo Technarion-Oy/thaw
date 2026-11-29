@@ -34,6 +34,27 @@ export function isMainWindow(): boolean {
 }
 
 /**
+ * Reports whether the current webview was launched in detached single-surface
+ * mode (`?windowId=...&mode=detached&handoff=<id>`).
+ */
+export function isDetachedWindow(): boolean {
+  const search = typeof window !== "undefined" ? window.location?.search : undefined;
+  if (!search) return false;
+  return new URLSearchParams(search).get("mode")?.trim() === "detached";
+}
+
+/**
+ * Returns the one-shot Go handoff ID supplied via `?handoff=<id>` for detached
+ * windows, or `null` when absent.
+ */
+export function getDetachedHandoffId(): string | null {
+  const search = typeof window !== "undefined" ? window.location?.search : undefined;
+  if (!search) return null;
+  const id = new URLSearchParams(search).get("handoff")?.trim();
+  return id || null;
+}
+
+/**
  * Returns the stable persistence namespace for this window's localStorage keys:
  * `"main"` for the primary window, `?storageKey=` when provided (e.g.
  * `"folder:/path/to/repo"` for folder windows), or the window ID as a fallback.

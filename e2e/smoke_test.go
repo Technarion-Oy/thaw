@@ -167,6 +167,141 @@ func TestWailsE2ESmoke(t *testing.T) {
 			}
 			return strings.Contains(body, "About Thaw") && strings.Contains(body, "Technarion Oy"), nil
 		})
+
+		// Close About modal so subsequent UI interactions have an unobstructed workspace.
+		var closedAbout bool
+		_ = app1.evalJS(`
+			const closeBtn = document.querySelector('.ant-modal-close');
+			if (closeBtn) { closeBtn.click(); return true; }
+			return false;
+		`, &closedAbout)
+	})
+
+	// ── 2b. Detachable tab window + Re-attach round-trip (#1047 PR 2) ────────
+	// Run BEFORE LiveIPCRoundTrip so main's bundled Wails event dispatcher
+	// stays pristine for receiving "window:reattach" via DispatchWailsEvent.
+	t.Run("DetachedWindowRoundTrip", func(t *testing.T) {
+		// Dismiss the Connect modal if it opened on cold startup.
+		var dismissedConnect bool
+		_ = app1.evalJS(`
+			const closeBtn = document.querySelector('.ant-modal-close');
+			if (closeBtn) { closeBtn.click(); return true; }
+			return false;
+		`, &dismissedConnect)
+
+		// Right-click the active tab in TabBar and click "Detach to New Window".
+		pollUntil(t, 10*time.Second, "active tab visible in TabBar", func() (bool, error) {
+			var hasTab bool
+			err := app1.evalJS(`return Boolean(document.querySelector('[role="tab"][aria-selected="true"]'));`, &hasTab)
+			return hasTab, err
+		})
+
+		var openedMenu bool
+		if err := app1.evalJS(`
+			const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+			if (!tab) return false;
+			const r = tab.getBoundingClientRect();
+			tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 8, clientY: r.top + 8 }));
+			return true;
+		`, &openedMenu); err != nil || !openedMenu {
+			t.Fatalf("failed to open tab context menu: opened=%v err=%v", openedMenu, err)
+		}
+
+		pollUntil(t, 10*time.Second, "Detach to New Window menu item clicked", func() (bool, error) {
+			var clicked bool
+			err := app1.evalJS(`
+				const item = Array.from(document.querySelectorAll('.ant-dropdown-menu-item')).find(
+					(el) => (el.textContent || '').includes('Detach to New Window')
+				);
+				if (!item) return false;
+				item.click();
+				return true;
+			`, &clicked)
+			return clicked, err
+		})
+
+		var detachedWinID string
+		pollUntil(t, 15*time.Second, "detached native window appears in windows_list", func() (bool, error) {
+			list, err := app1.windowsList()
+			if err != nil {
+				return false, err
+			}
+			for _, w := range list {
+				if w.Name != "main" && w.Width > 0 && w.Height > 0 {
+					detachedWinID = w.Name
+					return true, nil
+				}
+			}
+			return false, nil
+		})
+		reattached := false
+		t.Cleanup(func() {
+			if !reattached && detachedWinID != "" {
+				_, _ = app1.callToolRaw("window_control", map[string]any{
+					"action": "close",
+					"window": detachedWinID,
+				})
+			}
+		})
+
+		pollUntil(t, 15*time.Second, "detached window mounted with mode=detached, handoff, and Re-attach button", func() (bool, error) {
+			var state struct {
+				WindowID    string `json:"windowId"`
+				Mode        string `json:"mode"`
+				HasHandoff  bool   `json:"hasHandoff"`
+				HasReattach bool   `json:"hasReattach"`
+			}
+			err := app1.callToolJSON("js_eval", map[string]any{
+				"window": detachedWinID,
+				"js": `const p = new URLSearchParams(window.location.search);
+				const btn = Array.from(document.querySelectorAll('button')).find(
+					(b) => (b.textContent || '').includes('Re-attach')
+				);
+				return {
+					windowId: p.get('windowId') || '',
+					mode: p.get('mode') || '',
+					hasHandoff: Boolean(p.get('handoff')),
+					hasReattach: Boolean(btn && !btn.disabled),
+				};`,
+			}, &state)
+			if err != nil {
+				return false, err
+			}
+			return state.WindowID == detachedWinID && state.Mode == "detached" && state.HasHandoff && state.HasReattach, nil
+		})
+
+		// Defer click by one tick so js_eval returns before ReattachWindow closes
+		// the detached native window.
+		var scheduled bool
+		if err := app1.callToolJSON("js_eval", map[string]any{
+			"window": detachedWinID,
+			"js": `const btn = Array.from(document.querySelectorAll('button')).find(
+				(b) => (b.textContent || '').includes('Re-attach')
+			);
+			if (!btn) return false;
+			setTimeout(() => btn.click(), 25);
+			return true;`,
+		}, &scheduled); err != nil || !scheduled {
+			t.Fatalf("failed to schedule Re-attach click: scheduled=%v err=%v", scheduled, err)
+		}
+		reattached = true
+
+		// Main had 1 fresh scratch tab after detaching its lone initial tab;
+		// re-attaching restores the original tab alongside it (>= 2 tabs).
+		pollUntil(t, 15*time.Second, "main window restored detached tab via window:reattach", func() (bool, error) {
+			var tabCount int
+			err := app1.evalJS(`return document.querySelectorAll('[role="tab"]').length;`, &tabCount)
+			return tabCount >= 2, err
+		})
+
+		time.Sleep(300 * time.Millisecond)
+		pollUntil(t, 15*time.Second, "only main window remains after Re-attach", func() (bool, error) {
+			list, err := app1.windowsList()
+			if err != nil {
+				return false, err
+			}
+			return len(list) == 1 && list[0].Name == "main", nil
+		})
 	})
 
 	// ── 3. Live IPC round-trip ───────────────────────────────────────────────

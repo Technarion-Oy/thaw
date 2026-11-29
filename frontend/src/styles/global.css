@@ -233,6 +233,10 @@ body,
   --wails-draggable: drag;
 }
 
+.titlebar-no-drag {
+  --wails-draggable: no-drag;
+}
+
 /* ── Scrollbar styling ──────────────────────────────────────────────────
    Widened 6 → 10px; the previous bar was hard to grab on retina displays.
    The 2px border on the thumb fakes inner padding so the bar reads as

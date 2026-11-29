@@ -32,6 +32,14 @@ export function DeclineLicense(): $CancellablePromise<void> {
 }
 
 /**
+ * DetachWindow opens a SQL/code tab, notebook, result grid, or ER diagram in a
+ * dedicated in-process native window and returns the new window ID.
+ */
+export function DetachWindow(req: $models.DetachRequest): $CancellablePromise<string> {
+    return $Call.ByID(664213255, req);
+}
+
+/**
  * GetAppInfo returns static application metadata for display in the About dialog.
  */
 export function GetAppInfo(): $CancellablePromise<$models.AppInfo> {
@@ -93,10 +101,36 @@ export function OpenFolderInNewWindow(dir: string): $CancellablePromise<string> 
 }
 
 /**
+ * OpenSQLInWorkspaceWindow opens SQL in a new scratch tab inside the preferred
+ * (or active) workspace window and brings it to focus. Used by detached ER
+ * diagram and result windows.
+ */
+export function OpenSQLInWorkspaceWindow(targetWindowID: string, sql: string): $CancellablePromise<void> {
+    return $Call.ByID(3238347004, targetWindowID, sql);
+}
+
+/**
+ * ReattachWindow returns a detached window's latest state to its source
+ * workspace window (or another open workspace window), transfers any tab
+ * session ownership back without closing the live session/kernel, focuses the
+ * target window, and closes the detached window.
+ */
+export function ReattachWindow(req: $models.ReattachRequest): $CancellablePromise<void> {
+    return $Call.ByID(3376830532, req);
+}
+
+/**
  * ResizeShellForWindow updates the terminal window size of windowID's PTY.
  */
 export function ResizeShellForWindow(windowID: string, cols: number, rows: number): $CancellablePromise<void> {
     return $Call.ByID(2163345961, windowID, cols, rows);
+}
+
+/**
+ * SetWindowTitleForWindow updates the native title bar of windowID.
+ */
+export function SetWindowTitleForWindow(windowID: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(2937634953, windowID, title);
 }
 
 /**
@@ -124,6 +158,13 @@ export function StopShellForWindow(windowID: string): $CancellablePromise<void> 
  */
 export function SyncWindowTabs(windowID: string, tabIDs: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3890266251, windowID, tabIDs);
+}
+
+/**
+ * TakeDetachedHandoff retrieves and consumes a one-shot handoff payload by ID.
+ */
+export function TakeDetachedHandoff(handoffID: string): $CancellablePromise<$models.DetachedHandoff | null> {
+    return $Call.ByID(1122576717, handoffID);
 }
 
 /**

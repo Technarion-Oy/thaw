@@ -294,4 +294,40 @@ describe("queryStore multi-window localStorage partitioning", () => {
     const secMod = await import("./queryStore");
     expect(secMod.useQueryStore.persist.getOptions().name).toBe("thaw-query-store:win-7");
   });
+
+  it("restoreTab and replaceSingleTab preserve tab id and bypass localStorage in detached mode", async () => {
+    const store = await loadStore();
+    store.getState().restoreTab({
+      id: "detached-tab-42",
+      kind: "notebook",
+      path: "/tmp/analysis.ipynb",
+      title: "analysis.ipynb",
+      sql: '{"cells":[]}',
+      savedSql: '{"cells":[]}',
+      result: null,
+      error: null,
+    });
+    expect(store.getState().activeTabId).toBe("detached-tab-42");
+    expect(store.getState().tabs.find((t) => t.id === "detached-tab-42")?.kind).toBe("notebook");
+
+    vi.resetModules();
+    const lsSet = vi.fn();
+    stubBrowserGlobals();
+    (globalThis as any).localStorage.setItem = lsSet;
+    (globalThis as any).window.location = { search: "?windowId=win-9&mode=detached&handoff=abc" };
+    const detachedMod = await import("./queryStore");
+    detachedMod.useQueryStore.getState().replaceSingleTab({
+      id: "detached-tab-42",
+      path: null,
+      title: "Orders",
+      sql: "SELECT 42;",
+      savedSql: "SELECT 42;",
+      result: null,
+      error: null,
+    });
+    expect(detachedMod.useQueryStore.getState().tabs).toHaveLength(1);
+    expect(detachedMod.useQueryStore.getState().activeTabId).toBe("detached-tab-42");
+    expect(detachedMod.useQueryStore.getState().sql).toBe("SELECT 42;");
+    expect(lsSet).not.toHaveBeenCalled();
+  });
 });

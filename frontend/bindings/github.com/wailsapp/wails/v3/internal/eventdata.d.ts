@@ -104,6 +104,8 @@ declare module "@wailsio/runtime" {
             "terminal:data": string;
             "terminal:exit": void;
             "update:available": updater$0.CheckResult;
+            "window:open-sql": app$0.WindowOpenSQLPayload;
+            "window:reattach": app$0.WindowReattachPayload;
         }
     }
 }
