@@ -7,12 +7,9 @@ import {
   Form, Input, Select, Space,
 } from "antd";
 import { BuildOutlined } from "@ant-design/icons";
-import {
-  BuildCreateDbtProjectSql,
-  ExecDDL,
-  ListExternalAccessIntegrations,
-  ListSupportedDbtVersions,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateDbtProjectSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL, ListSupportedDbtVersions } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListExternalAccessIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

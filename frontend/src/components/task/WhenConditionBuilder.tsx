@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { Button, Select, Input, Checkbox, Spin } from "antd";
 import { PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { ListObjects } from "../../../bindings/thaw/internal/app/app";
+import { ListObjects } from "../../../bindings/thaw/internal/app/objectsservice";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

@@ -6,7 +6,9 @@ import {
   Typography, Button, Alert, DatePicker,
 } from "antd";
 import { KeyOutlined } from "@ant-design/icons";
-import { ListSecurityIntegrations, ExecDDL, GetObjectProperties, BuildModifySecretSql } from "../../../bindings/thaw/internal/app/app";
+import { ListSecurityIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
+import { ExecDDL, GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildModifySecretSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as secret from "../../../bindings/thaw/internal/secret/models";
 import dayjs from "dayjs";
 

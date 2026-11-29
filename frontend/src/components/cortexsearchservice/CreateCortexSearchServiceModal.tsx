@@ -5,7 +5,8 @@
 import { useState, useEffect } from "react";
 import { Form, Input, Select, Space, InputNumber, Radio, Switch, Typography } from "antd";
 import { FileSearchOutlined } from "@ant-design/icons";
-import { BuildCreateCortexSearchServiceSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateCortexSearchServiceSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";

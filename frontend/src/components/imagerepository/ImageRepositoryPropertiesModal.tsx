@@ -9,7 +9,8 @@ import {
 import {
   ContainerOutlined, EditOutlined, CheckOutlined, CloseOutlined, CopyOutlined, ReloadOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterImageRepository, ListImagesInRepository } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { AlterImageRepository, ListImagesInRepository } from "../../../bindings/thaw/internal/app/containerservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

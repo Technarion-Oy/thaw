@@ -8,13 +8,13 @@
 `package app` hosts the Wails v3 application wiring (`run.go`) and the
 Wails-bound services registered with the runtime:
 
-- `App` — core shell, lifecycle (`startup`/`shutdown`), shared `*snowflake.Client`
+- `App` — core desktop shell, lifecycle (`startup`/`shutdown`), shared `*snowflake.Client`
   (the "main" connection used by non-query IPC), per-tab `*tabSession` `sync.Map`
   (**except** for single-use-MFA auth — device push / one-time TOTP passcode,
   `snowflake.UsesSingleUseMFACredential` — where every tab reuses the shared client
   with `tabSession.shared = true` because a per-tab login would re-send the spent
-  code and fail; see issue #804), and remaining object-browser/admin domain IPC
-  methods pending Wave 3 (#1051).
+  code and fail; see issue #804), static app metadata / third-party notices,
+  first-launch license gate (`license.go`), and embedded terminal PTY (`shell.go`).
 - `FilesystemService` (`filesystem.go`) — local filesystem CRUD, native file/folder
   pickers, file watcher (`fs:changed`), platform OS detection, and new-window launch.
 - `GitService` (`git.go`) — local Git repository operations, git/export config,
@@ -43,12 +43,39 @@ Wails-bound services registered with the runtime:
 - `ERDesignerService` (`erdesigner.go`) — ER diagram metadata loading
   (`GetERDiagramData`), MCP designer state sync, and visual join pathfinding / SQL
   generation.
+- `ObjectsService` (`objects.go`, `parameters.go`, `fnmeta.go`, `database.go`,
+  `schema.go`, `table.go`, `dynamictable.go`, `externaltable.go`, `icebergtable.go`,
+  `hybridtable.go`, `eventtable.go`, `view.go`, `materializedview.go`,
+  `semanticview.go`, `sequence.go`, `stream.go`, `stage.go`, `pipe.go`, `tasks.go`,
+  `alert.go`, `function.go`, `externalfunction.go`, `datametricfunction.go`,
+  `procedure.go`, `dbtproject.go`, `streamlit.go`, `cortexsearchservice.go`,
+  `agent.go`, `externalagent.go`, `mcpserver.go`, `model.go`, `modelmonitor.go`,
+  `dataset.go`, `contact.go`, `networkrule.go`) — object-browser exploration, object
+  cache, generic object parameters, function metadata catalog, and schema-scoped
+  object lifecycle IPC.
+- `DDLService` (`ddlexport.go`, `builders.go`, `sqlformat.go`) — single/multi-DB and
+  account DDL export (`ddl:progress`, `CancelExport`), cross-schema dependency
+  analysis, pure SQL CREATE/ALTER/column DDL builders, and SQL string-formatting
+  helpers.
+- `AccountService` (`users.go`, `warehouse.go`, `integrations.go`, `backup.go`) —
+  account-level administration: users, key-pair generation, roles, warehouses,
+  integrations, and backup policies/sets.
+- `PolicyService` (`tag.go`, `maskingpolicy.go`, `rowaccesspolicy.go`,
+  `aggregationpolicy.go`, `projectionpolicy.go`, `joinpolicy.go`, `privacypolicy.go`,
+  `storagelifecyclepolicy.go`, `passwordpolicy.go`, `sessionpolicy.go`,
+  `authenticationpolicy.go`, `packagespolicy.go`) — governance policies and tag
+  management / references.
+- `ContainerService` (`computepool.go`, `service.go`, `imagerepository.go`,
+  `gateway.go`, `snapshot.go`) — Snowpark Container Services (SPCS): compute pools,
+  services & jobs, image repositories, gateways, and volume snapshots.
 
 All Wails-bound service structs generate per-service TypeScript binding modules
 under `frontend/bindings/thaw/internal/app/` (`app.ts`, `filesystemservice.ts`,
 `gitservice.ts`, `settingsservice.ts`, `aiservice.ts`, `mcpservice.ts`,
 `updaterservice.ts`, `connectionservice.ts`, `queryservice.ts`,
-`snowparkservice.ts`, `migrationservice.ts`, `erdesignerservice.ts`).
+`snowparkservice.ts`, `migrationservice.ts`, `erdesignerservice.ts`,
+`objectsservice.ts`, `ddlservice.ts`, `accountservice.ts`, `policyservice.ts`,
+`containerservice.ts`).
 
 Real business logic (SQL building, result parsing, validation) lives in
 `internal/<domain>` packages. Most IPC methods are **thin delegators**:
@@ -60,7 +87,7 @@ nil-check → delegate → return.
 |------|----------|
 | `app.go` | `App` struct definition, `NewApp`, `startup`/`shutdown` lifecycle, shared connection/tab-session plumbing (`getOrInitTabSession`, `evictIfNeeded`, `evictIdleSessions`, `runIdleEvictionLoop`, `applySessionConfig`), `GetAppInfo`, `GetThirdPartyNotices` (returns the embedded `THIRD_PARTY_NOTICES.md` bundle of dependency license texts for the About dialog; the content is embedded in `main.go` and threaded through `Run` → `NewApp`). Reads the `--workdir=<dir>` launch arg (set by "Open Folder in New Window") into the immutable `workdirOverridden` flag; the folder itself lives only in `cachedExportDir`. `startup` roots this instance there and retitles the window. In an override window `GetGitConfig`/`SaveGitConfig` (in `git.go`) treat the per-repo/instance-local fields specially so a stale snapshot can't corrupt the shared config or the wrong repo (see `git.go`). |
 | `connection.go` | `ConnectionService` struct + connection/tab-session lifecycle IPC (`Connect`, `CancelConnect`, `Disconnect`, `IsConnected`, `InitTabSession`, `CloseTabSession`, `maybeHintMFACaching`). Shares the core struct with `profiles.go`, `session.go`, and `mfaprompt.go`. |
-| `run.go` | `Run(assets embed.FS, thirdPartyNotices, licenseText string)` — the sole exported entry point called by `main.go`. Initialises crash reporting, creates the Wails v3 `application.App` with `Services` (`app`, `app.filesystemSvc`, `app.gitSvc`, `app.settingsSvc`, `app.aiSvc`, `app.mcpSvc`, `app.updaterSvc`, `app.connectionSvc`, `app.querySvc`, `app.snowparkSvc`, `app.migrationSvc`, `app.erDesignerSvc`, and `sqleditor.NewService()`), attaches the native menu (`buildMenu`), creates the main window with restored position/maximized state, `UseApplicationMenu: true`, `MacTitleBarHiddenInset`, and `WindowClosing`/`ShouldQuit` hooks, and calls `wailsApp.Run()`. Keeps `limitAssetConcurrency(32)` as `Assets.Middleware`. |
+| `run.go` | `Run(assets embed.FS, thirdPartyNotices, licenseText string)` — the sole exported entry point called by `main.go`. Initialises crash reporting, creates the Wails v3 `application.App` with `Services` (`app`, `app.filesystemSvc`, `app.gitSvc`, `app.settingsSvc`, `app.aiSvc`, `app.mcpSvc`, `app.updaterSvc`, `app.connectionSvc`, `app.querySvc`, `app.snowparkSvc`, `app.migrationSvc`, `app.erDesignerSvc`, `app.objectsSvc`, `app.ddlSvc`, `app.accountSvc`, `app.policySvc`, `app.containerSvc`, and `sqleditor.NewService()`), attaches the native menu (`buildMenu`), creates the main window with restored position/maximized state, `UseApplicationMenu: true`, `MacTitleBarHiddenInset`, and `WindowClosing`/`ShouldQuit` hooks, and calls `wailsApp.Run()`. Keeps `limitAssetConcurrency(32)` as `Assets.Middleware`. |
 | `runtime.go` | Thin unexported helpers isolating Wails v3 runtime calls (`emit`, `onEvent`, `openFileDialog`, `openMultipleFilesDialog`, `saveFileDialog`, `openDirectoryDialog`, `confirmDialog`, `windowState`, `setWindowTitle`, `quit`, `logErrorf`) plus decoupled option/filter structs (`fileFilter`, `openDialogOpts`, `saveDialogOpts`, `confirmDialogOpts`). Nil-`wailsApp`-safe so unit tests can construct `&App{}` directly without a Wails runtime; `TestWailsRuntimeIsolatedToShellFiles` in `runtime_test.go` guards that only the five shell files (`app.go`, `run.go`, `runtime.go`, `menu.go`, `events.go`) import `github.com/wailsapp/wails/v3/...` and no file imports `wails/v2`. |
 | `events.go` | Central `init()` registry calling `application.RegisterEvent[T](name)` for all custom Wails v3 events emitted between Go and the frontend (`application.Void` for payload-free events, concrete Go structs/scalars otherwise). Enables runtime payload validation in Wails v3 and generates TypeScript `CustomEvents` module augmentation (`eventdata.d.ts`) + `frontend/bindings/events/index.ts`. Guarded by `events_test.go` (`TestRegisteredEventsValidatePayloads`, `TestAllEmittedEventsAreRegistered`). |
 | `menu.go` | `buildMenu(*App)` — constructs the native macOS/Windows menu bar. All menu actions emit `menu:*` Wails events; no direct state mutation. Includes **Help → Check for Updates…** (`menu:check-for-update`). Items fronting Snowflake-only features are added via the local `addConnectionItem` helper: they start `Disabled` (the app launches disconnected) and are toggled by the `app.setMenuConnected` callback that `buildMenu` assigns — the same callback-on-`App` pattern as `setQueryLogMenuCheck`. `Connect` calls `setMenuConnected(true)` only after the client is published (a failed/canceled connect enables nothing); `Disconnect` calls `setMenuConnected(false)`. Both call sites are nil-guarded because tests build an `App` without a menu. The gated set is pinned by `TestBuildMenuStartsDisconnected` in `menu_test.go` — add a Snowflake-only item through `addConnectionItem` and update that list. `addConnectionItem` also forwards any extra args as the event payload and returns the item, which is how the six **Snowpark → Container Services ▸** items (#939) share one `menu:container-services` event and are told apart by the tab name they carry (`pools`/`services`/`jobs`/`images`/`snapshots`/`gateways`). Those six are gated on the connection **and** on the `containerServices` feature flag, via a second `buildMenu`-assigned callback, `app.setMenuFeatureFlags`; both inputs feed one `refresh()` closure, and `App.syncMenuFeatureFlags` pushes the effective flags from `startup` and from `SaveFeatureFlags`. |
@@ -159,7 +186,7 @@ Core shell holding shared runtime state and wiring the extracted domain services
 | `tabSessions sync.Map` | `tabId → *tabSession` per-tab isolated connections. |
 | `evictedContexts sync.Map` | Caches role/wh/db/schema for LRU-evicted tabs so they can be restored transparently. |
 | `ptmx *os.File`, `ptyCmd *exec.Cmd` | Embedded terminal state. |
-| Wave 1 & Wave 2 services | `filesystemSvc`, `gitSvc`, `settingsSvc`, `aiSvc`, `mcpSvc`, `updaterSvc`, `connectionSvc`, `querySvc`, `snowparkSvc`, `migrationSvc`, `erDesignerSvc`. |
+| Extracted domain services | `filesystemSvc`, `gitSvc`, `settingsSvc`, `aiSvc`, `mcpSvc`, `updaterSvc`, `connectionSvc`, `querySvc`, `snowparkSvc`, `migrationSvc`, `erDesignerSvc`, `objectsSvc`, `ddlSvc`, `accountSvc`, `policySvc`, `containerSvc`. |
 
 ### `tabSession` struct (`app.go`)
 
@@ -187,12 +214,12 @@ Per-tab state:
 The canonical IPC method shape (from `warehouse.go`):
 
 ```go
-func (a *App) GetWarehouseMeteringHistory(wh, startDate, endDate string) ([]warehouse.WarehouseMeteringRow, error) {
-    client := a.currentClient()
+func (s *AccountService) GetWarehouseMeteringHistory(wh, startDate, endDate string) ([]warehouse.WarehouseMeteringRow, error) {
+    client := s.app.currentClient()
     if client == nil {
         return nil, apperrors.ErrNotConnected
     }
-    return warehouse.GetMeteringHistory(a.ctx, client, wh, startDate, endDate)
+    return warehouse.GetMeteringHistory(s.app.fctx(FeatureWarehouses), client, wh, startDate, endDate)
 }
 ```
 
@@ -227,7 +254,7 @@ package:
 ### IPC flow
 
 ```
-Frontend bindings/thaw/internal/app/{app,filesystemservice,gitservice,settingsservice,aiservice,mcpservice,updaterservice}.ts
+Frontend bindings/thaw/internal/app/<service>.ts (app + 16 domain services)
    ↓  Wails v3 runtime (@wailsio/runtime)
 Bound service method in internal/app/<domain>.go
    ↓  nil-check

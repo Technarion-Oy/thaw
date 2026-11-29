@@ -10,7 +10,7 @@ import {
   RetweetOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   PauseCircleOutlined, PlayCircleOutlined, SyncOutlined, HistoryOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, GetObjectParameters, AlterDynamicTable } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, GetObjectParameters, AlterDynamicTable } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { SECTION_HEAD, LABEL_TD, q1, opts, EditRow, SelectRow, PickerRow, ActionRow } from "../shared/PropertyRows";

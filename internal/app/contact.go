@@ -10,6 +10,6 @@ package app
 // comment — there is no UNSET. The caller is responsible for correct SQL
 // quoting inside the clause; this method only double-quotes the contact
 // identifier.
-func (a *App) AlterContact(database, schema, name, clause string) error {
-	return a.alterObject("CONTACT", database, schema, name, clause)
+func (s *ObjectsService) AlterContact(database, schema, name, clause string) error {
+	return s.app.alterObject("CONTACT", database, schema, name, clause)
 }

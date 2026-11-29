@@ -5,13 +5,13 @@
 import { useState, useEffect, useMemo } from "react";
 import { Form, Input, InputNumber, Checkbox, Select, AutoComplete, Alert, Divider, Space } from "antd";
 import { LineChartOutlined } from "@ant-design/icons";
+import { BuildCreateModelMonitorSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import {
-  BuildCreateModelMonitorSql,
   ExecDDL,
   ListObjects,
   ListModelVersions,
   GetTableColumnsWithTypes,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";

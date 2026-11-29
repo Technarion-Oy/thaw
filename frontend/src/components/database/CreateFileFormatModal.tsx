@@ -8,12 +8,8 @@ import {
   FileTextOutlined, PlusOutlined, FileSearchOutlined,
   CloudOutlined, FileOutlined, InfoCircleOutlined,
 } from "@ant-design/icons";
-import {
-  ExecDDL,
-  BuildCreateFileFormatSql,
-  GetLocalFilePreview,
-  GetStageFilePreview,
-} from "../../../bindings/thaw/internal/app/app";
+import { ExecDDL, GetLocalFilePreview, GetStageFilePreview } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildCreateFileFormatSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import { PickFileForFormatPreview } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as fileformat from "../../../bindings/thaw/internal/fileformat/models";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";

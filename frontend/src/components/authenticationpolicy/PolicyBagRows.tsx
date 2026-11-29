@@ -15,13 +15,19 @@ import { useState, useEffect, useRef, useCallback, type ReactNode } from "react"
 import { Alert, AutoComplete, Button, InputNumber, Select, Space, Tooltip, Typography } from "antd";
 import { EditOutlined, CheckOutlined, CloseOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
 import {
-  BuildMFAPolicyValue, ParseMFAPolicy,
-  BuildPATPolicyValue, ParsePATPolicy,
-  BuildWorkloadIdentityPolicyValue, ParseWorkloadIdentityPolicy,
-  BuildClientPolicyValue, ParseClientPolicy,
-  ReconcileAllExclusiveList, AuthenticationPolicyClientDrivers,
-  AuthenticationPolicyClientDriverVersions, AuthenticationPolicyBagOptions,
-} from "../../../bindings/thaw/internal/app/app";
+  BuildMFAPolicyValue,
+  ParseMFAPolicy,
+  BuildPATPolicyValue,
+  ParsePATPolicy,
+  BuildWorkloadIdentityPolicyValue,
+  ParseWorkloadIdentityPolicy,
+  BuildClientPolicyValue,
+  ParseClientPolicy,
+  AuthenticationPolicyClientDrivers,
+  AuthenticationPolicyClientDriverVersions,
+  AuthenticationPolicyBagOptions,
+} from "../../../bindings/thaw/internal/app/policyservice";
+import { ReconcileAllExclusiveList } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as authenticationpolicy from "../../../bindings/thaw/internal/authenticationpolicy/models";
 
 const { Text } = Typography;

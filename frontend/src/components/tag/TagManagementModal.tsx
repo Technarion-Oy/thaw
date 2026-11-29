@@ -11,9 +11,17 @@ import {
   CheckOutlined, CloseOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import {
-  ListAccountTags, GetAllTagReferences, SetObjectTag, UnsetObjectTag,
-  ListDatabases, ListUserSchemas, ListObjects, GetTableColumns,
-} from "../../../bindings/thaw/internal/app/app";
+  ListAccountTags,
+  GetAllTagReferences,
+  SetObjectTag,
+  UnsetObjectTag,
+} from "../../../bindings/thaw/internal/app/policyservice";
+import {
+  ListDatabases,
+  ListUserSchemas,
+  ListObjects,
+  GetTableColumns,
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as tagModels from "../../../bindings/thaw/internal/tag/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { parseAllowedValues } from "./allowedValues";

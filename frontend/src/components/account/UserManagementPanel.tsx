@@ -21,7 +21,7 @@ import {
   ResetUserPassword,
   RenameUser,
   AbortAllUserQueries,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/accountservice";
 import { ExecuteQuery } from "../../../bindings/thaw/internal/app/queryservice";
 import { useSessionStore } from "../../store/sessionStore";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

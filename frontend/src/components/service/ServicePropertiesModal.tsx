@@ -11,8 +11,8 @@ import {
   DeploymentUnitOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined, PlusOutlined,
   CloudUploadOutlined, CameraOutlined,
 } from "@ant-design/icons";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
-  GetObjectProperties,
   AlterService,
   ListServiceEndpoints,
   GetServiceContainers,
@@ -25,7 +25,7 @@ import {
   RevokeServiceRole,
   RedeployService,
   ListDatabaseRoles,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/containerservice";
 import { ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import LazyResultTable from "../shared/LazyResultTable";

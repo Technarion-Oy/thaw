@@ -11,8 +11,8 @@ import {
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
 import ObjectParametersModal from "../common/ObjectParametersModal";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
-  GetObjectProperties,
   GetWarehouseParameters,
   AlterWarehouseProperty,
   AlterWarehouseSuspend,
@@ -20,7 +20,7 @@ import {
   AlterWarehouseAbortAllQueries,
   AlterWarehouseRename,
   AlterWarehouse,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/accountservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

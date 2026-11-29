@@ -11,12 +11,12 @@ import {
 } from "@ant-design/icons";
 import {
   ExecDDL,
-  ListIntegrations,
-  BuildCreateStageSql,
   ListFileFormats,
   GetLocalFilePreview,
   GetStageFilePreview,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
+import { BuildCreateStageSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import { PickFileForFormatPreview } from "../../../bindings/thaw/internal/app/filesystemservice";
 
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";

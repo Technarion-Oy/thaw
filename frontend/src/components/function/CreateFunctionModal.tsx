@@ -7,7 +7,8 @@ import {
   Form, Input, Select, Checkbox, Button, Space, Switch, Collapse,
 } from "antd";
 import { FunctionOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { BuildCreateFunctionSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateFunctionSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";

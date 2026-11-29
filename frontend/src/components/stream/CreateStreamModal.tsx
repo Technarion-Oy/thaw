@@ -6,9 +6,13 @@ import { useState, useEffect } from "react";
 import { Form, Input, Select, Checkbox, Space, Collapse, DatePicker } from "antd";
 import { ThunderboltOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
+import { BuildCreateStreamSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import {
-  BuildCreateStreamSql, ExecDDL, ListDatabases, ListUserSchemas, ListObjects,
-} from "../../../bindings/thaw/internal/app/app";
+  ExecDDL,
+  ListDatabases,
+  ListUserSchemas,
+  ListObjects,
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

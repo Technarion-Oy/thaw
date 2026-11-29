@@ -256,7 +256,31 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("expected BuildJoinSQL to reference ORDERS, got %q", joinSQL)
 		}
 
-		// Service 7: thaw/internal/sqleditor.Service — verify SQL editor
+		// Service 7: thaw/internal/app.DDLService — pure SQL quoting helper.
+		var quoted string
+		if err := app1.callBoundMethod("thaw/internal/app.DDLService.QuoteSqlText", &quoted, "it's ok"); err != nil {
+			t.Fatalf("DDLService.QuoteSqlText IPC failed: %v", err)
+		}
+		if quoted != "'it''s ok'" {
+			t.Errorf("DDLService.QuoteSqlText = %q, want 'it''s ok'", quoted)
+		}
+
+		// Service 8: thaw/internal/app.PolicyService — pure policy formatter.
+		var authList string
+		if err := app1.callBoundMethod("thaw/internal/app.PolicyService.FormatAuthPolicyList", &authList, []string{"PASSWORD", "OAUTH"}); err != nil {
+			t.Fatalf("PolicyService.FormatAuthPolicyList IPC failed: %v", err)
+		}
+		if authList != "('PASSWORD', 'OAUTH')" {
+			t.Errorf("PolicyService.FormatAuthPolicyList = %q, want ('PASSWORD', 'OAUTH')", authList)
+		}
+
+		// Service 9: thaw/internal/app.ObjectsService — function catalog lookup.
+		var fnSuggestions []map[string]any
+		if err := app1.callBoundMethod("thaw/internal/app.ObjectsService.GetFunctionSuggestions", &fnSuggestions, "SUM"); err != nil {
+			t.Fatalf("ObjectsService.GetFunctionSuggestions IPC failed: %v", err)
+		}
+
+		// Service 10: thaw/internal/sqleditor.Service — verify SQL editor
 		// service works over the live Wails IPC bridge too.
 		var invalidMarkers []map[string]any
 		if err := app1.callBoundMethod("thaw/internal/sqleditor.Service.AnalyzeSqlSyntax", &invalidMarkers, "SELECT 'unterminated"); err != nil {

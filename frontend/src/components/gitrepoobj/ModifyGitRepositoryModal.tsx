@@ -7,13 +7,9 @@ import {
 } from "antd";
 import { BranchesOutlined, PlusOutlined } from "@ant-design/icons";
 import CreateSecretModal from "../secret/CreateSecretModal";
-import {
-  GetObjectProperties,
-  ListApiIntegrations,
-  ListSecretsInAccount,
-  BuildModifyGitRepositorySql,
-  ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListApiIntegrations, ListSecretsInAccount } from "../../../bindings/thaw/internal/app/accountservice";
+import { BuildModifyGitRepositorySql } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
 const { Text } = Typography;

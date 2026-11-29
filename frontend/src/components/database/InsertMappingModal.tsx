@@ -7,7 +7,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { SyncOutlined, DeleteOutlined, InfoCircleOutlined } from "@ant-design/icons";
-import { GetTableColumnsWithTypes } from "../../../bindings/thaw/internal/app/app";
+import { GetTableColumnsWithTypes } from "../../../bindings/thaw/internal/app/objectsservice";
 import { GetSnowflakeKeywords } from "../../../bindings/thaw/internal/sqleditor/service";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { useInsertMappingStore } from "../../store/insertMappingStore";

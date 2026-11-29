@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, Form, Modal, Select } from "antd";
-import { ListDatabases, ListUserSchemas } from "../../../bindings/thaw/internal/app/app";
+import { ListDatabases, ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import { useSessionStore } from "../../store/sessionStore";
 
 interface Props {

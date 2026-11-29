@@ -4,9 +4,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Checkbox, Form, Input, Select } from "antd";
 import { CameraOutlined } from "@ant-design/icons";
-import {
-  BuildCreateSnapshotSql, ExecDDL, ListServicesInAccount, ListServiceVolumes,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateSnapshotSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListServicesInAccount, ListServiceVolumes } from "../../../bindings/thaw/internal/app/containerservice";
 import type * as snapshot from "../../../bindings/thaw/internal/snapshot/models";
 import { friendlyError } from "../common/errors";
 import CreateModalShell from "../shared/CreateModalShell";

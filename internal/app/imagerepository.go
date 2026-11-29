@@ -15,8 +15,8 @@ import (
 // and COMMENT is the only mutable property, so those are the only clauses the
 // properties panel issues. The caller is responsible for correct SQL quoting
 // inside the clause; this method only double-quotes the repository identifier.
-func (a *App) AlterImageRepository(database, schema, name, clause string) error {
-	return a.alterObject("IMAGE REPOSITORY", database, schema, name, clause)
+func (s *ContainerService) AlterImageRepository(database, schema, name, clause string) error {
+	return s.app.alterObject("IMAGE REPOSITORY", database, schema, name, clause)
 }
 
 // ListImagesInRepository returns the images stored in the given image
@@ -24,24 +24,24 @@ func (a *App) AlterImageRepository(database, schema, name, clause string) error 
 // returned so the properties panel can render every column the Snowflake edition
 // reports (typically created_on, image_name, tags, digest, image_path) without
 // the backend pinning a fixed shape.
-func (a *App) ListImagesInRepository(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ContainerService) ListImagesInRepository(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("SHOW IMAGES IN IMAGE REPOSITORY %s.%s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }
 
 // ListImageRepositories runs SHOW IMAGE REPOSITORIES IN ACCOUNT for the
 // Container Services dialog's Images tab (repository_url, owner, comment, …).
-func (a *App) ListImageRepositories() (*snowflake.QueryResult, error) {
-	return a.execPoolSQL("SHOW IMAGE REPOSITORIES IN ACCOUNT")
+func (s *ContainerService) ListImageRepositories() (*snowflake.QueryResult, error) {
+	return s.execPoolSQL("SHOW IMAGE REPOSITORIES IN ACCOUNT")
 }
 
 // DropImageRepository runs DROP IMAGE REPOSITORY <fqn>.
-func (a *App) DropImageRepository(database, schema, name string) error {
-	_, err := a.execPoolSQL("DROP IMAGE REPOSITORY " + snowflake.Qualify(database, schema, name))
+func (s *ContainerService) DropImageRepository(database, schema, name string) error {
+	_, err := s.execPoolSQL("DROP IMAGE REPOSITORY " + snowflake.Qualify(database, schema, name))
 	return err
 }

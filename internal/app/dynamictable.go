@@ -12,16 +12,16 @@ import (
 // "REFRESH", "SET TARGET_LAG = '5 minutes'", or "SET WAREHOUSE = my_wh". The
 // caller is responsible for correct SQL quoting inside the clause; this method
 // only double-quotes the table identifier.
-func (a *App) AlterDynamicTable(database, schema, name, clause string) error {
-	return a.alterObject("DYNAMIC TABLE", database, schema, name, clause)
+func (s *ObjectsService) AlterDynamicTable(database, schema, name, clause string) error {
+	return s.app.alterObject("DYNAMIC TABLE", database, schema, name, clause)
 }
 
 // GetDynamicTableRefreshHistory returns recent refreshes of a dynamic table from
 // INFORMATION_SCHEMA.DYNAMIC_TABLE_REFRESH_HISTORY() over the last days days (max 7).
-func (a *App) GetDynamicTableRefreshHistory(database, schema, name string, days int) ([]dynamictable.RefreshHistoryRow, error) {
-	client := a.currentClient()
+func (s *ObjectsService) GetDynamicTableRefreshHistory(database, schema, name string, days int) ([]dynamictable.RefreshHistoryRow, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return dynamictable.GetDynamicTableRefreshHistory(a.fctx(FeatureObjectBrowser), client, database, schema, name, days)
+	return dynamictable.GetDynamicTableRefreshHistory(s.app.fctx(FeatureObjectBrowser), client, database, schema, name, days)
 }

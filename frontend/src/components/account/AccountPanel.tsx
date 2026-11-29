@@ -20,12 +20,9 @@ import {
 } from "@ant-design/icons";
 import type { DataNode } from "antd/es/tree";
 import type { Key } from "react";
-import {
-  GetRoleDDL,
-  GetWarehouseDDL,
-  ExportAccountObjectsDDL,
-  GetObjectProperties,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetRoleDDL, GetWarehouseDDL } from "../../../bindings/thaw/internal/app/accountservice";
+import { ExportAccountObjectsDDL } from "../../../bindings/thaw/internal/app/ddlservice";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListRoles, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { useGitStore } from "../../store/gitStore";

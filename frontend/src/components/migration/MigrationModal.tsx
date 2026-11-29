@@ -30,7 +30,7 @@ import {
   type MigrationExecEvent,
   objectLabel,
 } from "./migrationUtils";
-import { ListDatabases } from "../../../bindings/thaw/internal/app/app";
+import { ListDatabases } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
   ScanMigrationSource,
   AnalyzeMigration,

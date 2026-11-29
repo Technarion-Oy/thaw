@@ -11,10 +11,15 @@ import {
   CloudServerOutlined, PlusOutlined, DeleteOutlined,
   FolderOutlined, FileOutlined, DatabaseOutlined, ReloadOutlined,
 } from "@ant-design/icons";
+import { BuildCreateExternalTableSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import {
-  BuildCreateExternalTableSql, ExecDDL,
-  ListDatabases, ListUserSchemas, ListObjects, ListStages, ListStageEntries,
-} from "../../../bindings/thaw/internal/app/app";
+  ExecDDL,
+  ListDatabases,
+  ListUserSchemas,
+  ListObjects,
+  ListStages,
+  ListStageEntries,
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -17,11 +17,7 @@ import {
   ArrowUpOutlined,
 } from "@ant-design/icons";
 import type { DataNode } from "antd/es/tree";
-import {
-  GetObjectDependencies,
-  GetObjectDDL,
-  GetObjectUsageDependencies,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectDependencies, GetObjectDDL, GetObjectUsageDependencies } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { kindSupportsDdl } from "../../utils/objectDdl";
 

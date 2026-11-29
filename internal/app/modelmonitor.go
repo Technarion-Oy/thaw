@@ -9,6 +9,6 @@ package app
 // "DROP segment_column = 'region'". ALTER MODEL MONITOR has no RENAME, COMMENT,
 // or TAG support. The caller is responsible for correct SQL quoting inside the
 // clause; this method only double-quotes the monitor identifier.
-func (a *App) AlterModelMonitor(database, schema, name, clause string) error {
-	return a.alterObject("MODEL MONITOR", database, schema, name, clause)
+func (s *ObjectsService) AlterModelMonitor(database, schema, name, clause string) error {
+	return s.app.alterObject("MODEL MONITOR", database, schema, name, clause)
 }

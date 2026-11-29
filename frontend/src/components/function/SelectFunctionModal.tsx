@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { Modal, Form, Input, Select, Button, Space, Typography, Tag, Spin } from "antd";
 import { FunctionOutlined } from "@ant-design/icons";
-import { GetFunctionInfo, BuildFunctionSelectStatement, IsBoolean, IsNumeric, NeedsQuotes } from "../../../bindings/thaw/internal/app/app";
+import { GetFunctionInfo } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildFunctionSelectStatement, IsBoolean, IsNumeric, NeedsQuotes } from "../../../bindings/thaw/internal/app/ddlservice";
 import { useQueryStore } from "../../store/queryStore";
 
 const { Text } = Typography;

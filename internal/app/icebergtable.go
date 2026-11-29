@@ -8,6 +8,6 @@ package app
 // "RENAME TO \"DB\".\"SC\".NEW_NAME". The caller is responsible for correct SQL
 // quoting inside the clause; this method only double-quotes the table
 // identifier.
-func (a *App) AlterIcebergTable(database, schema, name, clause string) error {
-	return a.alterObject("ICEBERG TABLE", database, schema, name, clause)
+func (s *ObjectsService) AlterIcebergTable(database, schema, name, clause string) error {
+	return s.app.alterObject("ICEBERG TABLE", database, schema, name, clause)
 }

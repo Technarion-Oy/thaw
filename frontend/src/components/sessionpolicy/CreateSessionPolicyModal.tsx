@@ -5,7 +5,9 @@
 import { useState } from "react";
 import { Form, Input, InputNumber, Select, Typography, Row, Col } from "antd";
 import { FieldTimeOutlined } from "@ant-design/icons";
-import { BuildCreateSessionPolicySql, ExecDDL, ReconcileSecondaryRoles } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateSessionPolicySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ReconcileSecondaryRoles } from "../../../bindings/thaw/internal/app/policyservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

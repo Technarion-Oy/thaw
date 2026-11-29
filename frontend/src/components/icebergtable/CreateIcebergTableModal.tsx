@@ -7,7 +7,9 @@ import {
   Form, Input, Select, Space, Typography, Button, Collapse,
 } from "antd";
 import { GoldOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { BuildCreateIcebergTableSql, ExecDDL, ListExternalVolumes, ListIntegrations } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateIcebergTableSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListExternalVolumes, ListIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

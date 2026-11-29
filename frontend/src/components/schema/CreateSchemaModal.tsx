@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Form, Input, Checkbox, Select } from "antd";
 import { PartitionOutlined } from "@ant-design/icons";
-import { ExecDDL, ListUserSchemas } from "../../../bindings/thaw/internal/app/app";
+import { ExecDDL, ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl, { identToken, needsQuoting, quoteIdent, quoteQualifiedIdent } from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -5,7 +5,9 @@ import {
   Form, Input, Select, Radio, Switch, DatePicker,
 } from "antd";
 import { KeyOutlined } from "@ant-design/icons";
-import { ListSecurityIntegrations, ExecDDL, BuildCreateSecretSql } from "../../../bindings/thaw/internal/app/app";
+import { ListSecurityIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildCreateSecretSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -7,7 +7,8 @@ import {
   Form, Input, AutoComplete, Button, Checkbox, Collapse, Typography, Space,
 } from "antd";
 import { EyeInvisibleOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { BuildCreateMaskingPolicySql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateMaskingPolicySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

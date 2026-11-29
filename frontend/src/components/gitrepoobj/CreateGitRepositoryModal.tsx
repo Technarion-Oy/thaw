@@ -6,12 +6,9 @@ import {
 } from "antd";
 import { BranchesOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
 import CreateSecretModal from "../secret/CreateSecretModal";
-import {
-  BuildCreateGitRepositorySql,
-  ExecDDL,
-  ListApiIntegrations,
-  ListSecretsInAccount,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateGitRepositorySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListApiIntegrations, ListSecretsInAccount } from "../../../bindings/thaw/internal/app/accountservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -16,8 +16,8 @@ import (
 // "UNSET COMMENT", "SET TAG <tag> = '...'", or "UNSET TAG <tag>". The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the policy identifier.
-func (a *App) AlterStorageLifecyclePolicy(database, schema, name, clause string) error {
-	return a.alterObject("STORAGE LIFECYCLE POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterStorageLifecyclePolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("STORAGE LIFECYCLE POLICY", database, schema, name, clause)
 }
 
 // GetStorageLifecyclePolicyReferences returns the tables to which the given
@@ -26,8 +26,8 @@ func (a *App) AlterStorageLifecyclePolicy(database, schema, name, clause string)
 // 'STORAGE_LIFECYCLE_POLICY'. The view requires governance privileges (e.g. the
 // ACCOUNTADMIN role or a grant on the SNOWFLAKE database) and has propagation
 // latency, so newly-applied policies may not appear immediately.
-func (a *App) GetStorageLifecyclePolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetStorageLifecyclePolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -37,5 +37,5 @@ func (a *App) GetStorageLifecyclePolicyReferences(database, schema, name string)
 			"WHERE POLICY_DB = '%s' AND POLICY_SCHEMA = '%s' AND POLICY_NAME = '%s' AND POLICY_KIND = 'STORAGE_LIFECYCLE_POLICY' "+
 			"ORDER BY REF_DATABASE_NAME, REF_SCHEMA_NAME, REF_ENTITY_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }

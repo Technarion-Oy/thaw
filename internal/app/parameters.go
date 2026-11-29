@@ -57,8 +57,8 @@ func objectTarget(objectType string, nameParts []string) (string, error) {
 // SCHEMA, TABLE, WAREHOUSE, TASK, USER; nameParts holds the identifier parts of
 // the object's qualified name (e.g. ["DB"], ["DB","SCHEMA"], ["WH"]). Unprivileged
 // roles may see limited or no rows, which the frontend renders gracefully.
-func (a *App) GetObjectParameters(objectType string, nameParts []string) ([]snowflake.SessionParam, error) {
-	client := a.currentClient()
+func (s *ObjectsService) GetObjectParameters(objectType string, nameParts []string) ([]snowflake.SessionParam, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -66,15 +66,15 @@ func (a *App) GetObjectParameters(objectType string, nameParts []string) ([]snow
 	if err != nil {
 		return nil, err
 	}
-	return client.GetParametersIn(a.fctx(FeatureObjectBrowser), target)
+	return client.GetParametersIn(s.app.fctx(FeatureObjectBrowser), target)
 }
 
 // SetObjectParameter applies ALTER <objectType> <name> SET <param> = <value> for
 // a single object parameter, quoting the value per its type. Requires ownership
 // or the relevant privilege on the object; Snowflake returns a privilege error
 // otherwise, which the frontend surfaces inline.
-func (a *App) SetObjectParameter(objectType string, nameParts []string, name, value, paramType string) error {
-	client := a.currentClient()
+func (s *ObjectsService) SetObjectParameter(objectType string, nameParts []string, name, value, paramType string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
@@ -86,15 +86,15 @@ func (a *App) SetObjectParameter(objectType string, nameParts []string, name, va
 		return fmt.Errorf("invalid parameter name %q", name)
 	}
 	valExpr := snowflake.QuoteSessionParamValue(value, paramType)
-	_, err = client.Execute(a.fctx(FeatureObjectBrowser),
+	_, err = client.Execute(s.app.fctx(FeatureObjectBrowser),
 		fmt.Sprintf("ALTER %s SET %s = %s", target, name, valExpr))
 	return err
 }
 
 // UnsetObjectParameter applies ALTER <objectType> <name> UNSET <param>, reverting
 // the parameter to the value inherited from a higher scope (account/database/…).
-func (a *App) UnsetObjectParameter(objectType string, nameParts []string, name string) error {
-	client := a.currentClient()
+func (s *ObjectsService) UnsetObjectParameter(objectType string, nameParts []string, name string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
@@ -105,7 +105,7 @@ func (a *App) UnsetObjectParameter(objectType string, nameParts []string, name s
 	if !paramNamePattern.MatchString(name) {
 		return fmt.Errorf("invalid parameter name %q", name)
 	}
-	_, err = client.Execute(a.fctx(FeatureObjectBrowser),
+	_, err = client.Execute(s.app.fctx(FeatureObjectBrowser),
 		fmt.Sprintf("ALTER %s UNSET %s", target, name))
 	return err
 }

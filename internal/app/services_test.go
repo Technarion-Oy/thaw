@@ -178,3 +178,97 @@ func TestERDesignerServicePureAndNilManagerSafety(t *testing.T) {
 		t.Error("BuildJoinSQL returned empty string")
 	}
 }
+
+func TestObjectsServiceCommitFiltersAndDisconnectedGuards(t *testing.T) {
+	a := NewApp("", "")
+	s := a.objectsSvc
+
+	if got := s.GetGitCommitFilter("DB", "SCH", "REPO"); got != "" {
+		t.Errorf("initial GetGitCommitFilter = %q, want empty", got)
+	}
+	s.SetGitCommitFilter("DB", "SCH", "REPO", "abc123")
+	if got := s.GetGitCommitFilter("DB", "SCH", "REPO"); got != "abc123" {
+		t.Errorf("GetGitCommitFilter = %q, want abc123", got)
+	}
+	s.SetGitCommitFilter("DB", "SCH", "REPO", "")
+	if got := s.GetGitCommitFilter("DB", "SCH", "REPO"); got != "" {
+		t.Errorf("cleared GetGitCommitFilter = %q, want empty", got)
+	}
+
+	if fns, err := s.GetFunctionSuggestions("SUM"); err != nil || fns != nil {
+		t.Errorf("GetFunctionSuggestions(nil fnStore) = (%v, %v), want (nil, nil)", fns, err)
+	}
+	if _, err := s.ListDatabases(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListDatabases err = %v, want ErrNotConnected", err)
+	}
+	if err := s.AlterTable("DB", "SCH", "T", "SET COMMENT = 'x'"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("AlterTable err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestDDLServicePureHelpersAndCancelSafety(t *testing.T) {
+	a := NewApp("", "")
+	s := a.ddlSvc
+
+	// Safe no-op when no export is active.
+	s.CancelExport()
+
+	if got := s.QuoteSqlText("it's"); got != "'it''s'" {
+		t.Errorf("QuoteSqlText = %q, want 'it''s'", got)
+	}
+	if !s.NeedsQuotes("my table") {
+		t.Error("NeedsQuotes(\"my table\") = false, want true")
+	}
+	if _, err := s.ListExportableDatabases(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListExportableDatabases err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestAccountServiceDisconnectedAndKeyTools(t *testing.T) {
+	a := NewApp("", "")
+	s := a.accountSvc
+
+	_ = s.CheckAvailableKeyTools()
+	if _, err := s.ListUsers(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListUsers err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.ListBackupPolicies(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListBackupPolicies err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.ListIntegrations("STORAGE"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListIntegrations err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestPolicyServicePureHelpersAndDisconnectedGuards(t *testing.T) {
+	a := NewApp("", "")
+	s := a.policySvc
+
+	if len(s.AuthenticationPolicyListParams()) == 0 {
+		t.Error("AuthenticationPolicyListParams returned empty slice")
+	}
+	if got := s.FormatAuthPolicyList([]string{"PASSWORD", "OAUTH"}); got != "('PASSWORD', 'OAUTH')" {
+		t.Errorf("FormatAuthPolicyList = %q, want ('PASSWORD', 'OAUTH')", got)
+	}
+	if _, err := s.ListAccountTags(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListAccountTags err = %v, want ErrNotConnected", err)
+	}
+	if err := s.AlterMaskingPolicy("DB", "SCH", "MP", "SET COMMENT = 'x'"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("AlterMaskingPolicy err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestContainerServiceDisconnectedGuards(t *testing.T) {
+	a := NewApp("", "")
+	s := a.containerSvc
+
+	if _, err := s.ListComputePoolsDetailed(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListComputePoolsDetailed err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.ListServicesInAccount(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListServicesInAccount err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.ListSnapshots(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListSnapshots err = %v, want ErrNotConnected", err)
+	}
+}

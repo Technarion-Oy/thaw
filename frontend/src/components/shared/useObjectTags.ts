@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useCallback, useEffect, useState } from "react";
-import { GetObjectTagReferences, ListAccountTags } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectTagReferences, ListAccountTags } from "../../../bindings/thaw/internal/app/policyservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { quoteQualifiedIdent } from "./ObjectNameCaseControl";
 import { quoteTextLit } from "./sqlEscape";

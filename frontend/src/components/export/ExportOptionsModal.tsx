@@ -13,12 +13,8 @@ import {
   FolderOpenOutlined,
 } from "@ant-design/icons";
 import { EventsOn } from "../../utils/wailsRuntime";
-import {
-  ExportAllDatabasesDDL,
-  CancelExport,
-  ListExportableDatabases,
-  ListUserSchemas,
-} from "../../../bindings/thaw/internal/app/app";
+import { ExportAllDatabasesDDL, CancelExport, ListExportableDatabases } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import { RevealInFinder } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { useGitStore } from "../../store/gitStore";
 import { useSessionStore } from "../../store/sessionStore";

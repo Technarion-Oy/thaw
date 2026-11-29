@@ -17,12 +17,16 @@ import {
   AlterTable,
   ExecDDL,
   GetColumnDetails,
+  ListAccountSequences,
+} from "../../../bindings/thaw/internal/app/objectsservice";
+import {
   GetColumnTagReferences,
   ListAccountMaskingPolicies,
-  ListAccountSequences,
   ListAccountTags,
   SetObjectTag,
   UnsetObjectTag,
+} from "../../../bindings/thaw/internal/app/policyservice";
+import {
   BuildRenameColumnSql,
   BuildChangeColumnTypeSql,
   BuildSetColumnNotNullSql,
@@ -32,7 +36,7 @@ import {
   BuildDropColumnDefaultSql,
   BuildSetColumnMaskingPolicySql,
   BuildUnsetColumnMaskingPolicySql,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/ddlservice";
 import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 
 // A schema-qualified object (masking policy or tag) parsed from a SHOW … result.

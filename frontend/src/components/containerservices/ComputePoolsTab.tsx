@@ -6,9 +6,12 @@ import { App as AntApp, Button, Descriptions, Dropdown, Input, Select, Space } f
 import type { ColumnsType } from "antd/es/table";
 import { MoreOutlined, TableOutlined } from "@ant-design/icons";
 import {
-  AlterComputePool, DropComputePool, ListComputePoolInstanceFamilies, ListComputePoolsDetailed,
+  AlterComputePool,
+  DropComputePool,
+  ListComputePoolInstanceFamilies,
+  ListComputePoolsDetailed,
   StopAllComputePoolServices,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/containerservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { friendlyError } from "../common/errors";
 import ContainerTabLayout from "./ContainerTabLayout";

@@ -12,11 +12,8 @@ import {
   InfoCircleOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import {
-  GetTableColumnsWithTypes,
-  BuildInsertRowsSql,
-  ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetTableColumnsWithTypes, ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildInsertRowsSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type * as table from "../../../bindings/thaw/internal/table/models";
 import CreateModalShell from "../shared/CreateModalShell";

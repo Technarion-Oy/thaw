@@ -6,8 +6,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Select, Tree, Space, Typography, Spin } from "antd";
 import { FolderOutlined, FileOutlined } from "@ant-design/icons";
 import {
-  ListDatabases, ListUserSchemas, ListStages, ListStageEntries,
-} from "../../../bindings/thaw/internal/app/app";
+  ListDatabases,
+  ListUserSchemas,
+  ListStages,
+  ListStageEntries,
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type { DataNode, EventDataNode } from "antd/es/tree";
 import { quoteIdent } from "./ObjectNameCaseControl";

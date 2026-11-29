@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Modal, Select, Typography, Space, Alert, message } from "antd";
 import { ScissorOutlined } from "@ant-design/icons";
-import { AlterTask } from "../../../bindings/thaw/internal/app/app";
+import { AlterTask } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as tasks from "../../../bindings/thaw/internal/tasks/models";
 import { parsePredecessors, extractName } from "../../utils/taskHierarchy";
 

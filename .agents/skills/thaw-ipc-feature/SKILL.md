@@ -24,7 +24,7 @@ Follow this procedure when building or updating a feature that spans the Go back
 6. Write unit tests in `internal/<domain>/*_test.go`.
 
 ## 3. Add Thin-Delegator IPC Binding in `internal/app/`
-1. Add the public method on the matching bound service struct in `internal/app/<domain>.go` (not `app.go`) — `*FilesystemService`, `*GitService`, `*SettingsService`, `*AIService`, `*MCPService`, `*UpdaterService`, `*ConnectionService`, `*QueryService`, `*SnowparkService`, `*MigrationService`, `*ERDesignerService`, or `*App` for domains not yet split into their own service:
+1. Add the public method on the matching bound service struct in `internal/app/<domain>.go` (not `app.go`) — `*FilesystemService`, `*GitService`, `*SettingsService`, `*AIService`, `*MCPService`, `*UpdaterService`, `*ConnectionService`, `*QueryService`, `*SnowparkService`, `*MigrationService`, `*ERDesignerService`, `*ObjectsService`, `*DDLService`, `*AccountService`, `*PolicyService`, `*ContainerService`, or `*App` for desktop-shell methods:
    - Check connection (`if client == nil { return …, apperrors.ErrNotConnected }`) and any required feature flag (`loadEffectiveFeatureFlags().<Flag>`).
    - Delegate in one call to `internal/<domain>` and return domain types.
 2. Run `wails3 generate bindings -ts -i -clean=true` from the repo root to update `frontend/bindings/`. Never edit `frontend/bindings/` by hand.
@@ -49,7 +49,7 @@ Basic functionality ships always-on (issue #567). Add a user-facing toggle only 
 - **Keep admin lock**: leave `config.go` and `adminconfig.go` fields intact, remove only `<FlagRow />`, and add the field to `ForceAlwaysOnFlags()` in `internal/config/config.go`.
 
 ## 6. Build the Frontend UI
-1. Import bindings from `../../../bindings/thaw/internal/app/<service>` (`filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, or `app`) or `bindings/thaw/internal/sqleditor/service`, and guard arrays with `?? []`.
+1. Import bindings from `../../../bindings/thaw/internal/app/<service>` (`objectsservice`, `ddlservice`, `accountservice`, `policyservice`, `containerservice`, `connectionservice`, `queryservice`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, or `app`) or `bindings/thaw/internal/sqleditor/service`, and guard arrays with `?? []`.
 2. Mount modals conditionally (`{open && <Modal open destroyOnClose … />}`) so global drag/resize resets on reopen.
 3. Use `const { modal } = AntApp.useApp()` for confirmations — never static `Modal.confirm`.
 4. If the dialog is reachable from multiple entry points, hold visibility in a small Zustand store and mount it once in `QueryPage.tsx`.

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { Modal, Select, Switch, Input, Button, Space, Typography, Spin, Segmented } from "antd";
 import { DownloadOutlined, FolderOpenOutlined, CheckCircleOutlined } from "@ant-design/icons";
-import { ExportTableData, ListObjects } from "../../../bindings/thaw/internal/app/app";
+import { ExportTableData, ListObjects } from "../../../bindings/thaw/internal/app/objectsservice";
 import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 
 const { Text } = Typography;

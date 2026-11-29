@@ -96,7 +96,8 @@ import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
 import type { DataNode } from "antd/es/tree";
 import type { Key } from "react";
 import { buildSearchPredicate, filterTreeLimited } from "./objectSearch";
-import { ListDatabases, ListUserDatabases, ListSchemas, ListObjects, ListBasicObjects, SearchAccountObjects, ClearObjectCache, ClearObjectCacheForDatabase, GetObjectDDL, GetObjectProperties, ListDroppedTables, ListDroppedSchemas, ListDroppedDatabases, GetTableRetentionDays, GetDatabaseRetentionDays, GetSchemaRetentionDays, DropTaskTree, GetTableColumnsWithTypes, GetTableForeignKeys, ListGitRepoEntries, ListGitBranches, ListGitTags, SetGitCommitFilter, GetGitCommitFilter, GetGitFileContent, ExecuteGitFile, DropDatabase, DropSchema, AlterPipe, AlterTable, AlterDynamicTable, AlterExternalTable, AlterIcebergTable, AlterMaterializedView, AlterAlert, ExecuteAlert, AlterService, AlterModelMonitor, ExecDDL, ListStageEntries, ExecuteStageFile, ListDbtProjectVersions, ListDbtProjectEntries, DownloadFileFromStage, RemoveStageFiles } from "../../../bindings/thaw/internal/app/app";
+import { ListDatabases, ListUserDatabases, ListSchemas, ListObjects, ListBasicObjects, SearchAccountObjects, ClearObjectCache, ClearObjectCacheForDatabase, GetObjectDDL, GetObjectProperties, ListDroppedTables, ListDroppedSchemas, ListDroppedDatabases, GetTableRetentionDays, GetDatabaseRetentionDays, GetSchemaRetentionDays, DropTaskTree, GetTableColumnsWithTypes, GetTableForeignKeys, ListGitRepoEntries, ListGitBranches, ListGitTags, SetGitCommitFilter, GetGitCommitFilter, GetGitFileContent, ExecuteGitFile, DropDatabase, DropSchema, AlterPipe, AlterTable, AlterDynamicTable, AlterExternalTable, AlterIcebergTable, AlterMaterializedView, AlterAlert, ExecuteAlert, AlterModelMonitor, ExecDDL, ListStageEntries, ExecuteStageFile, ListDbtProjectVersions, ListDbtProjectEntries, DownloadFileFromStage, RemoveStageFiles } from "../../../bindings/thaw/internal/app/objectsservice";
+import { AlterService } from "../../../bindings/thaw/internal/app/containerservice";
 import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import { FetchNotebookContent, MakeNotebookLive } from "../../../bindings/thaw/internal/app/snowparkservice";
 import { GetERDiagramData } from "../../../bindings/thaw/internal/app/erdesignerservice";
@@ -3352,7 +3353,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
     const sql = `ALTER GIT REPOSITORY ${q(db)}.${q(schema)}.${q(name)} FETCH;`;
     const hide = message.loading("Fetching repository…", 0);
     try {
-      const { ExecDDL } = await import("../../../bindings/thaw/internal/app/app");
+      const { ExecDDL } = await import("../../../bindings/thaw/internal/app/objectsservice");
       await ExecDDL(sql);
       hide();
       message.success("Repository fetched successfully");

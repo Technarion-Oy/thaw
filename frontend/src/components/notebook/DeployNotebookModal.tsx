@@ -5,7 +5,7 @@ import {
   Modal, Form, Input, Select, InputNumber, Checkbox, Space, Typography, Divider, message,
 } from "antd";
 import { CloudUploadOutlined } from "@ant-design/icons";
-import { ListUserSchemas } from "../../../bindings/thaw/internal/app/app";
+import { ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import { DeployNotebook } from "../../../bindings/thaw/internal/app/snowparkservice";
 import { useSessionStore } from "../../store/sessionStore";

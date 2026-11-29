@@ -19,20 +19,20 @@ import (
 // The caller is responsible for correct SQL quoting inside the clause (version
 // names are single-quoted string literals); this method only double-quotes the
 // dataset identifier.
-func (a *App) AlterDataset(database, schema, name, clause string) error {
-	return a.alterObject("DATASET", database, schema, name, clause)
+func (s *ObjectsService) AlterDataset(database, schema, name, clause string) error {
+	return s.app.alterObject("DATASET", database, schema, name, clause)
 }
 
 // ListDatasetVersions returns the versions of the given dataset via
 // SHOW VERSIONS IN DATASET. The raw QueryResult is returned so the properties
 // panel can render every column the Snowflake edition reports without the backend
 // pinning a fixed shape.
-func (a *App) ListDatasetVersions(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) ListDatasetVersions(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("SHOW VERSIONS IN DATASET %s.%s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }

@@ -32,7 +32,7 @@ import {
   CaretDownOutlined,
   CopyOutlined,
 } from "@ant-design/icons";
-import { GetTableColumns } from "../../../bindings/thaw/internal/app/app";
+import { GetTableColumns } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
   StartNotebookSession,
   RunNotebookCell,

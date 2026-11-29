@@ -15,8 +15,8 @@ import (
 // "UNSET COMMENT", "SET TAG <tag> = '...'", or "UNSET TAG <tag>". The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the policy identifier.
-func (a *App) AlterProjectionPolicy(database, schema, name, clause string) error {
-	return a.alterObject("PROJECTION POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterProjectionPolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("PROJECTION POLICY", database, schema, name, clause)
 }
 
 // GetProjectionPolicyReferences returns the columns to which the given
@@ -25,8 +25,8 @@ func (a *App) AlterProjectionPolicy(database, schema, name, clause string) error
 // 'PROJECTION_POLICY'. The view requires governance privileges (e.g. the
 // ACCOUNTADMIN role or a grant on the SNOWFLAKE database) and has propagation
 // latency, so a newly-applied policy may not appear immediately.
-func (a *App) GetProjectionPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetProjectionPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -39,5 +39,5 @@ func (a *App) GetProjectionPolicyReferences(database, schema, name string) (*sno
 			// same table sort in an unspecified order.
 			"ORDER BY REF_DATABASE_NAME, REF_SCHEMA_NAME, REF_ENTITY_NAME, REF_COLUMN_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }

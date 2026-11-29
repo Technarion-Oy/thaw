@@ -9,7 +9,8 @@ import {
 import {
   TagsOutlined, EditOutlined, CheckOutlined, CloseOutlined, PlusOutlined, ReloadOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterTag, GetTagReferences } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { AlterTag, GetTagReferences } from "../../../bindings/thaw/internal/app/policyservice";
 import TagPropagationFields, { ALLOWED_VALUES_SEQUENCE } from "./TagPropagationFields";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 

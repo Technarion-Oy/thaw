@@ -9,7 +9,7 @@ import {
 import {
   AuditOutlined, EditOutlined, CheckOutlined, CloseOutlined, ThunderboltOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterEventTable, GetEventTableParameters } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterEventTable, GetEventTableParameters } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

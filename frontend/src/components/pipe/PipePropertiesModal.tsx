@@ -7,7 +7,7 @@ import {
 import {
   ApiOutlined, EditOutlined, CheckOutlined, CloseOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterPipe } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterPipe } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

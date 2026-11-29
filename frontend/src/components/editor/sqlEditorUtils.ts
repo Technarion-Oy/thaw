@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @thaw-domain: SQL Editor & Diagnostics
 
-import { GetTableForeignKeys } from "../../../bindings/thaw/internal/app/app";
+import { GetTableForeignKeys } from "../../../bindings/thaw/internal/app/objectsservice";
 
 // ── UC helper ────────────────────────────────────────────────────────────────
 export const UC = (s: string) => s.toUpperCase();

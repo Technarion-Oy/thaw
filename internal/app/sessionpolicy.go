@@ -16,8 +16,8 @@ import (
 // "SET TAG <tag> = '...'", or "UNSET TAG <tag>". The caller is responsible for
 // correct SQL quoting inside the clause; this method only double-quotes the
 // policy identifier.
-func (a *App) AlterSessionPolicy(database, schema, name, clause string) error {
-	return a.alterObject("SESSION POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterSessionPolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("SESSION POLICY", database, schema, name, clause)
 }
 
 // DescribeSessionPolicy returns the configured parameter values for the given
@@ -26,14 +26,14 @@ func (a *App) AlterSessionPolicy(database, schema, name, clause string) error {
 // session_max_lifespan_mins, session_ui_max_lifespan_mins, and
 // allowed_secondary_roles — SHOW SESSION POLICIES does not report these values,
 // so this is how the properties panel reads the current settings.
-func (a *App) DescribeSessionPolicy(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) DescribeSessionPolicy(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	query := fmt.Sprintf("DESCRIBE SESSION POLICY %s.%s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }
 
 // FormatSecondaryRoles renders a secondary-role list into the
@@ -43,7 +43,7 @@ func (a *App) DescribeSessionPolicy(database, schema, name string) (*snowflake.Q
 // properties modal builds its ALTER … SET ALLOWED/BLOCKED_SECONDARY_ROLES clause
 // (and renders the current value) through the same serializer the CREATE builder
 // uses. Pure string handling — no Snowflake connection required.
-func (a *App) FormatSecondaryRoles(roles []string) string {
+func (s *PolicyService) FormatSecondaryRoles(roles []string) string {
 	return snowflake.FormatSecondaryRoles(roles)
 }
 
@@ -52,7 +52,7 @@ func (a *App) FormatSecondaryRoles(roles []string) string {
 // the user picked last. Exposed so the create / properties modals can clean a tag
 // selection as it changes and never emit the invalid ('ALL', R1) shape. Pure
 // string handling — no Snowflake connection required.
-func (a *App) ReconcileSecondaryRoles(roles []string) []string {
+func (s *PolicyService) ReconcileSecondaryRoles(roles []string) []string {
 	return snowflake.ReconcileSecondaryRoles(roles)
 }
 
@@ -63,7 +63,7 @@ func (a *App) ReconcileSecondaryRoles(roles []string) []string {
 // exposed so the Session Policy properties modal round-trips the allowed/blocked
 // lists through one shared, quote-aware implementation rather than re-deriving
 // the parse in TypeScript. Pure string handling — no Snowflake connection needed.
-func (a *App) ParseSecondaryRoles(raw string) []string {
+func (s *PolicyService) ParseSecondaryRoles(raw string) []string {
 	return snowflake.ParseSecondaryRoles(raw)
 }
 
@@ -73,8 +73,8 @@ func (a *App) ParseSecondaryRoles(raw string) []string {
 // 'SESSION_POLICY'. The view requires governance privileges (e.g. the
 // ACCOUNTADMIN role or a grant on the SNOWFLAKE database) and has propagation
 // latency, so a newly-applied policy may not appear immediately.
-func (a *App) GetSessionPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetSessionPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -84,7 +84,7 @@ func (a *App) GetSessionPolicyReferences(database, schema, name string) (*snowfl
 			"WHERE POLICY_DB = '%s' AND POLICY_SCHEMA = '%s' AND POLICY_NAME = '%s' AND POLICY_KIND = 'SESSION_POLICY' "+
 			"ORDER BY REF_ENTITY_DOMAIN, REF_ENTITY_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }
 
 // ListAccountSessionPolicies returns every session policy in the account via
@@ -92,10 +92,10 @@ func (a *App) GetSessionPolicyReferences(database, schema, name string) (*snowfl
 // backs the session-policy picker in the user properties modal, mirroring
 // ListAccountMaskingPolicies. The command requires privileges on the policies,
 // so accounts without governance access may see only a subset.
-func (a *App) ListAccountSessionPolicies() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) ListAccountSessionPolicies() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.QuerySingle(a.fctx(FeatureUsersRoles), "SHOW SESSION POLICIES IN ACCOUNT")
+	return client.QuerySingle(s.app.fctx(FeatureUsersRoles), "SHOW SESSION POLICIES IN ACCOUNT")
 }

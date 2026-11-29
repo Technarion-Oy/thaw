@@ -9,7 +9,7 @@ import {
 import {
   PartitionOutlined, ReloadOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, DescribeMCPServer } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, DescribeMCPServer } from "../../../bindings/thaw/internal/app/objectsservice";
 import Editor from "@monaco-editor/react";
 import { useThemeStore } from "../../store/themeStore";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";

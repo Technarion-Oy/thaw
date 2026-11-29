@@ -9,9 +9,9 @@ import {
 import {
   ContactsOutlined, EditOutlined, CheckOutlined, CloseOutlined,
 } from "@ant-design/icons";
-import {
-  GetObjectProperties, AlterContact, ListUsers, FormatContactUsers, ParseSqlList,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterContact } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListUsers } from "../../../bindings/thaw/internal/app/accountservice";
+import { FormatContactUsers, ParseSqlList } from "../../../bindings/thaw/internal/app/ddlservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

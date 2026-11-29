@@ -9,7 +9,8 @@ import {
 import {
   SafetyOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterRowAccessPolicy, GetRowAccessPolicyReferences } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { AlterRowAccessPolicy, GetRowAccessPolicyReferences } from "../../../bindings/thaw/internal/app/policyservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

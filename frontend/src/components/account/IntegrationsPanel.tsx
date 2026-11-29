@@ -13,10 +13,7 @@ import {
   CaretDownFilled,
 } from "@ant-design/icons";
 import type { DataNode } from "antd/es/tree";
-import {
-  ListIntegrations,
-  DropIntegration,
-} from "../../../bindings/thaw/internal/app/app";
+import { ListIntegrations, DropIntegration } from "../../../bindings/thaw/internal/app/accountservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import CreateIntegrationModal from "./CreateIntegrationModal";
 import IntegrationPropertiesModal from "./IntegrationPropertiesModal";

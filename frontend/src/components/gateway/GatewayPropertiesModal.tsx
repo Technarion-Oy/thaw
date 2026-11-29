@@ -9,7 +9,8 @@ import {
 import {
   NodeIndexOutlined, ReloadOutlined, CopyOutlined, SaveOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, DescribeGateway, AlterGateway } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { DescribeGateway, AlterGateway } from "../../../bindings/thaw/internal/app/containerservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import SpecEditor from "../service/SpecEditor";
 import { specProblems } from "../service/specDoc";

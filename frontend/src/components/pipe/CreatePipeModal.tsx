@@ -5,7 +5,9 @@
 import { useState, useEffect } from "react";
 import { Form, Input, Switch, Select } from "antd";
 import { ApiOutlined } from "@ant-design/icons";
-import { BuildCreatePipeSql, ExecDDL, ListNotificationIntegrations } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreatePipeSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListNotificationIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

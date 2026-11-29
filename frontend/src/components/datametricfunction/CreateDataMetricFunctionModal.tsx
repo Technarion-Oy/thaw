@@ -7,7 +7,8 @@ import {
   Form, Input, Checkbox, Button, Space, Typography,
 } from "antd";
 import { FundOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { BuildCreateDataMetricFunctionSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateDataMetricFunctionSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

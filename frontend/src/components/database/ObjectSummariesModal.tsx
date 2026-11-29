@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { Modal, Table, Typography, Space, Alert, Tag } from "antd";
 import { DashboardOutlined, ReloadOutlined } from "@ant-design/icons";
-import { GetDatabaseTableSummary } from "../../../bindings/thaw/internal/app/app";
+import { GetDatabaseTableSummary } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as table from "../../../bindings/thaw/internal/table/models";
 import type { SortOrder } from "antd/es/table/interface";
 import { KIND_VAR } from "../sidebar/objectIcons";

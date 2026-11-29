@@ -9,6 +9,6 @@ package app
 // "UNSET COMMENT". The caller is responsible for correct SQL quoting inside the
 // clause; this method only double-quotes the view identifier. Materialized views
 // have no manual REFRESH command — Snowflake maintains them automatically.
-func (a *App) AlterMaterializedView(database, schema, name, clause string) error {
-	return a.alterObject("MATERIALIZED VIEW", database, schema, name, clause)
+func (s *ObjectsService) AlterMaterializedView(database, schema, name, clause string) error {
+	return s.app.alterObject("MATERIALIZED VIEW", database, schema, name, clause)
 }

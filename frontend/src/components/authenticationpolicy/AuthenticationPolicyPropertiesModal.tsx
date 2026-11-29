@@ -9,12 +9,16 @@ import {
 import {
   LoginOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined,
 } from "@ant-design/icons";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
-  GetObjectProperties, DescribeAuthenticationPolicy, AlterAuthenticationPolicy,
-  GetAuthenticationPolicyReferences, FormatAuthPolicyList,
-  ParseSqlList, NormalizeSqlScalar, QuoteSqlText,
-  AuthenticationPolicyListParams, AuthenticationPolicyMFAEnrollmentOptions,
-} from "../../../bindings/thaw/internal/app/app";
+  DescribeAuthenticationPolicy,
+  AlterAuthenticationPolicy,
+  GetAuthenticationPolicyReferences,
+  FormatAuthPolicyList,
+  AuthenticationPolicyListParams,
+  AuthenticationPolicyMFAEnrollmentOptions,
+} from "../../../bindings/thaw/internal/app/policyservice";
+import { ParseSqlList, NormalizeSqlScalar, QuoteSqlText } from "../../../bindings/thaw/internal/app/ddlservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

@@ -6,7 +6,8 @@ import {
   Divider, InputNumber, Button, Tag,
 } from "antd";
 import { ClockCircleOutlined, PlusOutlined, InfoCircleOutlined } from "@ant-design/icons";
-import { ListNotificationIntegrations, ListObjects, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { ListNotificationIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
+import { ListObjects, ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";

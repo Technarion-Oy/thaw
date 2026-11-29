@@ -9,6 +9,6 @@ package app
 // renamed, so those operations require recreating the rule. The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the rule identifier.
-func (a *App) AlterNetworkRule(database, schema, name, clause string) error {
-	return a.alterObject("NETWORK RULE", database, schema, name, clause)
+func (s *ObjectsService) AlterNetworkRule(database, schema, name, clause string) error {
+	return s.app.alterObject("NETWORK RULE", database, schema, name, clause)
 }

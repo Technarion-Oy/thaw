@@ -12,8 +12,8 @@ import (
 // "UNSET COMMENT". Packages policies have no RENAME or TAG support. The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the policy identifier.
-func (a *App) AlterPackagesPolicy(database, schema, name, clause string) error {
-	return a.alterObject("PACKAGES POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterPackagesPolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("PACKAGES POLICY", database, schema, name, clause)
 }
 
 // FormatPackagesPolicyList renders a token slice into the `('A', 'B')`
@@ -22,7 +22,7 @@ func (a *App) AlterPackagesPolicy(database, schema, name, clause string) error {
 // properties modal builds its ALTER … SET <list> = (…) clause (and renders the
 // current value) through one shared implementation. Pure string handling — no
 // Snowflake connection required.
-func (a *App) FormatPackagesPolicyList(tokens []string) string {
+func (s *PolicyService) FormatPackagesPolicyList(tokens []string) string {
 	return packagespolicy.FormatStringList(tokens)
 }
 
@@ -32,6 +32,6 @@ func (a *App) FormatPackagesPolicyList(tokens []string) string {
 // (e.g. "numpy==1.26.4") whether or not Snowflake quotes the list entries, so the
 // properties modal can't mangle a spec when reading the current value back. Pure
 // string handling — no Snowflake connection required.
-func (a *App) ParsePackagesPolicyList(raw string) []string {
+func (s *PolicyService) ParsePackagesPolicyList(raw string) []string {
 	return packagespolicy.ParseList(raw)
 }

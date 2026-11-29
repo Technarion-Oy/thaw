@@ -19,8 +19,8 @@ import (
 // own inline "ALTER TABLE … RENAME TO" path. The caller is responsible for
 // correct SQL quoting inside the clause; this method only double-quotes the
 // table identifier.
-func (a *App) AlterHybridTable(database, schema, name, clause string) error {
-	return a.alterObject("TABLE", database, schema, name, clause)
+func (s *ObjectsService) AlterHybridTable(database, schema, name, clause string) error {
+	return s.app.alterObject("TABLE", database, schema, name, clause)
 }
 
 // ListHybridTableIndexes returns the indexes defined on the given hybrid table
@@ -29,14 +29,14 @@ func (a *App) AlterHybridTable(database, schema, name, clause string) error {
 // created_on, name, is_unique, columns, included_columns, table) without the
 // backend pinning a fixed shape. The primary key surfaces here as an index, so
 // this single call covers both the PRIMARY KEY and any secondary indexes.
-func (a *App) ListHybridTableIndexes(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) ListHybridTableIndexes(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("SHOW INDEXES IN TABLE %s.%s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }
 
 // CreateHybridTableIndex adds a secondary index to an existing hybrid table by
@@ -44,8 +44,8 @@ func (a *App) ListHybridTableIndexes(database, schema, name string) (*snowflake.
 // controls how the index name is quoted (the columns are always double-quoted as
 // catalog-canonical names), mirroring the inline-index path so the same typed
 // name produces the same stored identifier at create time and afterwards.
-func (a *App) CreateHybridTableIndex(database, schema, table string, idx hybridtable.HybridIndex, caseSensitive bool) error {
-	client := a.currentClient()
+func (s *ObjectsService) CreateHybridTableIndex(database, schema, table string, idx hybridtable.HybridIndex, caseSensitive bool) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
@@ -53,7 +53,7 @@ func (a *App) CreateHybridTableIndex(database, schema, table string, idx hybridt
 	if err != nil {
 		return err
 	}
-	_, err = client.Execute(a.fctx(FeatureObjectEditor), sql)
+	_, err = client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	return err
 }
 
@@ -62,14 +62,14 @@ func (a *App) CreateHybridTableIndex(database, schema, table string, idx hybridt
 // per-role datatype restrictions (semi-structured / geospatial barred from both;
 // VECTOR / TIMESTAMP_TZ additionally barred from keys). It is a pure helper (no
 // connection required) that the index editors call to populate their dropdowns.
-func (a *App) HybridIndexColumnOptions(columns []hybridtable.IndexColumn) hybridtable.IndexColumnOptions {
+func (s *ObjectsService) HybridIndexColumnOptions(columns []hybridtable.IndexColumn) hybridtable.IndexColumnOptions {
 	return hybridtable.EligibleIndexColumns(columns)
 }
 
 // DropHybridTableIndex removes a secondary index from a hybrid table by running
 // DROP INDEX IF EXISTS <db>.<schema>.<table>.<index>.
-func (a *App) DropHybridTableIndex(database, schema, table, index string) error {
-	client := a.currentClient()
+func (s *ObjectsService) DropHybridTableIndex(database, schema, table, index string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
@@ -77,6 +77,6 @@ func (a *App) DropHybridTableIndex(database, schema, table, index string) error 
 	if err != nil {
 		return err
 	}
-	_, err = client.Execute(a.fctx(FeatureObjectEditor), sql)
+	_, err = client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	return err
 }

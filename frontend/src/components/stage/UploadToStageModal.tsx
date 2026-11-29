@@ -5,7 +5,7 @@ import { useState } from "react";
 import { App as AntApp, Form, Input, Switch, Button, Typography } from "antd";
 import { UploadOutlined, FileOutlined } from "@ant-design/icons";
 import { PickAnyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
-import { UploadFileToStage } from "../../../bindings/thaw/internal/app/app";
+import { UploadFileToStage } from "../../../bindings/thaw/internal/app/objectsservice";
 import CreateModalShell from "../shared/CreateModalShell";
 import { quoteIdent } from "../shared/ObjectNameCaseControl";
 

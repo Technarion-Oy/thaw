@@ -9,7 +9,7 @@ import {
 import {
   FunctionOutlined, EditOutlined, CheckOutlined, CloseOutlined,
 } from "@ant-design/icons";
-import { GetRoutineProperties, AlterFunction } from "../../../bindings/thaw/internal/app/app";
+import { GetRoutineProperties, AlterFunction } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { ConfirmSwitch } from "../common/ConfirmSwitch";
 import TagsRow from "../shared/TagsRow";

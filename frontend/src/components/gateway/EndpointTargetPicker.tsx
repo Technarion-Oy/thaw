@@ -4,7 +4,8 @@
 
 import { useState, useEffect } from "react";
 import { Select } from "antd";
-import { ListDatabases, ListUserSchemas, ListObjects, ListServiceEndpoints } from "../../../bindings/thaw/internal/app/app";
+import { ListDatabases, ListUserSchemas, ListObjects } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListServiceEndpoints } from "../../../bindings/thaw/internal/app/containerservice";
 import { quoteIfNecessary } from "../editor/sqlEditorUtils";
 import { parseEndpointRef } from "../service/specDoc";
 

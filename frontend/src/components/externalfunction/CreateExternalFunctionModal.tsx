@@ -7,7 +7,9 @@ import {
   Form, Input, InputNumber, Select, AutoComplete, Checkbox, Button, Space, Typography, Collapse,
 } from "antd";
 import { ApiOutlined, PlusOutlined, DeleteOutlined } from "@ant-design/icons";
-import { BuildCreateExternalFunctionSql, ExecDDL, ListApiIntegrations, ListUserFunctions, GetExternalFunctionOptions } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateExternalFunctionSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL, ListUserFunctions, GetExternalFunctionOptions } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListApiIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

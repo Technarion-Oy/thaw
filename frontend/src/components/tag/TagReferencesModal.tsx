@@ -4,7 +4,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Button, Space, Typography, Alert, Table, Empty, Spin } from "antd";
 import { TagsOutlined, ReloadOutlined } from "@ant-design/icons";
-import { GetObjectTagReferences, GetColumnTagReferences } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectTagReferences, GetColumnTagReferences } from "../../../bindings/thaw/internal/app/policyservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
 const { Text } = Typography;

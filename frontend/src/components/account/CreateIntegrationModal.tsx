@@ -11,7 +11,7 @@ import {
   CreateSecurityIntegration,
   BuildApiIntegrationPreviewSQL,
   ListSecretsInAccount,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/accountservice";
 import { GetCurrentRegion, GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
