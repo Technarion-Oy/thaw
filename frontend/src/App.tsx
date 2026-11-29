@@ -19,10 +19,10 @@ import MCPSessionsModal from "./components/settings/MCPSessionsModal";
 import AboutModal from "./components/help/AboutModal";
 import UpdateNotification from "./components/help/UpdateNotification";
 import LicenseAgreement from "./components/setup/LicenseAgreement";
-import { IsLicenseAccepted, ListWindows } from "../bindings/thaw/internal/app/app";
+import { IsLicenseAccepted } from "../bindings/thaw/internal/app/app";
 import { GetConnectionInfo, SubmitMFACode } from "../bindings/thaw/internal/app/connectionservice";
 import { ClipboardGetText, ClipboardSetText, EventsOn } from "./utils/wailsRuntime";
-import { clearWindowStorage, isMainWindow, pruneStaleWindowStorage } from "./utils/windowContext";
+import { isMainWindow } from "./utils/windowContext";
 import { useMonaco } from "@monaco-editor/react";
 import { useThemeStore, type ThemePreference } from "./store/themeStore";
 import { useDiffStore } from "./store/diffStore";
@@ -131,20 +131,6 @@ export default function App() {
     });
     return () => { active = false; off(); };
   }, [setConnected, setIsConnected, disconnect]);
-
-  // Clean up partitioned localStorage keys whenever a secondary window closes,
-  // and prune any orphaned keys left behind by a previous run on main startup.
-  useEffect(() => {
-    const off = EventsOn("window:closed", (closedId) => {
-      clearWindowStorage(closedId);
-    });
-    if (isMainWindow()) {
-      ListWindows()
-        .then((wins) => pruneStaleWindowStorage((wins ?? []).map((w) => w.id)))
-        .catch(() => {});
-    }
-    return () => off();
-  }, []);
 
   // Check whether the license has been accepted. Until it has, the license gate
   // blocks the workspace. On any error, fail safe toward showing the gate.

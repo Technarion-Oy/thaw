@@ -1134,7 +1134,13 @@ export default function QueryPage() {
       if (enabled) setResultPane("querylog");
       SetQueryLogEnabled(enabled);
     });
-    return () => off();
+    // Sync non-active windows when another window toggles the global query log.
+    const offState = EventsOn("querylog:state", (state) => {
+      if (state?.enabled && !useFeatureFlagsStore.getState().flags.queryLog) {
+        void useFeatureFlagsStore.getState().load();
+      }
+    });
+    return () => { off(); offState(); };
   }, []);
 
   // Reset to Results pane if queryLog feature flag is disabled while viewing the log.

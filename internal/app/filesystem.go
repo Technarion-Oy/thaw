@@ -21,12 +21,6 @@ func NewFilesystemService(app *App) *FilesystemService {
 	return &FilesystemService{app: app}
 }
 
-// StartFileWatcher starts watching the given directory tree for the main window.
-// Multi-window callers should use StartFileWatcherForWindow.
-func (s *FilesystemService) StartFileWatcher(dir string) error {
-	return s.StartFileWatcherForWindow(MainWindowID, dir)
-}
-
 // StartFileWatcherForWindow starts watching dir on behalf of windowID, stopping
 // any previous watcher owned by windowID first. Change events are emitted
 // exclusively to windowID as "fs:changed" Wails events.
@@ -40,11 +34,6 @@ func (s *FilesystemService) StartFileWatcherForWindow(windowID, dir string) erro
 		return nil
 	}
 	return s.app.windowMgr.startFileWatcher(windowID, dir)
-}
-
-// StopFileWatcher stops the file system watcher owned by the main window, if any.
-func (s *FilesystemService) StopFileWatcher() {
-	s.StopFileWatcherForWindow(MainWindowID)
 }
 
 // StopFileWatcherForWindow stops the file system watcher owned by windowID, if any.
@@ -485,15 +474,6 @@ func (s *FilesystemService) PickDirectory() string {
 		return ""
 	}
 	return path
-}
-
-// OpenFolderInNewInstance opens dir in a new in-process native Thaw window
-// (VS Code's "Open Folder in New Window") via WindowManager / Wails v3
-// Window.NewWithOptions, sharing the live Snowflake connection and caches while
-// isolating the window's folder, file watcher, and editor tabs.
-func (s *FilesystemService) OpenFolderInNewInstance(dir string) error {
-	_, err := s.app.OpenFolderInNewWindow(dir)
-	return err
 }
 
 // PickFileForFormatPreview opens a native file-picker filtered to common data

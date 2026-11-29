@@ -3,48 +3,44 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   MAIN_WINDOW_ID,
-  clearWindowStorage,
   getWindowId,
+  getWindowStorageNamespace,
   isMainWindow,
-  pruneStaleWindowStorage,
   windowStorageKey,
 } from "./windowContext";
 
-function installBrowserStub(search = ""): Map<string, string> {
-  const store = new Map<string, string>();
-  const localStorageStub = {
-    get length() {
-      return store.size;
-    },
-    key: (idx: number) => Array.from(store.keys())[idx] ?? null,
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-    clear: () => store.clear(),
-  };
+function installLocationStub(search = ""): void {
   Object.assign(globalThis, {
-    localStorage: localStorageStub,
     window: {
       location: { search },
     },
   });
-  return store;
 }
 
 describe("windowContext", () => {
   beforeEach(() => {
-    installBrowserStub("");
+    installLocationStub("");
   });
 
   it("defaults to main when windowId query param is absent", () => {
     expect(getWindowId()).toBe(MAIN_WINDOW_ID);
     expect(isMainWindow()).toBe(true);
+    expect(getWindowStorageNamespace()).toBe(MAIN_WINDOW_ID);
     expect(windowStorageKey("thaw-query-store")).toBe("thaw-query-store");
     expect(windowStorageKey("thaw-panel-layout")).toBe("thaw-panel-layout");
   });
 
-  it("reads secondary windowId from URL search and partitions storage keys", () => {
-    installBrowserStub("?windowId=win-3");
+  it("uses folder storageKey when provided so folder tabs persist across reopen", () => {
+    installLocationStub("?windowId=win-3&storageKey=folder%3A%2FUsers%2Falice%2Fmy+repo");
+    expect(getWindowId()).toBe("win-3");
+    expect(isMainWindow()).toBe(false);
+    expect(getWindowStorageNamespace()).toBe("folder:/Users/alice/my repo");
+    expect(windowStorageKey("thaw-query-store")).toBe("thaw-query-store:folder:/Users/alice/my repo");
+    expect(windowStorageKey("thaw-panel-layout")).toBe("thaw-panel-layout:folder:/Users/alice/my repo");
+  });
+
+  it("falls back to windowId when storageKey is absent on secondary windows", () => {
+    installLocationStub("?windowId=win-3");
     expect(getWindowId()).toBe("win-3");
     expect(isMainWindow()).toBe(false);
     expect(windowStorageKey("thaw-query-store")).toBe("thaw-query-store:win-3");
@@ -52,49 +48,9 @@ describe("windowContext", () => {
   });
 
   it("keeps unprefixed keys when windowId is explicitly main", () => {
-    installBrowserStub("?windowId=main");
+    installLocationStub("?windowId=main");
     expect(getWindowId()).toBe("main");
     expect(isMainWindow()).toBe(true);
     expect(windowStorageKey("thaw-query-store")).toBe("thaw-query-store");
-  });
-
-  it("clears only closed secondary window keys and never touches main", () => {
-    const store = installBrowserStub("?windowId=main");
-    store.set("thaw-query-store", "main-tabs");
-    store.set("thaw-panel-layout", "main-layout");
-    store.set("thaw-query-store:win-1", "win1-tabs");
-    store.set("thaw-panel-layout:win-1", "win1-layout");
-    store.set("thaw-query-store:win-2", "win2-tabs");
-    store.set("thaw-theme", "dark");
-
-    clearWindowStorage("main");
-    expect(store.get("thaw-query-store")).toBe("main-tabs");
-
-    clearWindowStorage("win-1");
-    expect(store.has("thaw-query-store:win-1")).toBe(false);
-    expect(store.has("thaw-panel-layout:win-1")).toBe(false);
-    expect(store.get("thaw-query-store")).toBe("main-tabs");
-    expect(store.get("thaw-panel-layout")).toBe("main-layout");
-    expect(store.get("thaw-query-store:win-2")).toBe("win2-tabs");
-    expect(store.get("thaw-theme")).toBe("dark");
-  });
-
-  it("prunes stale partitioned keys while preserving active windows and shared keys", () => {
-    const store = installBrowserStub("?windowId=main");
-    store.set("thaw-query-store", "main-tabs");
-    store.set("thaw-panel-layout", "main-layout");
-    store.set("thaw-query-store:win-1", "stale-tabs");
-    store.set("thaw-panel-layout:win-1", "stale-layout");
-    store.set("thaw-query-store:win-2", "live-tabs");
-    store.set("thaw-theme", "dark");
-
-    pruneStaleWindowStorage(["main", "win-2"]);
-
-    expect(store.has("thaw-query-store:win-1")).toBe(false);
-    expect(store.has("thaw-panel-layout:win-1")).toBe(false);
-    expect(store.get("thaw-query-store:win-2")).toBe("live-tabs");
-    expect(store.get("thaw-query-store")).toBe("main-tabs");
-    expect(store.get("thaw-panel-layout")).toBe("main-layout");
-    expect(store.get("thaw-theme")).toBe("dark");
   });
 });

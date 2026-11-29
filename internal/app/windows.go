@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,7 +80,6 @@ type windowRecord struct {
 	fsWatcher         *filesystem.Watcher
 	tabs              map[string]struct{}
 	stateSaved        bool
-	closeConfirmed    bool
 }
 
 // WindowManager coordinates all open native windows inside a single Thaw
@@ -129,6 +129,35 @@ func normalizeWindowID(windowID string) string {
 
 func folderSessionKey(cleanDir string) string {
 	return "folder:" + cleanDir
+}
+
+func buildFolderWindowURL(winID, sessionKey string) string {
+	q := url.Values{}
+	q.Set("windowId", winID)
+	q.Set("storageKey", sessionKey)
+	return "/?" + q.Encode()
+}
+
+// resetLastFocusedLocked picks a deterministic fallback focus target after
+// removedID is deleted from wm.windows. Caller must hold wm.mu.Lock().
+func (wm *WindowManager) resetLastFocusedLocked(removedID string) {
+	if wm.lastFocused != removedID {
+		return
+	}
+	wm.lastFocused = ""
+	if _, hasMain := wm.windows[MainWindowID]; hasMain {
+		wm.lastFocused = MainWindowID
+		return
+	}
+	if len(wm.windows) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(wm.windows))
+	for id := range wm.windows {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	wm.lastFocused = ids[0]
 }
 
 // registerWindow records a managed window. If a record with the same ID already
@@ -184,17 +213,7 @@ func (wm *WindowManager) removeRecord(windowID string) {
 		}
 		delete(wm.windows, windowID)
 	}
-	if wm.lastFocused == windowID {
-		wm.lastFocused = ""
-		if _, ok := wm.windows[MainWindowID]; ok {
-			wm.lastFocused = MainWindowID
-		} else {
-			for id := range wm.windows {
-				wm.lastFocused = id
-				break
-			}
-		}
-	}
+	wm.resetLastFocusedLocked(windowID)
 }
 
 func (wm *WindowManager) setFocused(windowID string) {
@@ -261,15 +280,6 @@ func (wm *WindowManager) setWorkdir(windowID, dir string) {
 	wm.mu.Unlock()
 }
 
-func (wm *WindowManager) setWorkdirOverridden(windowID string, overridden bool) {
-	windowID = normalizeWindowID(windowID)
-	wm.mu.Lock()
-	if rec, ok := wm.windows[windowID]; ok {
-		rec.workdirOverridden = overridden
-	}
-	wm.mu.Unlock()
-}
-
 func (wm *WindowManager) workdirFor(windowID string) (dir string, overridden bool, ok bool) {
 	windowID = normalizeWindowID(windowID)
 	wm.mu.RLock()
@@ -332,24 +342,6 @@ func (wm *WindowManager) setTitle(windowID, title string) {
 	}
 }
 
-func (wm *WindowManager) windowInfo(windowID string) WindowInfo {
-	windowID = normalizeWindowID(windowID)
-	wm.mu.RLock()
-	defer wm.mu.RUnlock()
-	rec, ok := wm.windows[windowID]
-	if !ok {
-		return WindowInfo{ID: windowID, IsMain: windowID == MainWindowID}
-	}
-	return WindowInfo{
-		ID:                rec.id,
-		Title:             rec.title,
-		Mode:              string(rec.mode),
-		Workdir:           rec.workdir,
-		WorkdirOverridden: rec.workdirOverridden,
-		IsMain:            rec.id == MainWindowID,
-	}
-}
-
 func (wm *WindowManager) listWindows() []WindowInfo {
 	wm.mu.RLock()
 	defer wm.mu.RUnlock()
@@ -385,12 +377,6 @@ func (wm *WindowManager) listWindows() []WindowInfo {
 		})
 	}
 	return out
-}
-
-func (wm *WindowManager) windowCount() int {
-	wm.mu.RLock()
-	defer wm.mu.RUnlock()
-	return len(wm.windows)
 }
 
 // syncTabs replaces the tab set owned by windowID with tabIDs.
@@ -606,11 +592,23 @@ func (wm *WindowManager) saveAllWindowStatesOnce() {
 	}
 }
 
+// isTabSessionRunning reports whether ts currently has a query executing.
+// When queryDone is non-nil (including multi-statement queries before their
+// first query ID arrives), a closed channel means execution already finished
+// even if its frontend WaitForQueryResult caller went away (e.g. page reload),
+// preventing spurious "Query running" prompts.
 func isTabSessionRunning(ts *tabSession) bool {
 	ts.queryMu.Lock()
-	running := ts.queryID != "" || ts.queryDone != nil
-	ts.queryMu.Unlock()
-	return running
+	defer ts.queryMu.Unlock()
+	if ts.queryDone != nil {
+		select {
+		case <-ts.queryDone:
+			return false
+		default:
+			return true
+		}
+	}
+	return ts.queryID != ""
 }
 
 // isQueryRunningForWindow reports whether any tab owned by windowID currently
@@ -653,50 +651,22 @@ func (wm *WindowManager) isQueryRunningForWindow(windowID string) bool {
 	return false
 }
 
-// hasUnconfirmedRunningQuery reports whether any window that has not already
-// confirmed closing (or any unowned tab session) has a query in flight.
-func (wm *WindowManager) hasUnconfirmedRunningQuery() bool {
-	wm.mu.RLock()
-	unconfirmed := make(map[string]bool, len(wm.windows))
-	for id, rec := range wm.windows {
-		if !rec.closeConfirmed {
-			unconfirmed[id] = true
-		}
-	}
-	wm.mu.RUnlock()
-
-	found := false
-	wm.app.tabSessions.Range(func(key, val any) bool {
-		if !isTabSessionRunning(val.(*tabSession)) {
-			return true
-		}
-		tid := key.(string)
-		owner := wm.ownerOfTab(tid)
-		if owner == "" || unconfirmed[owner] {
-			found = true
-			return false
-		}
-		return true
-	})
-	return found
-}
-
 // handleWindowClosing runs inside each window's WindowClosing hook. It prompts
 // only if THIS window owns a running query (unless app-level ShouldQuit already
 // confirmed), persists this window's geometry, and tears down its per-window
-// resources (file watcher, terminal PTY, owned tab sessions). Returns true if
-// closing should proceed, or false to cancel the close.
+// resources (file watcher, terminal PTY, owned tab sessions). Removing and
+// canceling this window's tab sessions here ensures a subsequent ShouldQuit
+// (when this was the last window) never double-prompts.
 func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 	windowID = normalizeWindowID(windowID)
 
 	if !wm.quitting.Load() {
 		wm.mu.RLock()
-		rec := wm.windows[windowID]
-		alreadyConfirmed := rec == nil || rec.closeConfirmed
+		_, exists := wm.windows[windowID]
 		multi := len(wm.windows) > 1
 		wm.mu.RUnlock()
 
-		if !alreadyConfirmed && wm.isQueryRunningForWindow(windowID) {
+		if exists && wm.isQueryRunningForWindow(windowID) {
 			msg := "A query is currently running. Close anyway?"
 			if multi {
 				msg = "A query is currently running in this window. Close anyway?"
@@ -712,12 +682,6 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 				return false
 			}
 		}
-
-		wm.mu.Lock()
-		if rec, ok := wm.windows[windowID]; ok {
-			rec.closeConfirmed = true
-		}
-		wm.mu.Unlock()
 	}
 
 	wm.saveWindowStateOnce(windowID)
@@ -726,14 +690,15 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 }
 
 // handleShouldQuit runs inside Wails's app-level ShouldQuit hook (e.g. Cmd+Q or
-// closing the last window). It avoids double-prompting windows that already
-// confirmed in WindowClosing, persists all live windows' geometry, and marks
-// quitting so subsequent WindowClosing hooks skip prompts.
+// closing the last window). Any window closed via WindowClosing has already
+// canceled and removed its tab sessions, so only genuinely remaining running
+// queries trigger a prompt. Once confirmed, quitting is set so subsequent
+// WindowClosing hooks skip prompts.
 func (wm *WindowManager) handleShouldQuit() bool {
 	if wm.quitting.Load() {
 		return true
 	}
-	if wm.hasUnconfirmedRunningQuery() {
+	if wm.app.isQueryRunning() {
 		result, err := wm.app.confirmDialog(confirmDialogOpts{
 			title:         "Query running",
 			message:       "A query is currently running. Close anyway?",
@@ -773,18 +738,7 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 	}
 	rec.tabs = nil
 	delete(wm.windows, windowID)
-	remaining := len(wm.windows)
-	if wm.lastFocused == windowID {
-		wm.lastFocused = ""
-		if _, hasMain := wm.windows[MainWindowID]; hasMain {
-			wm.lastFocused = MainWindowID
-		} else {
-			for id := range wm.windows {
-				wm.lastFocused = id
-				break
-			}
-		}
-	}
+	wm.resetLastFocusedLocked(windowID)
 	wm.mu.Unlock()
 
 	// All blocking / native / IPC teardown happens strictly outside wm.mu.
@@ -801,16 +755,13 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 				wm.app.connectionSvc.CloseTabSession(tid)
 			}
 		}
-		// Notify surviving windows so they can clear partitioned localStorage
-		// keys belonging to a closed secondary window.
-		if windowID != MainWindowID && remaining > 0 {
-			wm.app.emit("window:closed", windowID)
-		}
 	}
 }
 
-// openFolderInNewWindow creates and registers a new in-process native window
-// rooted at dir (replacing the legacy --workdir subprocess spawn).
+// openFolderInNewWindow opens dir in an in-process native Thaw window. If an
+// open window is already rooted at dir, that window is focused and its ID is
+// returned (matching VS Code and ensuring per-folder geometry/tab storage keys
+// never collide across two windows).
 func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("no directory given")
@@ -820,14 +771,35 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 		return "", fmt.Errorf("folder is not available: %s", dir)
 	}
 	cleanDir := filepath.Clean(dir)
-	winID := fmt.Sprintf("win-%d", wm.nextID.Add(1))
 	sessionKey := folderSessionKey(cleanDir)
+
+	// Focus the existing window if this folder is already open.
+	wm.mu.RLock()
+	var existingID string
+	var existingNative nativeWindow
+	for id, rec := range wm.windows {
+		if rec.workdir != "" && filepath.Clean(rec.workdir) == cleanDir {
+			existingID = id
+			existingNative = rec.native
+			break
+		}
+	}
+	wm.mu.RUnlock()
+	if existingID != "" {
+		if existingNative != nil {
+			existingNative.Focus()
+		}
+		wm.setFocused(existingID)
+		return existingID, nil
+	}
+
+	winID := fmt.Sprintf("win-%d", wm.nextID.Add(1))
 	title := "Thaw — " + filepath.Base(cleanDir)
 
 	opts := windowCreateOpts{
 		id:     winID,
 		title:  title,
-		url:    "/?windowId=" + winID,
+		url:    buildFolderWindowURL(winID, sessionKey),
 		width:  1400,
 		height: 900,
 	}
@@ -864,16 +836,25 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 	return winID, nil
 }
 
-// ── Wails-bound desktop-shell IPC methods on App ──────────────────────────────
-
-// GetWindowInfo returns metadata (ID, mode, title, working directory) for the
-// given window ID.
-func (a *App) GetWindowInfo(windowID string) WindowInfo {
-	if a.windowMgr == nil {
-		return WindowInfo{ID: normalizeWindowID(windowID), IsMain: normalizeWindowID(windowID) == MainWindowID}
+// resolveWindowWorkdir returns the configured workspace root for windowID
+// (used by window-scoped services such as MCPService.StartMCPSession).
+func (a *App) resolveWindowWorkdir(windowID string) string {
+	windowID = normalizeWindowID(windowID)
+	if a.windowMgr != nil {
+		if dir, _, ok := a.windowMgr.workdirFor(windowID); ok && dir != "" {
+			return dir
+		}
 	}
-	return a.windowMgr.windowInfo(windowID)
+	if windowID == MainWindowID {
+		a.exportDirMu.RLock()
+		dir := a.cachedExportDir
+		a.exportDirMu.RUnlock()
+		return dir
+	}
+	return ""
 }
+
+// ── Wails-bound desktop-shell IPC methods on App ──────────────────────────────
 
 // ListWindows returns metadata for every open native window (main window first).
 func (a *App) ListWindows() []WindowInfo {
@@ -895,7 +876,8 @@ func (a *App) SyncWindowTabs(windowID string, tabIDs []string) {
 
 // OpenFolderInNewWindow opens dir in a new in-process native Thaw window that
 // shares the Snowflake connection and caches while isolating its workspace
-// folder, file watcher, and editor tabs. Returns the new window's ID.
+// folder, file watcher, embedded terminal, and editor tabs. If a window is
+// already open on dir, that window is focused instead. Returns the window ID.
 func (a *App) OpenFolderInNewWindow(dir string) (string, error) {
 	if a.windowMgr == nil {
 		return "", errRuntimeNotInitialized

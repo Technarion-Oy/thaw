@@ -35,14 +35,6 @@ export function ClearRecentDirs(): $CancellablePromise<void> {
 }
 
 /**
- * GetGitConfig returns the persisted git / export settings for the currently
- * focused window. Multi-window callers should prefer GetGitConfigForWindow.
- */
-export function GetGitConfig(): $CancellablePromise<config$0.GitConfig> {
-    return $Call.ByID(40072192);
-}
-
-/**
  * GetGitConfigForWindow returns the persisted git / export settings scoped to
  * windowID.
  * 
@@ -262,14 +254,6 @@ export function GitUpdateRemoteURL(dir: string, remoteURL: string): $Cancellable
  */
 export function SaveGitAuthor(name: string, email: string): $CancellablePromise<void> {
     return $Call.ByID(3504811638, name, email);
-}
-
-/**
- * SaveGitConfig persists the per-repo/instance git fields for the active window.
- * Multi-window callers should prefer SaveGitConfigForWindow.
- */
-export function SaveGitConfig(gitCfg: config$0.GitConfig): $CancellablePromise<void> {
-    return $Call.ByID(2775205863, gitCfg);
 }
 
 /**

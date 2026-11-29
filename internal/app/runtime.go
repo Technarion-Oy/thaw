@@ -11,8 +11,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-
-	"thaw/internal/session"
 )
 
 // errRuntimeNotInitialized is returned by dialog helpers when invoked without a
@@ -46,6 +44,10 @@ func (a *wailsWindowAdapter) dispatchEvent(name string, data any) {
 		Name: name,
 		Data: data,
 	})
+}
+
+func (a *wailsWindowAdapter) rawWailsWindow() application.Window {
+	return a.w
 }
 
 // fileFilter describes one file-type filter in native open/save dialogs.
@@ -202,20 +204,19 @@ func (a *App) focusedNativeWindowID() string {
 
 // activeWailsWindow returns the Wails Window that should parent native file
 // dialogs: the currently focused window, falling back to WindowManager's active
-// window, then a.mainWindow.
+// window handle (accessed strictly under WindowManager's lock).
 func (a *App) activeWailsWindow() application.Window {
 	if a.wailsApp != nil {
 		if cur := a.wailsApp.Window.Current(); cur != nil {
 			return cur
 		}
-		if a.windowMgr != nil {
-			if w, ok := a.wailsApp.Window.GetByName(a.windowMgr.activeWindowID()); ok && w != nil {
-				return w
+	}
+	if a.windowMgr != nil {
+		if native := a.windowMgr.nativeFor(a.windowMgr.activeWindowID()); native != nil {
+			if provider, ok := native.(interface{ rawWailsWindow() application.Window }); ok {
+				return provider.rawWailsWindow()
 			}
 		}
-	}
-	if a.mainWindow != nil {
-		return a.mainWindow
 	}
 	return nil
 }
@@ -264,14 +265,9 @@ func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
 	}
 
 	win := a.wailsApp.Window.NewWithOptions(winOpts)
-	if opts.id == MainWindowID {
-		a.mainWindow = win
-	}
 
 	win.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
-		if a.windowMgr != nil {
-			a.windowMgr.setFocused(opts.id)
-		}
+		a.windowMgr.setFocused(opts.id)
 	})
 
 	// On macOS, Wails v3 activates the app at ApplicationDidFinishLaunching
@@ -292,21 +288,9 @@ func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
 	})
 
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if a.windowMgr != nil {
-			if !a.windowMgr.handleWindowClosing(opts.id) {
-				e.Cancel()
-				return
-			}
-			if opts.id == MainWindowID {
-				a.mainWindow = nil
-			}
-			return
-		}
-		if !a.confirmClose() {
+		if !a.windowMgr.handleWindowClosing(opts.id) {
 			e.Cancel()
-			return
 		}
-		a.saveWindowStateOnce()
 	})
 
 	// For secondary windows opened after wailsApp.Run(), NewWithOptions starts
@@ -487,35 +471,12 @@ func (a *App) confirmDialog(opts confirmDialogOpts) (string, error) {
 	return <-resultCh, nil
 }
 
-// windowState captures the main window's current position, size, and maximized state.
-func (a *App) windowState() session.WindowState {
-	if a.windowMgr != nil {
-		if native := a.windowMgr.nativeFor(MainWindowID); native != nil {
-			w, h := native.Size()
-			x, y := native.Position()
-			m := native.IsMaximised()
-			return session.WindowState{X: x, Y: y, Width: w, Height: h, Maximized: m}
-		}
-	}
-	if a.mainWindow == nil {
-		return session.WindowState{}
-	}
-	w, h := a.mainWindow.Size()
-	x, y := a.mainWindow.Position()
-	m := a.mainWindow.IsMaximised()
-	return session.WindowState{X: x, Y: y, Width: w, Height: h, Maximized: m}
-}
-
 // setWindowTitle updates the main native window title bar text.
 func (a *App) setWindowTitle(title string) {
-	if a.windowMgr != nil {
-		a.windowMgr.setTitle(MainWindowID, title)
+	if a.windowMgr == nil {
 		return
 	}
-	if a.mainWindow == nil {
-		return
-	}
-	a.mainWindow.SetTitle(title)
+	a.windowMgr.setTitle(MainWindowID, title)
 }
 
 // quit terminates the Wails application.

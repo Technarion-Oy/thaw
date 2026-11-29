@@ -171,9 +171,13 @@ func TestOpenFolderInNewWindowAndGitIsolation(t *testing.T) {
 		t.Fatalf("unexpected secondary window ID %q", winID)
 	}
 
-	// Verify window metadata, URL, and cascade offset from main window (100, 80) -> (128, 108).
-	info := a.GetWindowInfo(winID)
-	if info.IsMain || info.Mode != string(WindowModeFolder) || !info.WorkdirOverridden {
+	// Verify window metadata, URL (with folder-keyed storageKey), and cascade offset from main (100, 80) -> (128, 108).
+	wins := a.ListWindows()
+	if len(wins) != 2 {
+		t.Fatalf("ListWindows() count = %d, want 2", len(wins))
+	}
+	info := wins[1]
+	if info.ID != winID || info.IsMain || info.Mode != string(WindowModeFolder) || !info.WorkdirOverridden {
 		t.Errorf("unexpected WindowInfo: %+v", info)
 	}
 	if info.Workdir != filepath.Clean(folderDir) {
@@ -183,11 +187,40 @@ func TestOpenFolderInNewWindowAndGitIsolation(t *testing.T) {
 	createdMu.Lock()
 	fw := created[winID]
 	createdMu.Unlock()
-	if fw.opts.url != "/?windowId="+winID {
-		t.Errorf("secondary window URL = %q, want /?windowId=%s", fw.opts.url, winID)
+	wantURL := buildFolderWindowURL(winID, folderSessionKey(filepath.Clean(folderDir)))
+	if fw.opts.url != wantURL {
+		t.Errorf("secondary window URL = %q, want %q", fw.opts.url, wantURL)
 	}
 	if !fw.opts.hasPosition || fw.opts.x != 128 || fw.opts.y != 108 {
 		t.Errorf("expected cascaded position (128, 108), got hasPos=%v (%d, %d)", fw.opts.hasPosition, fw.opts.x, fw.opts.y)
+	}
+
+	// Opening the same folder again focuses the existing window rather than duplicating it.
+	a.windowMgr.setFocused(MainWindowID)
+	fw.mu.Lock()
+	fw.focused = false
+	fw.mu.Unlock()
+	sameID, err := a.OpenFolderInNewWindow(folderDir)
+	if err != nil {
+		t.Fatalf("re-opening same folder: %v", err)
+	}
+	if sameID != winID {
+		t.Errorf("re-opening same folder returned %q, want existing %q", sameID, winID)
+	}
+	if !fw.IsFocused() {
+		t.Error("expected existing window to be focused when re-opening same folder")
+	}
+	if got := len(a.ListWindows()); got != 2 {
+		t.Errorf("ListWindows() count after duplicate open = %d, want 2", got)
+	}
+
+	// resolveWindowWorkdir (used by MCPService.StartMCPSession) returns each
+	// window's own workspace root rather than always returning main's.
+	if got := a.resolveWindowWorkdir(winID); got != filepath.Clean(folderDir) {
+		t.Errorf("resolveWindowWorkdir(sec) = %q, want %q", got, filepath.Clean(folderDir))
+	}
+	if got := a.resolveWindowWorkdir(MainWindowID); got != mainDir {
+		t.Errorf("resolveWindowWorkdir(main) = %q, want %q", got, mainDir)
 	}
 
 	// Per-window GitConfig isolation: secondary sees its own folder with blanked
@@ -243,9 +276,9 @@ func TestOpenFolderInNewWindowAndGitIsolation(t *testing.T) {
 		t.Error("CreateFile outside all open workspaces succeeded, want error")
 	}
 
-	// OpenFolderInNewInstance delegates to in-process OpenFolderInNewWindow.
-	if err := a.filesystemSvc.OpenFolderInNewInstance(folderDir); err != nil {
-		t.Fatalf("OpenFolderInNewInstance: %v", err)
+	// Opening a distinct folder creates a third window.
+	if _, err := a.OpenFolderInNewWindow(folderDir); err != nil {
+		t.Fatalf("OpenFolderInNewWindow(distinct): %v", err)
 	}
 	if got := len(a.ListWindows()); got != 3 {
 		t.Errorf("ListWindows() count = %d, want 3", got)
@@ -396,13 +429,21 @@ func TestWindowClosingAndShouldQuitGuardsAndTabOwnership(t *testing.T) {
 		t.Error("Cancel dialog must not cancel the running query")
 	}
 
-	// 2. Closing idle main window must NOT prompt even though winID has a running query!
-	// (Test on a third idle window so main stays alive for the rest of the test.)
-	winIdle, err := a.OpenFolderInNewWindow(dir)
+	// 2. Closing idle third window must NOT prompt even though winID has a running query!
+	winIdle, err := a.OpenFolderInNewWindow(t.TempDir())
 	if err != nil {
 		t.Fatalf("OpenFolderInNewWindow(idle): %v", err)
 	}
 	a.SyncWindowTabs(winIdle, []string{"tab-idle"})
+	// A finished query whose WaitForQueryResult caller went away (closed queryDone
+	// channel) must NOT be treated as still running.
+	finishedDone := make(chan struct{})
+	close(finishedDone)
+	a.tabSessions.Store("tab-idle", &tabSession{
+		shared:    true,
+		queryID:   "qid-stale",
+		queryDone: finishedDone,
+	})
 	promptCount = 0
 	if allowed := a.windowMgr.handleWindowClosing(winIdle); !allowed {
 		t.Fatal("idle window should close without blocking")
@@ -562,7 +603,6 @@ func TestWindowManagerConcurrencyRace(t *testing.T) {
 			a.emitToWindow(id, "fs:changed", filesystem.FSChangeEvent{Dir: dir})
 			a.emitToActiveWindow("menu:new-tab")
 			_ = a.ListWindows()
-			_ = a.GetWindowInfo(id)
 			a.windowMgr.handleWindowClosing(id)
 		}(i)
 	}

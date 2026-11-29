@@ -104,7 +104,6 @@ declare module "@wailsio/runtime" {
             "terminal:data": string;
             "terminal:exit": void;
             "update:available": updater$0.CheckResult;
-            "window:closed": string;
         }
     }
 }

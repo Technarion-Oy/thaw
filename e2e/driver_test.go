@@ -514,8 +514,9 @@ func (w *wailsE2EInstance) callBoundMethod(method string, dst any, args ...any) 
 		args = []any{}
 	}
 	return w.callToolJSON("call_bound_method", map[string]any{
-		"name": method,
-		"args": args,
+		"name":   method,
+		"args":   args,
+		"window": "main",
 	}, dst)
 }
 

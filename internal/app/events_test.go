@@ -75,9 +75,8 @@ var registeredEventSamples = map[string]any{
 	"querylog:state":        querylog.StatePayload{Enabled: true},
 	"querylog:cleared":      nil,
 
-	// Connection & multi-window lifecycle events
+	// Connection lifecycle events
 	"connection:changed": ConnectionChangedPayload{Connected: true},
-	"window:closed":      "win-1",
 
 	// MFA events
 	"mfa:enable-caching-hint": nil,

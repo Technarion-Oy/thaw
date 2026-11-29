@@ -66,11 +66,6 @@ func (a *App) resolveShellWindowID(windowID string) string {
 	return MainWindowID
 }
 
-// StartShell launches the given shell in a pseudo-terminal for the active window.
-func (a *App) StartShell(shell, dir string) error {
-	return a.StartShellForWindow("", shell, dir)
-}
-
 // StartShellForWindow launches the given shell in a pseudo-terminal owned by
 // windowID. Any previously running shell for that window is stopped first.
 // Output is emitted as base64-encoded "terminal:data" events targeted solely to
@@ -136,11 +131,6 @@ func (a *App) StartShellForWindow(windowID, shell, dir string) error {
 	return nil
 }
 
-// WriteShell sends data (keystrokes) to the active window's running shell stdin.
-func (a *App) WriteShell(data string) error {
-	return a.WriteShellForWindow("", data)
-}
-
 // WriteShellForWindow sends data (keystrokes) to windowID's running shell stdin.
 func (a *App) WriteShellForWindow(windowID, data string) error {
 	winID := a.resolveShellWindowID(windowID)
@@ -152,11 +142,6 @@ func (a *App) WriteShellForWindow(windowID, data string) error {
 	}
 	_, err := entry.ptmx.Write([]byte(data))
 	return err
-}
-
-// ResizeShell updates the terminal window size of the active window's PTY.
-func (a *App) ResizeShell(cols, rows int) error {
-	return a.ResizeShellForWindow("", cols, rows)
 }
 
 // ResizeShellForWindow updates the terminal window size of windowID's PTY.
@@ -172,11 +157,6 @@ func (a *App) ResizeShellForWindow(windowID string, cols, rows int) error {
 		Rows: uint16(rows),
 		Cols: uint16(cols),
 	})
-}
-
-// StopShell kills the active window's running shell and closes its PTY.
-func (a *App) StopShell() error {
-	return a.StopShellForWindow("")
 }
 
 // StopShellForWindow kills windowID's running shell and closes its PTY.

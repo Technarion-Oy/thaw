@@ -134,7 +134,9 @@ func SaveWindowStateFor(key string, st WindowState) error {
 }
 
 // pruneSecondaryWindows caps the number of non-main entries in m to
-// maxSecondaryWindows, never evicting MainWindowKey or keepKey.
+// maxSecondaryWindows, never evicting MainWindowKey or keepKey. When the cap
+// is exceeded, surplus entries are evicted deterministically in lexicographic
+// key order (simple and stateless; with a cap of 32 this is rarely hit).
 func pruneSecondaryWindows(m map[string]WindowState, keepKey string) {
 	var extras []string
 	for k := range m {

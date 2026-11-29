@@ -3,8 +3,9 @@
 // @thaw-domain: Git Integration
 
 import { create } from "zustand";
+import { OpenFolderInNewWindow } from "../../bindings/thaw/internal/app/app";
 import { GitStatus, GitCommitAndPush, GitPull, GitFetch, GetGitConfigForWindow, SaveGitConfigForWindow, GitClone, GitListBranches, GitCheckoutBranch, GitCheckoutRemoteBranch, GitCreateBranch, GitDeleteBranch, GitDeleteRemoteBranch, GitMergeBranch, GitResetHard, GitUpdateRemoteURL, GitPushBranch, GitLoginWithOAuth, GitStageFile, GitUnstageFile, GitStageAll, GitUnstageAll, GitDiscardFile, AddRecentDir, ClearRecentDirs, SaveGitAuthor, SaveGitExportPathTemplate, SaveGitExportOverloadNaming } from "../../bindings/thaw/internal/app/gitservice";
-import { PickDirectory, OpenFolderInNewInstance } from "../../bindings/thaw/internal/app/filesystemservice";
+import { PickDirectory } from "../../bindings/thaw/internal/app/filesystemservice";
 import type * as gitrepo from "../../bindings/thaw/internal/gitrepo/models";
 import { getWindowId } from "../utils/windowContext";
 
@@ -238,11 +239,11 @@ export const useGitStore = create<GitState>((set, get) => ({
     if (!get().configLoaded) await get().loadConfig();
     const dir = await PickDirectory();
     if (!dir) return;
-    // Spawn first so a bad folder (missing/unmounted) surfaces its error before we
-    // record it as recent; the new instance opens rooted there without touching
-    // this window's exportDir.
+    // Open in-process first so a bad folder (missing/unmounted) surfaces its error
+    // before we record it as recent; the new window opens rooted there without
+    // touching this window's exportDir.
     try {
-      await OpenFolderInNewInstance(dir);
+      await OpenFolderInNewWindow(dir);
     } catch (e) {
       set({ error: String(e) });
       return;

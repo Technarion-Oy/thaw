@@ -66,18 +66,11 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 			// Note (Linux GTK4): ShouldQuit runs on the GTK main thread via
 			// InvokeSync, whereas GTK4 question dialogs dispatch via InvokeAsync.
 			// Normal window close goes through the per-window WindowClosing hook
-			// (goroutine) first and marks the window closeConfirmed, and
-			// DeclineLicense has no active queries; do not add a Linux quit()
+			// (goroutine) first, canceling and removing that window's tab sessions,
+			// and DeclineLicense has no active queries; do not add a Linux quit()
 			// caller while queries may run without first confirming off the GTK
 			// main thread.
-			if app.windowMgr != nil {
-				return app.windowMgr.handleShouldQuit()
-			}
-			if !app.confirmClose() {
-				return false
-			}
-			app.saveWindowStateOnce()
-			return true
+			return app.windowMgr.handleShouldQuit()
 		},
 	})
 	app.wailsApp = wailsApp

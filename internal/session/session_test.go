@@ -23,8 +23,8 @@ func isolateSessionFile(t *testing.T) string {
 func TestLegacySingleWindowJSONMigration(t *testing.T) {
 	path := isolateSessionFile(t)
 
-	// Write a legacy single-window session.json using the British "maximised" key.
-	legacy := `{"x":120,"y":80,"width":1350,"height":880,"maximised":true}`
+	// Write a legacy single-window session.json using the legacy British JSON key.
+	legacy := `{"x":120,"y":80,"width":1350,"height":880,"maximised":true}` //nolint:misspell // legacy session.json key
 	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatalf("write legacy session: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestLegacySingleWindowJSONMigration(t *testing.T) {
 		t.Errorf("folder after save = (%+v, %v), want (%+v, true)", gotFolder, ok, folderState)
 	}
 
-	// Top-level JSON must still unmarshal as a single-window WindowState with "maximised".
+	// Top-level JSON must still unmarshal as a single-window WindowState (with its legacy maximized JSON tag).
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read persisted file: %v", err)

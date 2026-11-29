@@ -66,14 +66,6 @@ export function GetThirdPartyNotices(): $CancellablePromise<string> {
 }
 
 /**
- * GetWindowInfo returns metadata (ID, mode, title, working directory) for the
- * given window ID.
- */
-export function GetWindowInfo(windowID: string): $CancellablePromise<$models.WindowInfo> {
-    return $Call.ByID(1626677244, windowID);
-}
-
-/**
  * IsLicenseAccepted reports whether the user has already accepted the in-app
  * license agreement. When false the frontend shows the blocking license gate on
  * launch. Any config load error is treated as "not accepted" so a failure fails
@@ -93,17 +85,11 @@ export function ListWindows(): $CancellablePromise<$models.WindowInfo[] | null> 
 /**
  * OpenFolderInNewWindow opens dir in a new in-process native Thaw window that
  * shares the Snowflake connection and caches while isolating its workspace
- * folder, file watcher, and editor tabs. Returns the new window's ID.
+ * folder, file watcher, embedded terminal, and editor tabs. If a window is
+ * already open on dir, that window is focused instead. Returns the window ID.
  */
 export function OpenFolderInNewWindow(dir: string): $CancellablePromise<string> {
     return $Call.ByID(3357534059, dir);
-}
-
-/**
- * ResizeShell updates the terminal window size of the active window's PTY.
- */
-export function ResizeShell(cols: number, rows: number): $CancellablePromise<void> {
-    return $Call.ByID(3675674698, cols, rows);
 }
 
 /**
@@ -114,13 +100,6 @@ export function ResizeShellForWindow(windowID: string, cols: number, rows: numbe
 }
 
 /**
- * StartShell launches the given shell in a pseudo-terminal for the active window.
- */
-export function StartShell(shell: string, dir: string): $CancellablePromise<void> {
-    return $Call.ByID(3749672558, shell, dir);
-}
-
-/**
  * StartShellForWindow launches the given shell in a pseudo-terminal owned by
  * windowID. Any previously running shell for that window is stopped first.
  * Output is emitted as base64-encoded "terminal:data" events targeted solely to
@@ -128,13 +107,6 @@ export function StartShell(shell: string, dir: string): $CancellablePromise<void
  */
 export function StartShellForWindow(windowID: string, shell: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(3590672509, windowID, shell, dir);
-}
-
-/**
- * StopShell kills the active window's running shell and closes its PTY.
- */
-export function StopShell(): $CancellablePromise<void> {
-    return $Call.ByID(2223917770);
 }
 
 /**
@@ -152,13 +124,6 @@ export function StopShellForWindow(windowID: string): $CancellablePromise<void> 
  */
 export function SyncWindowTabs(windowID: string, tabIDs: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3890266251, windowID, tabIDs);
-}
-
-/**
- * WriteShell sends data (keystrokes) to the active window's running shell stdin.
- */
-export function WriteShell(data: string): $CancellablePromise<void> {
-    return $Call.ByID(2373768131, data);
 }
 
 /**

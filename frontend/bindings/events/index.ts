@@ -378,8 +378,3 @@ export const TerminalExit = "terminal:exit";
  */
 export const UpdateAvailable = "update:available";
 
-/**
- * Name of the custom event "window:closed".
- */
-export const WindowClosed = "window:closed";
-

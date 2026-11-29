@@ -65,16 +65,18 @@ export function RemoveEditorTab(tabID: string): $CancellablePromise<void> {
 
 /**
  * StartMCPSession opens a dedicated Snowflake connection (inheriting the
- * current connect params) and starts an MCP server bound to it. The label
- * must be unique among running sessions; if port is 0 a free port is
+ * current connect params) and starts an MCP server bound to it. windowID
+ * identifies the calling window so workspace tools resolve against that
+ * window's folder (rather than always using the main window's folder). The
+ * label must be unique among running sessions; if port is 0 a free port is
  * auto-assigned starting at 9100. Credentials (port + token) are persisted
  * per label so restarting Thaw and re-launching the same label reuses the
  * same URL, keeping external AI client configs valid. The role, warehouse,
  * and secondaryRoles parameters configure optional session pinning for
  * non-metadata modes.
  */
-export function StartMCPSession(label: string, mode: string, port: number, role: string, warehouse: string, secondaryRoles: string): $CancellablePromise<mcp$0.SessionInfo> {
-    return $Call.ByID(304592298, label, mode, port, role, warehouse, secondaryRoles);
+export function StartMCPSession(windowID: string, label: string, mode: string, port: number, role: string, warehouse: string, secondaryRoles: string): $CancellablePromise<mcp$0.SessionInfo> {
+    return $Call.ByID(304592298, windowID, label, mode, port, role, warehouse, secondaryRoles);
 }
 
 /**

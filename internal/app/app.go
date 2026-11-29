@@ -54,22 +54,13 @@ var tabSessionInitMu sync.Mutex
 
 // App is the main application struct. Methods bound here are callable from the frontend.
 type App struct {
-	ctx        context.Context
-	wailsApp   *application.App
-	mainWindow *application.WebviewWindow
-	windowMgr  *WindowManager
+	ctx       context.Context
+	wailsApp  *application.App
+	windowMgr *WindowManager
 
 	// Optional test hooks (nil in production).
 	windowFactory   func(windowCreateOpts) (nativeWindow, error)
 	confirmDialogFn func(confirmDialogOpts) (string, error)
-
-	// closeConfirmed avoids double-prompting when both WindowClosing and
-	// ShouldQuit fire during a single close/quit sequence (fallback when
-	// windowMgr is nil in minimal unit tests).
-	closeConfirmed atomic.Bool
-	// windowStateSaved ensures persisted window geometry is captured once while
-	// the native window is still alive (fallback when windowMgr is nil).
-	windowStateSaved atomic.Bool
 
 	// connMu guards the shared connection state — client and connectParams —
 	// which Connect/Disconnect write and many IPC methods read. Wails invokes
@@ -247,44 +238,6 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 func (a *App) ServiceShutdown() error {
 	a.shutdown(a.ctx)
 	return nil
-}
-
-// confirmClose guards window close and application quit against losing an
-// in-flight Snowflake query. Returns true when close/quit may proceed.
-func (a *App) confirmClose() bool {
-	if a.closeConfirmed.Load() {
-		return true
-	}
-	if !a.isQueryRunning() {
-		return true
-	}
-	result, err := a.confirmDialog(confirmDialogOpts{
-		title:         "Query running",
-		message:       "A query is currently running. Close anyway?",
-		buttons:       []string{"Close anyway", "Cancel"},
-		defaultButton: "Cancel",
-		cancelButton:  "Cancel",
-	})
-	if err != nil || result != "Close anyway" {
-		return false
-	}
-	a.closeConfirmed.Store(true)
-	return true
-}
-
-// saveWindowStateOnce captures and persists the window geometry at most once
-// while the main window is still alive.
-func (a *App) saveWindowStateOnce() {
-	if a.mainWindow == nil {
-		return
-	}
-	if !a.windowStateSaved.CompareAndSwap(false, true) {
-		return
-	}
-	st := a.windowState()
-	if st.Width >= 100 && st.Height >= 100 {
-		_ = session.SaveWindowState(st)
-	}
 }
 
 // startup is called by ServiceStartup when the Wails runtime initializes the
@@ -591,8 +544,6 @@ func (a *App) shutdown(_ context.Context) {
 	// not already save it.
 	if a.windowMgr != nil {
 		a.windowMgr.saveAllWindowStatesOnce()
-	} else {
-		a.saveWindowStateOnce()
 	}
 
 	// Stop idle eviction loop.
@@ -606,8 +557,6 @@ func (a *App) shutdown(_ context.Context) {
 	// Stop all per-window file system watchers.
 	if a.windowMgr != nil {
 		a.windowMgr.stopAllFileWatchers()
-	} else if a.filesystemSvc != nil {
-		a.filesystemSvc.StopFileWatcher()
 	}
 
 	// Stop all MCP sessions so their HTTP listeners and connections are freed.

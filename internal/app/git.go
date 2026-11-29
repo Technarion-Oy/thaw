@@ -46,12 +46,6 @@ func (s *GitService) windowOverrideState(windowID string) (dir string, overridde
 	return dir, overridden
 }
 
-// GetGitConfig returns the persisted git / export settings for the currently
-// focused window. Multi-window callers should prefer GetGitConfigForWindow.
-func (s *GitService) GetGitConfig() (config.GitConfig, error) {
-	return s.GetGitConfigForWindow(s.app.activeWindowID())
-}
-
 // GetGitConfigForWindow returns the persisted git / export settings scoped to
 // windowID.
 //
@@ -72,12 +66,6 @@ func (s *GitService) GetGitConfigForWindow(windowID string) (config.GitConfig, e
 		cfg.Git.Branch = ""
 	}
 	return cfg.Git, nil
-}
-
-// SaveGitConfig persists the per-repo/instance git fields for the active window.
-// Multi-window callers should prefer SaveGitConfigForWindow.
-func (s *GitService) SaveGitConfig(gitCfg config.GitConfig) error {
-	return s.SaveGitConfigForWindow(s.app.activeWindowID(), gitCfg)
 }
 
 // SaveGitConfigForWindow persists only the per-repo/instance git fields —

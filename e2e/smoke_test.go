@@ -354,23 +354,26 @@ func TestWailsE2ESmoke(t *testing.T) {
 			return len(list) == 2 && foundMain && foundSec, nil
 		})
 
-		// Verify the secondary window mounted its own React root with ?windowId=<winID>.
-		pollUntil(t, 15*time.Second, "secondary window React root mounted with windowId URL", func() (bool, error) {
+		// Verify the secondary window mounted its own React root with windowId + folder storageKey.
+		pollUntil(t, 15*time.Second, "secondary window React root mounted with windowId and folder storageKey URL", func() (bool, error) {
 			var state struct {
-				Search  string `json:"search"`
-				Mounted bool   `json:"mounted"`
+				WindowID   string `json:"windowId"`
+				StorageKey string `json:"storageKey"`
+				Mounted    bool   `json:"mounted"`
 			}
 			err := app1.callToolJSON("js_eval", map[string]any{
 				"window": winID,
-				"js": `return {
-					search: window.location.search,
+				"js": `const p = new URLSearchParams(window.location.search);
+				return {
+					windowId: p.get('windowId') || '',
+					storageKey: p.get('storageKey') || '',
 					mounted: Boolean(document.querySelector('#root') && document.querySelector('#root').childElementCount > 0),
 				};`,
 			}, &state)
 			if err != nil {
 				return false, err
 			}
-			return state.Mounted && state.Search == "?windowId="+winID, nil
+			return state.Mounted && state.WindowID == winID && state.StorageKey == "folder:"+folderDir, nil
 		})
 
 		// Verify WindowManager metadata and per-window git config isolation.
@@ -405,6 +408,19 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Fatalf("window_control close(%q) failed: %v", winID, err)
 		}
 		closed = true
+		// First wait for Thaw's WindowManager (via Go IPC, avoiding Wails v3.1's
+		// macOS windows_list -> windowZoomGet race while NSWindow is tearing down)
+		// to remove the closed folder window, then verify Wails's native list.
+		pollUntil(t, 10*time.Second, "WindowManager removes closed folder window", func() (bool, error) {
+			var remaining []struct {
+				ID string `json:"id"`
+			}
+			if err := app1.callBoundMethod("thaw/internal/app.App.ListWindows", &remaining); err != nil {
+				return false, err
+			}
+			return len(remaining) == 1 && remaining[0].ID == "main", nil
+		})
+		time.Sleep(300 * time.Millisecond)
 		pollUntil(t, 10*time.Second, "only main window remains after closing folder window", func() (bool, error) {
 			list, err := app1.windowsList()
 			if err != nil {

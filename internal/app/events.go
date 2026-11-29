@@ -73,9 +73,8 @@ func init() {
 	application.RegisterEvent[querylog.StatePayload]("querylog:state")
 	application.RegisterEvent[application.Void]("querylog:cleared")
 
-	// ── Connection & multi-window lifecycle (connection.go, windows.go) ──────
+	// ── Connection lifecycle (connection.go) ─────────────────────────────────
 	application.RegisterEvent[ConnectionChangedPayload]("connection:changed")
-	application.RegisterEvent[string]("window:closed")
 
 	// ── MFA interactive re-auth & hints (app.go, mfaprompt.go) ───────────────
 	application.RegisterEvent[application.Void]("mfa:enable-caching-hint")

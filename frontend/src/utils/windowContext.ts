@@ -6,16 +6,16 @@
  *
  * Wails v3 windows on the same origin share a single `localStorage` namespace.
  * Per-window Zustand stores (`thaw-query-store`, `thaw-panel-layout`) partition
- * their storage key by `windowId` while keeping the unprefixed legacy key for
- * `"main"` so existing single-window profiles migrate with zero data loss.
+ * their storage key while keeping the unprefixed legacy key for `"main"` so
+ * existing single-window profiles migrate with zero data loss.
+ *
+ * Folder windows pass `&storageKey=folder:<cleanDir>` in their URL so their
+ * editor tabs and panel layout persist per folder across close and reopen
+ * (matching `session.json` geometry persistence), rather than being discarded
+ * when the window closes.
  */
 
 export const MAIN_WINDOW_ID = "main";
-
-export const PARTITIONED_STORAGE_BASES = [
-  "thaw-query-store",
-  "thaw-panel-layout",
-] as const;
 
 /**
  * Returns the native window ID supplied via `?windowId=<id>` by Go's
@@ -34,61 +34,27 @@ export function isMainWindow(): boolean {
 }
 
 /**
+ * Returns the stable persistence namespace for this window's localStorage keys:
+ * `"main"` for the primary window, `?storageKey=` when provided (e.g.
+ * `"folder:/path/to/repo"` for folder windows), or the window ID as a fallback.
+ */
+export function getWindowStorageNamespace(): string {
+  const id = getWindowId();
+  if (id === MAIN_WINDOW_ID) return MAIN_WINDOW_ID;
+  const search = typeof window !== "undefined" ? window.location?.search : undefined;
+  if (search) {
+    const key = new URLSearchParams(search).get("storageKey")?.trim();
+    if (key) return key;
+  }
+  return id;
+}
+
+/**
  * Computes the `localStorage` key for a per-window persisted store.
- * `"main"` keeps `baseKey` unchanged; secondary windows use `${baseKey}:${id}`.
+ * `"main"` keeps `baseKey` unchanged; secondary windows use
+ * `${baseKey}:${getWindowStorageNamespace()}`.
  */
 export function windowStorageKey(baseKey: string): string {
-  const id = getWindowId();
-  return id === MAIN_WINDOW_ID ? baseKey : `${baseKey}:${id}`;
-}
-
-/**
- * Removes partitioned `localStorage` entries belonging to a closed secondary
- * window so subsequent launches never resurrect another folder's old tabs or
- * exhaust storage quota. Never touches `"main"`'s unprefixed keys.
- */
-export function clearWindowStorage(windowId: string): void {
-  if (!windowId || windowId === MAIN_WINDOW_ID || typeof localStorage === "undefined") {
-    return;
-  }
-  for (const base of PARTITIONED_STORAGE_BASES) {
-    try {
-      localStorage.removeItem(`${base}:${windowId}`);
-    } catch {
-      // Storage unavailable — ignore.
-    }
-  }
-}
-
-/**
- * Removes any leftover partitioned keys (`<base>:<windowId>`) whose window ID
- * is no longer open (e.g. after a crash or app quit). Never touches unprefixed
- * `"main"` keys or keys belonging to active windows.
- */
-export function pruneStaleWindowStorage(activeWindowIds: readonly string[]): void {
-  if (typeof localStorage === "undefined") return;
-  const active = new Set(activeWindowIds);
-  active.add(MAIN_WINDOW_ID);
-
-  const staleKeys: string[] = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key) continue;
-      for (const base of PARTITIONED_STORAGE_BASES) {
-        const prefix = `${base}:`;
-        if (key.startsWith(prefix)) {
-          const ownerId = key.slice(prefix.length);
-          if (ownerId && !active.has(ownerId)) {
-            staleKeys.push(key);
-          }
-        }
-      }
-    }
-    for (const key of staleKeys) {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // Storage unavailable — ignore.
-  }
+  const ns = getWindowStorageNamespace();
+  return ns === MAIN_WINDOW_ID ? baseKey : `${baseKey}:${ns}`;
 }

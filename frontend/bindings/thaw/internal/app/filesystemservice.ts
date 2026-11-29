@@ -77,16 +77,6 @@ export function ListDirectory(path: string): $CancellablePromise<filesystem$0.Fi
 }
 
 /**
- * OpenFolderInNewInstance opens dir in a new in-process native Thaw window
- * (VS Code's "Open Folder in New Window") via WindowManager / Wails v3
- * Window.NewWithOptions, sharing the live Snowflake connection and caches while
- * isolating the window's folder, file watcher, and editor tabs.
- */
-export function OpenFolderInNewInstance(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(1647791089, dir);
-}
-
-/**
  * PickAnyFile opens a native open-file dialog with no extension filter and
  * returns the chosen path, or "" if canceled. Passing zero filters is the only
  * way Wails sets allowsOtherFileTypes on macOS, so this is the explicit opt-in
@@ -241,14 +231,6 @@ export function SearchFiles(dir: string, query: string, useRegex: boolean): $Can
 }
 
 /**
- * StartFileWatcher starts watching the given directory tree for the main window.
- * Multi-window callers should use StartFileWatcherForWindow.
- */
-export function StartFileWatcher(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(2455610473, dir);
-}
-
-/**
  * StartFileWatcherForWindow starts watching dir on behalf of windowID, stopping
  * any previous watcher owned by windowID first. Change events are emitted
  * exclusively to windowID as "fs:changed" Wails events.
@@ -260,13 +242,6 @@ export function StartFileWatcher(dir: string): $CancellablePromise<void> {
  */
 export function StartFileWatcherForWindow(windowID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(2150191120, windowID, dir);
-}
-
-/**
- * StopFileWatcher stops the file system watcher owned by the main window, if any.
- */
-export function StopFileWatcher(): $CancellablePromise<void> {
-    return $Call.ByID(4183682063);
 }
 
 /**
