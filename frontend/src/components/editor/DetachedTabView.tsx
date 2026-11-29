@@ -36,6 +36,7 @@ import {
   DetachWindow,
   SetWindowTitleForWindow,
   SyncWindowTabs,
+  UpdateDetachedTabState,
 } from "../../../bindings/thaw/internal/app/app";
 import {
   Disconnect,
@@ -47,9 +48,7 @@ import {
   GetSnowsightURL,
 } from "../../../bindings/thaw/internal/app/connectionservice";
 import {
-  PickSaveExportFile,
   PickSaveFile,
-  SaveBinaryFile,
   SaveFile,
 } from "../../../bindings/thaw/internal/app/filesystemservice";
 import {
@@ -71,12 +70,13 @@ import {
   type DetachedTabPayload,
   type ResultHistoryEntry,
 } from "../../utils/detachedHandoff";
-import { deriveSheetName } from "../../utils/excelSheetName";
+import { exportResultToCsv, writeExcelWorkbook } from "../../utils/resultExport";
 import { useQueryStore, type QueryResult, type Tab } from "../../store/queryStore";
 import { useConnectionStore } from "../../store/connectionStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useThemeStore } from "../../store/themeStore";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
+import { useGridStore } from "../../store/gridStore";
 import { useNotebookToolbarStore } from "../../store/notebookToolbarStore";
 import { ensureMonacoSetup } from "./monacoSetup";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";
@@ -133,14 +133,6 @@ export default function DetachedTabView({
   onReattach,
 }: DetachedTabViewProps) {
   const { modal } = AntApp.useApp();
-  const seededRef = useRef(false);
-
-  // Synchronously seed queryStore once before child SqlEditor/NotebookTab mount
-  // so they immediately observe the detached tab's id, SQL, and metadata.
-  if (!seededRef.current) {
-    seededRef.current = true;
-    useQueryStore.getState().replaceSingleTab(initialPayload.tab);
-  }
 
   const {
     selectedSql,
@@ -165,6 +157,7 @@ export default function DetachedTabView({
   const isNotebookTab = (tab.kind ?? "sql") === "notebook";
   const activeDiff = tab.diff ?? null;
   const isDirty = Boolean(tab.path && tab.sql !== tab.savedSql);
+  const hasUnsavedWork = Boolean(!activeDiff && (tab.path ? tab.sql !== tab.savedSql : tab.sql.trim() !== ""));
 
   const resolved = useThemeStore((s) => s.resolved);
   const editorFont = useThemeStore((s) => s.editorFont);
@@ -205,11 +198,16 @@ export default function DetachedTabView({
   const [accountParamsError, setAccountParamsError] = useState<string | null>(null);
 
   const primaryGridRef = useRef<ResultGridHandle | null>(null);
+  const cancelRequestedRef = useRef(false);
   const splitResizing = useRef(false);
   const splitStartY = useRef(0);
   const splitStartPct = useRef(0.5);
   const isSelectionRunRef = useRef(false);
   const selectionBaseStmtIdxRef = useRef(0);
+  const resultHistoryRef = useRef(resultHistory);
+  resultHistoryRef.current = resultHistory;
+  const historyIdRef = useRef(historyId);
+  historyIdRef.current = historyId;
 
   // Sync window tab ownership and load existing Snowflake tabSession context.
   useEffect(() => {
@@ -244,6 +242,37 @@ export default function DetachedTabView({
   useEffect(() => {
     SetWindowTitleForWindow(getWindowId(), `Thaw — ${displayTitle}`).catch(() => {});
   }, [displayTitle]);
+
+  // Push the latest tab snapshot & dirty flag to Go so OS-close auto-reattach
+  // and ⌘Q quit protection never lose unsaved edits or scratch SQL.
+  const syncDetachedStateNow = useCallback(() => {
+    const latestTab = useQueryStore.getState().tabs.find((t) => t.id === activeTabId);
+    if (!latestTab) return;
+    const latestDirty = Boolean(
+      !latestTab.diff && (latestTab.path ? latestTab.sql !== latestTab.savedSql : latestTab.sql.trim() !== ""),
+    );
+    const snapshot: DetachedTabPayload = {
+      tab: { ...latestTab, isRunning: false, preview: false },
+      resultHistory: resultHistoryRef.current,
+      activeHistoryId: historyIdRef.current,
+    };
+    UpdateDetachedTabState(
+      getWindowId(),
+      tabDisplayTitle(latestTab),
+      latestDirty,
+      JSON.stringify(snapshot),
+    ).catch(() => {});
+  }, [activeTabId]);
+
+  useEffect(() => {
+    const timer = setTimeout(syncDetachedStateNow, 200);
+    return () => clearTimeout(timer);
+  }, [tab.sql, tab.savedSql, tab.path, tab.title, hasUnsavedWork, resultHistory, historyId, syncDetachedStateNow]);
+
+  useEffect(() => {
+    window.addEventListener("blur", syncDetachedStateNow);
+    return () => window.removeEventListener("blur", syncDetachedStateNow);
+  }, [syncDetachedStateNow]);
 
   // Listen to per-statement execution progress events targeted to this window.
   useEffect(() => {
@@ -286,6 +315,7 @@ export default function DetachedTabView({
       }
     }
 
+    cancelRequestedRef.current = false;
     state.setTabRunning(activeTabId, true);
     state.setError(null);
     setRunningQueryId(null);
@@ -326,9 +356,8 @@ export default function DetachedTabView({
       }
       useSessionStore.getState().loadContext(activeTabId);
     } catch (e) {
-      const msg = String(e);
-      if (!msg.toLowerCase().includes("cancel")) {
-        setError(msg);
+      if (!cancelRequestedRef.current) {
+        setError(String(e));
       }
     } finally {
       useQueryStore.getState().setTabRunning(activeTabId, false);
@@ -340,6 +369,7 @@ export default function DetachedTabView({
   }, [activeTabId, setError, setResult]);
 
   const handleCancel = useCallback(async () => {
+    cancelRequestedRef.current = true;
     setIsCancelling(true);
     try {
       await CancelQuery(activeTabId);
@@ -366,11 +396,12 @@ export default function DetachedTabView({
         await SaveFile(savePath, current.sql);
       }
       markSaved(activeTabId, savePath, saveTitle);
+      syncDetachedStateNow();
       message.success(`Saved ${saveTitle}`);
     } catch (e) {
       message.error(`Save failed: ${String(e)}`);
     }
-  }, [activeTabId, markSaved]);
+  }, [activeTabId, markSaved, syncDetachedStateNow]);
 
   // Listen to keyboard shortcuts and native menu Save / Save As.
   useEffect(() => {
@@ -386,9 +417,15 @@ export default function DetachedTabView({
         void handleSave(e.shiftKey);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g" && !isNotebookTab) {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "g" && !isNotebookTab) {
+        const monacoEl = document.querySelector(".monaco-editor");
+        if (monacoEl?.contains(document.activeElement)) return;
         e.preventDefault();
-        setGridSearchOpen((prev) => !prev);
+        if (gridSearchOpen) {
+          useGridStore.getState().nextMatch();
+        } else {
+          setGridSearchOpen(true);
+        }
       }
     };
     window.addEventListener("run-query", onRun);
@@ -403,7 +440,7 @@ export default function DetachedTabView({
       offSave();
       offSaveAs();
     };
-  }, [runQuery, handleCancel, handleSave, isRunning, isCancelling, isNotebookTab]);
+  }, [runQuery, handleCancel, handleSave, isRunning, isCancelling, isNotebookTab, gridSearchOpen]);
 
   // Resizable editor / results divider.
   useEffect(() => {
@@ -441,44 +478,7 @@ export default function DetachedTabView({
 
   const exportCSV = async () => {
     if (!displayedResult) return;
-    const escape = (v: unknown) => {
-      const s = v === null || v === undefined ? "" : String(v);
-      return s.includes(",") || s.includes('"') || s.includes("\n")
-        ? `"${s.replace(/"/g, '""')}"`
-        : s;
-    };
-    const csv =
-      displayedResult.columns.map(escape).join(",") +
-      "\n" +
-      displayedResult.rows.map((r) => r.map(escape).join(",")).join("\n");
-    const path = await PickSaveExportFile("results.csv", "csv");
-    if (!path) return;
-    try {
-      await SaveFile(path, csv);
-      message.success("Exported to CSV");
-    } catch (e) {
-      message.error(String(e));
-    }
-  };
-
-  const writeExcelWorkbook = async (sheets: Array<{ sql: string; index: number; result: QueryResult }>) => {
-    if (sheets.length === 0) return;
-    const XLSX = await import("xlsx");
-    const wb = XLSX.utils.book_new();
-    const used = new Set<string>();
-    for (const s of sheets) {
-      const ws = XLSX.utils.aoa_to_sheet([s.result.columns, ...s.result.rows]);
-      XLSX.utils.book_append_sheet(wb, ws, deriveSheetName(s.sql, s.index, used));
-    }
-    const b64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" });
-    const path = await PickSaveExportFile("results.xlsx", "excel");
-    if (!path) return;
-    try {
-      await SaveBinaryFile(path, b64);
-      message.success(sheets.length > 1 ? `Exported ${sheets.length} resultsets to Excel` : "Exported to Excel");
-    } catch (e) {
-      message.error(String(e));
-    }
+    await exportResultToCsv(displayedResult);
   };
 
   const exportExcel = async () => {
@@ -515,6 +515,7 @@ export default function DetachedTabView({
         title: resultPayload.title,
         sourceWindowId,
         tabId: "",
+        dirty: false,
         payload: JSON.stringify(resultPayload),
       });
     } catch (e) {

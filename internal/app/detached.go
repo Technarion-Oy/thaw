@@ -40,6 +40,13 @@ func isValidDetachedKind(kind string) bool {
 	}
 }
 
+// kindOwnsTabSession reports whether a detached window of kind owns a
+// Snowflake tabSession / notebook kernel (and therefore transfers tabOwner).
+// Result and ER-diagram windows never own or reassign a tab session.
+func kindOwnsTabSession(kind DetachedKind) bool {
+	return kind == DetachedKindTab || kind == DetachedKindNotebook
+}
+
 func defaultDetachedWindowSize(kind DetachedKind) (int, int) {
 	switch kind {
 	case DetachedKindERDiagram:
@@ -70,6 +77,7 @@ type DetachRequest struct {
 	Title          string `json:"title"`
 	SourceWindowID string `json:"sourceWindowId"`
 	TabID          string `json:"tabId"`
+	Dirty          bool   `json:"dirty"`
 	Payload        string `json:"payload"`
 }
 
@@ -268,17 +276,21 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 
 	kind := DetachedKind(req.Kind)
 	sourceID := normalizeWindowID(req.SourceWindowID)
+	effectiveTabID := ""
+	if kindOwnsTabSession(kind) {
+		effectiveTabID = req.TabID
+	}
 
 	// Guard tabs/notebooks: never split an in-flight query across windows, and
 	// focus an existing detached window if this tab was already detached.
-	if req.TabID != "" {
-		if wm.isTabRunning(req.TabID) {
+	if effectiveTabID != "" {
+		if wm.isTabRunning(effectiveTabID) {
 			return "", errors.New("cannot detach tab while a query is running")
 		}
 		wm.mu.RLock()
 		var existingID string
 		var existingNative nativeWindow
-		if ownerID, owned := wm.tabOwner[req.TabID]; owned {
+		if ownerID, owned := wm.tabOwner[effectiveTabID]; owned {
 			if rec, ok := wm.windows[ownerID]; ok && rec.mode == WindowModeDetached {
 				existingID = ownerID
 				existingNative = rec.native
@@ -306,7 +318,7 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 		Kind:           req.Kind,
 		Title:          rawTitle,
 		SourceWindowID: sourceID,
-		TabID:          req.TabID,
+		TabID:          effectiveTabID,
 		Payload:        req.Payload,
 	})
 	if err != nil {
@@ -338,17 +350,28 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 	wm.mu.RUnlock()
 
 	if saved, ok := session.LoadWindowStateFor(sessionKey); ok {
-		opts.width = saved.Width
-		opts.height = saved.Height
 		if sameKindCount == 0 {
+			opts.width = saved.Width
+			opts.height = saved.Height
 			opts.x = saved.X
 			opts.y = saved.Y
 			opts.hasPosition = !saved.Maximized
 			opts.maximized = saved.Maximized
-		} else {
+		} else if !saved.Maximized {
+			opts.width = saved.Width
+			opts.height = saved.Height
 			opts.x = saved.X + 28*sameKindCount
 			opts.y = saved.Y + 28*sameKindCount
 			opts.hasPosition = true
+		} else if activeNative := wm.nativeFor(wm.activeWindowID()); activeNative != nil {
+			// Saved geometry was maximized: fall back to default dimensions so
+			// the cascaded window does not hang off-screen.
+			ax, ay := activeNative.Position()
+			if ax > 0 || ay > 0 {
+				opts.x = ax + 28*sameKindCount
+				opts.y = ay + 28*sameKindCount
+				opts.hasPosition = true
+			}
 		}
 	} else if activeNative := wm.nativeFor(wm.activeWindowID()); activeNative != nil {
 		ax, ay := activeNative.Position()
@@ -373,17 +396,21 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 		workdirOverridden: true,
 		sourceWindowID:    sourceID,
 		detachKind:        kind,
+		latestTabID:       effectiveTabID,
+		latestTitle:       rawTitle,
+		latestPayload:     req.Payload,
+		dirty:             kindOwnsTabSession(kind) && req.Dirty,
 		tabs:              make(map[string]struct{}),
 	}
-	if req.TabID != "" {
-		if prev, existed := wm.tabOwner[req.TabID]; existed {
+	if effectiveTabID != "" {
+		if prev, existed := wm.tabOwner[effectiveTabID]; existed {
 			prevTabOwner = prev
 			if prevRec, ok := wm.windows[prev]; ok {
-				delete(prevRec.tabs, req.TabID)
+				delete(prevRec.tabs, effectiveTabID)
 			}
 		}
-		rec.tabs[req.TabID] = struct{}{}
-		wm.tabOwner[req.TabID] = winID
+		rec.tabs[effectiveTabID] = struct{}{}
+		wm.tabOwner[effectiveTabID] = winID
 	}
 	wm.windows[winID] = rec
 	wm.mu.Unlock()
@@ -394,16 +421,16 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 		wm.handoffs.delete(handoffID)
 		wm.mu.Lock()
 		delete(wm.windows, winID)
-		if req.TabID != "" && wm.tabOwner[req.TabID] == winID {
+		if effectiveTabID != "" && wm.tabOwner[effectiveTabID] == winID {
 			if prevTabOwner != "" {
 				if prevRec, ok := wm.windows[prevTabOwner]; ok {
-					prevRec.tabs[req.TabID] = struct{}{}
-					wm.tabOwner[req.TabID] = prevTabOwner
+					prevRec.tabs[effectiveTabID] = struct{}{}
+					wm.tabOwner[effectiveTabID] = prevTabOwner
 				} else {
-					delete(wm.tabOwner, req.TabID)
+					delete(wm.tabOwner, effectiveTabID)
 				}
 			} else {
-				delete(wm.tabOwner, req.TabID)
+				delete(wm.tabOwner, effectiveTabID)
 			}
 		}
 		wm.mu.Unlock()
@@ -412,12 +439,112 @@ func (wm *WindowManager) detachWindow(req DetachRequest) (string, error) {
 
 	wm.attachNative(winID, native)
 	wm.setFocused(winID)
-	logger.L.Info("detached window opened", "windowId", winID, "kind", req.Kind, "sourceWindowId", sourceID, "tabId", req.TabID)
+	logger.L.Info("detached window opened", "windowId", winID, "kind", req.Kind, "sourceWindowId", sourceID, "tabId", effectiveTabID)
 	return winID, nil
 }
 
 func (wm *WindowManager) takeDetachedHandoff(handoffID string) (*DetachedHandoff, error) {
 	return wm.handoffs.take(handoffID)
+}
+
+func (wm *WindowManager) updateDetachedTabState(windowID, title string, dirty bool, payload string) {
+	windowID = strings.TrimSpace(windowID)
+	if windowID == "" || windowID == MainWindowID {
+		return
+	}
+	wm.mu.Lock()
+	if rec, ok := wm.windows[windowID]; ok && rec.mode == WindowModeDetached && kindOwnsTabSession(rec.detachKind) {
+		if t := strings.TrimSpace(title); t != "" {
+			rec.latestTitle = t
+		}
+		rec.dirty = dirty
+		if strings.TrimSpace(payload) != "" {
+			rec.latestPayload = payload
+		}
+	}
+	wm.mu.Unlock()
+}
+
+// tryAutoReattachDetachedTab hands a closing detached tab/notebook window's
+// latest snapshot and live tabSession/kernel back to an open workspace window.
+// Returns true when re-attached (so the caller skips dirty prompts and does
+// not close the tab session), or false when no workspace window is available.
+func (wm *WindowManager) tryAutoReattachDetachedTab(windowID string) bool {
+	wm.mu.Lock()
+	detachedRec, exists := wm.windows[windowID]
+	if !exists || detachedRec.mode != WindowModeDetached || !kindOwnsTabSession(detachedRec.detachKind) || detachedRec.reattached {
+		wm.mu.Unlock()
+		return false
+	}
+	if strings.TrimSpace(detachedRec.latestPayload) == "" {
+		wm.mu.Unlock()
+		return false
+	}
+	targetID, targetNative := wm.resolveReattachTargetLocked(detachedRec.sourceWindowID)
+	if targetID == "" {
+		wm.mu.Unlock()
+		return false
+	}
+	kind := string(detachedRec.detachKind)
+	title := detachedRec.latestTitle
+	tabID := detachedRec.latestTabID
+	payload := detachedRec.latestPayload
+
+	detachedRec.reattached = true
+	if tabID != "" {
+		delete(detachedRec.tabs, tabID)
+		if targetRec, ok := wm.windows[targetID]; ok {
+			if targetRec.tabs == nil {
+				targetRec.tabs = make(map[string]struct{})
+			}
+			targetRec.tabs[tabID] = struct{}{}
+		}
+		wm.tabOwner[tabID] = targetID
+	}
+	wm.mu.Unlock()
+
+	handoffID, err := wm.handoffs.put(targetID, DetachedHandoff{
+		Kind:           kind,
+		Title:          title,
+		SourceWindowID: windowID,
+		TabID:          tabID,
+		Payload:        payload,
+	})
+	if err != nil {
+		// Restore ownership on unexpected RNG error.
+		wm.mu.Lock()
+		if dRec, ok := wm.windows[windowID]; ok {
+			dRec.reattached = false
+			if tabID != "" {
+				if dRec.tabs == nil {
+					dRec.tabs = make(map[string]struct{})
+				}
+				dRec.tabs[tabID] = struct{}{}
+				wm.tabOwner[tabID] = windowID
+			}
+		}
+		if tabID != "" {
+			if tRec, ok := wm.windows[targetID]; ok {
+				delete(tRec.tabs, tabID)
+			}
+		}
+		wm.mu.Unlock()
+		return false
+	}
+
+	wm.saveWindowStateOnce(windowID)
+	wm.app.emitToWindow(targetID, "window:reattach", WindowReattachPayload{
+		HandoffID: handoffID,
+		Kind:      kind,
+		Title:     title,
+		TabID:     tabID,
+	})
+	if targetNative != nil {
+		targetNative.Focus()
+	}
+	wm.setFocused(targetID)
+	logger.L.Info("auto-reattached detached window on close", "windowId", windowID, "targetWindowId", targetID, "kind", kind, "tabId", tabID)
+	return true
 }
 
 func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
@@ -431,7 +558,12 @@ func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
 	if winID == "" || winID == MainWindowID {
 		return errors.New("cannot re-attach the main window")
 	}
-	if req.TabID != "" && wm.isTabRunning(req.TabID) {
+	kind := DetachedKind(req.Kind)
+	effectiveTabID := ""
+	if kindOwnsTabSession(kind) {
+		effectiveTabID = req.TabID
+	}
+	if effectiveTabID != "" && wm.isTabRunning(effectiveTabID) {
 		return errors.New("cannot re-attach tab while a query is running")
 	}
 
@@ -454,15 +586,16 @@ func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
 		return errors.New("no workspace window is open to re-attach into")
 	}
 	detachedNative := detachedRec.native
-	if req.TabID != "" {
-		delete(detachedRec.tabs, req.TabID)
+	detachedRec.reattached = true
+	if effectiveTabID != "" {
+		delete(detachedRec.tabs, effectiveTabID)
 		if targetRec, ok := wm.windows[targetID]; ok {
 			if targetRec.tabs == nil {
 				targetRec.tabs = make(map[string]struct{})
 			}
-			targetRec.tabs[req.TabID] = struct{}{}
+			targetRec.tabs[effectiveTabID] = struct{}{}
 		}
-		wm.tabOwner[req.TabID] = targetID
+		wm.tabOwner[effectiveTabID] = targetID
 	}
 	wm.mu.Unlock()
 
@@ -470,25 +603,28 @@ func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
 		Kind:           req.Kind,
 		Title:          strings.TrimSpace(req.Title),
 		SourceWindowID: winID,
-		TabID:          req.TabID,
+		TabID:          effectiveTabID,
 		Payload:        req.Payload,
 	})
 	if err != nil {
 		// Restore tab ownership back to the detached window on failure.
-		if req.TabID != "" {
-			wm.mu.Lock()
-			if dRec, ok := wm.windows[winID]; ok {
+		wm.mu.Lock()
+		if dRec, ok := wm.windows[winID]; ok {
+			dRec.reattached = false
+			if effectiveTabID != "" {
 				if dRec.tabs == nil {
 					dRec.tabs = make(map[string]struct{})
 				}
-				dRec.tabs[req.TabID] = struct{}{}
-				wm.tabOwner[req.TabID] = winID
+				dRec.tabs[effectiveTabID] = struct{}{}
+				wm.tabOwner[effectiveTabID] = winID
 			}
-			if tRec, ok := wm.windows[targetID]; ok {
-				delete(tRec.tabs, req.TabID)
-			}
-			wm.mu.Unlock()
 		}
+		if effectiveTabID != "" {
+			if tRec, ok := wm.windows[targetID]; ok {
+				delete(tRec.tabs, effectiveTabID)
+			}
+		}
+		wm.mu.Unlock()
 		return err
 	}
 
@@ -498,7 +634,7 @@ func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
 		HandoffID: handoffID,
 		Kind:      req.Kind,
 		Title:     strings.TrimSpace(req.Title),
-		TabID:     req.TabID,
+		TabID:     effectiveTabID,
 	})
 	if targetNative != nil {
 		targetNative.Focus()
@@ -510,7 +646,7 @@ func (wm *WindowManager) reattachWindow(req ReattachRequest) error {
 	} else {
 		wm.cleanupWindow(winID)
 	}
-	logger.L.Info("re-attached detached window", "windowId", winID, "targetWindowId", targetID, "kind", req.Kind, "tabId", req.TabID)
+	logger.L.Info("re-attached detached window", "windowId", winID, "targetWindowId", targetID, "kind", req.Kind, "tabId", effectiveTabID)
 	return nil
 }
 
@@ -575,4 +711,14 @@ func (a *App) SetWindowTitleForWindow(windowID string, title string) {
 		return
 	}
 	a.windowMgr.setTitle(windowID, title)
+}
+
+// UpdateDetachedTabState records the latest edited tab/notebook snapshot and
+// dirty flag for a detached window so OS window close can auto-reattach it
+// without data loss (and app quit / orphan close can confirm unsaved edits).
+func (a *App) UpdateDetachedTabState(windowID string, title string, dirty bool, payload string) {
+	if a.windowMgr == nil {
+		return
+	}
+	a.windowMgr.updateDetachedTabState(windowID, title, dirty, payload)
 }

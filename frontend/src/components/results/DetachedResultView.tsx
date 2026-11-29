@@ -13,10 +13,10 @@ import {
   TableOutlined,
 } from "@ant-design/icons";
 import { OpenSQLInWorkspaceWindow } from "../../../bindings/thaw/internal/app/app";
-import { PickSaveExportFile, SaveBinaryFile, SaveFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
-import { deriveSheetName } from "../../utils/excelSheetName";
+import { exportResultToCsv, writeExcelWorkbook } from "../../utils/resultExport";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
+import { useGridStore } from "../../store/gridStore";
 import type { DetachedResultPayload } from "../../utils/detachedHandoff";
 import DetachedWindowBar from "../layout/DetachedWindowBar";
 import ResultGrid, { type ResultGridHandle } from "./ResultGrid";
@@ -50,55 +50,26 @@ export default function DetachedResultView({
 
   const { result, sql } = payload;
 
-  // ⌘G / Ctrl+G toggles in-grid search.
+  // ⌘F / Ctrl+F (no native menu conflict) and ⌘G / Ctrl+G open or advance in-grid search.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "f") {
         e.preventDefault();
-        setGridSearchOpen((prev) => !prev);
+        setGridSearchOpen(true);
+      } else if (key === "g") {
+        e.preventDefault();
+        if (gridSearchOpen) {
+          useGridStore.getState().nextMatch();
+        } else {
+          setGridSearchOpen(true);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  const exportCSV = async () => {
-    const escape = (v: unknown) => {
-      const s = v === null || v === undefined ? "" : String(v);
-      return s.includes(",") || s.includes('"') || s.includes("\n")
-        ? `"${s.replace(/"/g, '""')}"`
-        : s;
-    };
-    const csv =
-      result.columns.map(escape).join(",") +
-      "\n" +
-      result.rows.map((r) => r.map(escape).join(",")).join("\n");
-    const path = await PickSaveExportFile("results.csv", "csv");
-    if (!path) return;
-    try {
-      await SaveFile(path, csv);
-      message.success("Exported to CSV");
-    } catch (e) {
-      message.error(String(e));
-    }
-  };
-
-  const exportExcel = async () => {
-    const XLSX = await import("xlsx");
-    const wb = XLSX.utils.book_new();
-    const used = new Set<string>();
-    const ws = XLSX.utils.aoa_to_sheet([result.columns, ...result.rows]);
-    XLSX.utils.book_append_sheet(wb, ws, deriveSheetName(sql, 1, used));
-    const b64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" });
-    const path = await PickSaveExportFile("results.xlsx", "excel");
-    if (!path) return;
-    try {
-      await SaveBinaryFile(path, b64);
-      message.success("Exported to Excel");
-    } catch (e) {
-      message.error(String(e));
-    }
-  };
+  }, [gridSearchOpen]);
 
   const handleOpenSql = async () => {
     if (!sql.trim()) return;
@@ -172,7 +143,7 @@ export default function DetachedResultView({
         )}
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
-          <Tooltip title="Search Results (⌘G)">
+          <Tooltip title="Search Results (⌘F)">
             <Button
               type="text"
               size="small"
@@ -189,7 +160,7 @@ export default function DetachedResultView({
                   size="small"
                   icon={<FileTextOutlined style={{ fontSize: 11, color: "var(--text-muted)" }} />}
                   style={{ height: 18, padding: "0 4px", minWidth: 0 }}
-                  onClick={exportCSV}
+                  onClick={() => { void exportResultToCsv(result); }}
                 />
               </Tooltip>
               <Tooltip title="Export as Excel">
@@ -198,7 +169,7 @@ export default function DetachedResultView({
                   size="small"
                   icon={<FileExcelOutlined style={{ fontSize: 11, color: "var(--text-muted)" }} />}
                   style={{ height: 18, padding: "0 4px", minWidth: 0 }}
-                  onClick={exportExcel}
+                  onClick={() => { void writeExcelWorkbook([{ sql, index: 1, result }]); }}
                 />
               </Tooltip>
             </>

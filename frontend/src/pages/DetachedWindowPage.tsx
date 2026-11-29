@@ -18,6 +18,7 @@ import {
   type DetachedResultPayload,
   type DetachedTabPayload,
 } from "../utils/detachedHandoff";
+import { useQueryStore } from "../store/queryStore";
 import DetachedWindowBar from "../components/layout/DetachedWindowBar";
 import DetachedTabView from "../components/editor/DetachedTabView";
 import DetachedResultView from "../components/results/DetachedResultView";
@@ -25,11 +26,11 @@ import ERDiagramContent from "../components/er/ERDiagramContent";
 
 export default function DetachedWindowPage() {
   const [handoff, setHandoff] = useState<DetachedHandoff | null>(null);
+  const [tabPayload, setTabPayload] = useState<DetachedTabPayload | null>(null);
+  const [resultPayload, setResultPayload] = useState<DetachedResultPayload | null>(null);
+  const [erState, setErState] = useState<DetachedERDiagramPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reattaching, setReattaching] = useState(false);
-
-  // ER diagram live state (updated if user edits tables via ERDesigner or toggles schemas)
-  const [erState, setErState] = useState<DetachedERDiagramPayload | null>(null);
 
   useEffect(() => {
     const handoffId = getDetachedHandoffId();
@@ -41,13 +42,21 @@ export default function DetachedWindowPage() {
     fetchDetachedHandoff(handoffId)
       .then((h) => {
         if (!active) return;
-        setHandoff(h);
-        if (h.kind === "er-diagram") {
-          try {
+        try {
+          if (h.kind === "tab" || h.kind === "notebook") {
+            const parsed = JSON.parse(h.payload) as DetachedTabPayload;
+            // Seed queryStore BEFORE mounting DetachedTabView so no Zustand
+            // update ever runs during a render body.
+            useQueryStore.getState().replaceSingleTab(parsed.tab);
+            setTabPayload(parsed);
+          } else if (h.kind === "result") {
+            setResultPayload(JSON.parse(h.payload) as DetachedResultPayload);
+          } else if (h.kind === "er-diagram") {
             setErState(JSON.parse(h.payload) as DetachedERDiagramPayload);
-          } catch (e) {
-            setLoadError(`Invalid ER diagram handoff payload: ${String(e)}`);
           }
+          setHandoff(h);
+        } catch (e) {
+          setLoadError(`Invalid detached handoff payload: ${String(e)}`);
         }
       })
       .catch((e) => {
@@ -103,21 +112,11 @@ export default function DetachedWindowPage() {
     }
   };
 
-  if (handoff.kind === "tab" || handoff.kind === "notebook") {
-    let parsed: DetachedTabPayload;
-    try {
-      parsed = JSON.parse(handoff.payload) as DetachedTabPayload;
-    } catch (e) {
-      return (
-        <div style={{ padding: 24, height: "100vh", background: "var(--bg)" }}>
-          <Alert type="error" showIcon message="Invalid tab payload" description={String(e)} />
-        </div>
-      );
-    }
+  if ((handoff.kind === "tab" || handoff.kind === "notebook") && tabPayload) {
     return (
       <DetachedTabView
         sourceWindowId={handoff.sourceWindowId}
-        initialPayload={parsed}
+        initialPayload={tabPayload}
         reattaching={reattaching}
         onReattach={(latest) => {
           void doReattach(
@@ -131,25 +130,17 @@ export default function DetachedWindowPage() {
     );
   }
 
-  if (handoff.kind === "result") {
-    let parsed: DetachedResultPayload;
-    try {
-      parsed = JSON.parse(handoff.payload) as DetachedResultPayload;
-    } catch (e) {
-      return (
-        <div style={{ padding: 24, height: "100vh", background: "var(--bg)" }}>
-          <Alert type="error" showIcon message="Invalid result payload" description={String(e)} />
-        </div>
-      );
-    }
+  if (handoff.kind === "result" && resultPayload) {
     return (
       <DetachedResultView
         title={handoff.title}
         sourceWindowId={handoff.sourceWindowId}
-        payload={parsed}
+        payload={resultPayload}
         reattaching={reattaching}
         onReattach={() => {
-          void doReattach("result", handoff.title || parsed.title, parsed.sourceTabId ?? "", parsed);
+          // Pass "" for tabId: result windows never own or transfer a tabSession
+          // (resultPayload.sourceTabId is carried inside the payload for the frontend).
+          void doReattach("result", handoff.title || resultPayload.title, "", resultPayload);
         }}
       />
     );

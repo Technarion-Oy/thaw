@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"thaw/internal/session"
 )
 
 func TestHandoffStoreOneShotTTLAndConcurrency(t *testing.T) {
@@ -319,5 +321,202 @@ func TestWorkspaceRoutingSkipsDetachedWindowAndFolderDedup(t *testing.T) {
 	}
 	if reopenedFolderID == erWinID {
 		t.Fatalf("OpenFolderInNewWindow matched detached window %q instead of opening folder window", erWinID)
+	}
+}
+
+func TestClosingDetachedTabAutoReattachesAndGuardsUnsavedQuit(t *testing.T) {
+	a, mainWin, _, _ := newTestMultiWindowApp(t)
+
+	a.SyncWindowTabs(MainWindowID, []string{"tab-edit"})
+	a.tabSessions.Store("tab-edit", &tabSession{shared: true})
+
+	winID, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindTab),
+		Title:          "Draft Query",
+		SourceWindowID: MainWindowID,
+		TabID:          "tab-edit",
+		Dirty:          true,
+		Payload:        `{"tab":{"id":"tab-edit","sql":"SELECT 1"}}`,
+	})
+	if err != nil {
+		t.Fatalf("DetachWindow failed: %v", err)
+	}
+
+	// Simulate user editing the detached tab before clicking the OS close button.
+	a.UpdateDetachedTabState(winID, "Draft Query", true, `{"tab":{"id":"tab-edit","sql":"SELECT 999"}}`)
+
+	// OS close button (handleWindowClosing) must auto-reattach to main with the
+	// latest edits and keep tabSession alive.
+	if !a.windowMgr.handleWindowClosing(winID) {
+		t.Fatal("expected handleWindowClosing to succeed with auto-reattach")
+	}
+	if _, ok := a.tabSessions.Load("tab-edit"); !ok {
+		t.Fatal("expected tabSession to stay alive on OS-close auto-reattach")
+	}
+	if got := a.windowMgr.ownerOfTab("tab-edit"); got != MainWindowID {
+		t.Fatalf("ownerOfTab(tab-edit) = %q, want %q", got, MainWindowID)
+	}
+
+	var reattachEvt *WindowReattachPayload
+	for _, ev := range mainWin.snapshotEvents() {
+		if ev.name == "window:reattach" {
+			p := ev.data.(WindowReattachPayload)
+			reattachEvt = &p
+		}
+	}
+	if reattachEvt == nil {
+		t.Fatal("expected window:reattach event on main after OS close of detached tab")
+	}
+	h, err := a.TakeDetachedHandoff(reattachEvt.HandoffID)
+	if err != nil {
+		t.Fatalf("TakeDetachedHandoff failed: %v", err)
+	}
+	if !strings.Contains(h.Payload, "SELECT 999") {
+		t.Fatalf("auto-reattach payload = %q, want latest edit SELECT 999", h.Payload)
+	}
+
+	// Now detach again and verify:
+	// 1) handleShouldQuit prompts when a detached tab has unsaved changes.
+	// 2) If main closes first (no workspace window remains), closing the dirty
+	//    detached tab prompts before discarding.
+	winID2, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindTab),
+		Title:          "Unsaved Scratch",
+		SourceWindowID: MainWindowID,
+		TabID:          "tab-edit",
+		Dirty:          true,
+		Payload:        `{"tab":{"id":"tab-edit","sql":"SELECT 42"}}`,
+	})
+	if err != nil {
+		t.Fatalf("second DetachWindow failed: %v", err)
+	}
+
+	prompts := 0
+	a.confirmDialogFn = func(opts confirmDialogOpts) (string, error) {
+		prompts++
+		return "Cancel", nil
+	}
+	if a.windowMgr.handleShouldQuit() {
+		t.Fatal("expected handleShouldQuit to cancel when user declines dirty detached tab prompt")
+	}
+	if prompts != 1 {
+		t.Fatalf("expected 1 quit confirm prompt, got %d", prompts)
+	}
+
+	// Close main so no workspace window exists; closing dirty winID2 must prompt.
+	if !a.windowMgr.handleWindowClosing(MainWindowID) {
+		t.Fatal("expected main window to close")
+	}
+	if a.windowMgr.handleWindowClosing(winID2) {
+		t.Fatal("expected closing orphaned dirty detached tab to cancel when user declines prompt")
+	}
+	if prompts != 2 {
+		t.Fatalf("expected 2 total confirm prompts, got %d", prompts)
+	}
+
+	// Confirming closes cleanly.
+	a.confirmDialogFn = func(opts confirmDialogOpts) (string, error) {
+		return "Close anyway", nil
+	}
+	if !a.windowMgr.handleWindowClosing(winID2) {
+		t.Fatal("expected orphaned dirty detached tab to close when user confirms")
+	}
+}
+
+func TestResultReattachDoesNotReassignTabOwnershipOrBlockOnRunningQuery(t *testing.T) {
+	a, _, _, _ := newTestMultiWindowApp(t)
+
+	// Detach tab-1 into detached window tabWinID.
+	a.SyncWindowTabs(MainWindowID, []string{"tab-1"})
+	tabWinID, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindTab),
+		Title:          "Query 1",
+		SourceWindowID: MainWindowID,
+		TabID:          "tab-1",
+		Payload:        `{"tab":{"id":"tab-1","sql":"SELECT 1"}}`,
+	})
+	if err != nil {
+		t.Fatalf("DetachWindow(tab) failed: %v", err)
+	}
+
+	// Detach a result grid from tab-1 (referencing main as workspace source).
+	resWinID, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindResult),
+		Title:          "Results — Query 1",
+		SourceWindowID: MainWindowID,
+		TabID:          "tab-1", // must be ignored for result kind
+		Payload:        `{"title":"Results","sql":"SELECT 1","sourceTabId":"tab-1","result":{"columns":["A"],"rows":[[1]],"rowsAffected":1}}`,
+	})
+	if err != nil {
+		t.Fatalf("DetachWindow(result) failed: %v", err)
+	}
+	if got := a.windowMgr.ownerOfTab("tab-1"); got != tabWinID {
+		t.Fatalf("ownerOfTab(tab-1) after result detach = %q, want %q", got, tabWinID)
+	}
+
+	// Start a running query on tab-1 inside tabWinID.
+	a.tabSessions.Store("tab-1", &tabSession{shared: true, queryDone: make(chan struct{})})
+
+	// Re-attaching the result window MUST succeed even while tab-1 is running,
+	// and MUST NOT steal tabOwner["tab-1"] away from tabWinID!
+	if err := a.ReattachWindow(ReattachRequest{
+		WindowID:       resWinID,
+		TargetWindowID: MainWindowID,
+		Kind:           string(DetachedKindResult),
+		Title:          "Results — Query 1",
+		TabID:          "tab-1", // even if passed, Go ignores TabID for non-tab kinds
+		Payload:        `{"title":"Results","sql":"SELECT 1","sourceTabId":"tab-1","result":{"columns":["A"],"rows":[[1]],"rowsAffected":1}}`,
+	}); err != nil {
+		t.Fatalf("ReattachWindow(result) failed while source tab running: %v", err)
+	}
+	if got := a.windowMgr.ownerOfTab("tab-1"); got != tabWinID {
+		t.Fatalf("ownerOfTab(tab-1) after result re-attach = %q, want %q", got, tabWinID)
+	}
+}
+
+func TestDetachCascadeFromMaximizedSavedStateUsesDefaultSize(t *testing.T) {
+	a, _, created, createdMu := newTestMultiWindowApp(t)
+
+	if err := session.SaveWindowStateFor(detachedSessionKey(DetachedKindResult), session.WindowState{
+		X:         0,
+		Y:         0,
+		Width:     2560,
+		Height:    1440,
+		Maximized: true,
+	}); err != nil {
+		t.Fatalf("SaveWindowStateFor failed: %v", err)
+	}
+
+	win1, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindResult),
+		Title:          "Results 1",
+		SourceWindowID: MainWindowID,
+		Payload:        `{"result":{"columns":[],"rows":[],"rowsAffected":0}}`,
+	})
+	if err != nil {
+		t.Fatalf("first DetachWindow failed: %v", err)
+	}
+	win2, err := a.DetachWindow(DetachRequest{
+		Kind:           string(DetachedKindResult),
+		Title:          "Results 2",
+		SourceWindowID: MainWindowID,
+		Payload:        `{"result":{"columns":[],"rows":[],"rowsAffected":0}}`,
+	})
+	if err != nil {
+		t.Fatalf("second DetachWindow failed: %v", err)
+	}
+
+	createdMu.Lock()
+	w1 := created[win1]
+	w2 := created[win2]
+	createdMu.Unlock()
+
+	if !w1.opts.maximized {
+		t.Errorf("first detached window expected maximized=true, got false")
+	}
+	defW, defH := defaultDetachedWindowSize(DetachedKindResult)
+	if w2.opts.maximized || w2.opts.width != defW || w2.opts.height != defH {
+		t.Errorf("second detached window opts = (%dx%d maximized=%v), want default (%dx%d maximized=false)",
+			w2.opts.width, w2.opts.height, w2.opts.maximized, defW, defH)
 	}
 }

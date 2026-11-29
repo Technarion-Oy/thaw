@@ -82,6 +82,11 @@ type windowRecord struct {
 	workdirOverridden bool
 	sourceWindowID    string
 	detachKind        DetachedKind
+	latestTabID       string
+	latestTitle       string
+	latestPayload     string
+	dirty             bool
+	reattached        bool
 	fsWatcher         *filesystem.Watcher
 	tabs              map[string]struct{}
 	stateSaved        bool
@@ -730,11 +735,14 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 
 	if !wm.quitting.Load() {
 		wm.mu.RLock()
-		_, exists := wm.windows[windowID]
+		rec, exists := wm.windows[windowID]
 		multi := len(wm.windows) > 1
+		isDetachedTab := exists && rec.mode == WindowModeDetached && kindOwnsTabSession(rec.detachKind) && !rec.reattached
+		isDirtyDetached := isDetachedTab && rec.dirty
 		wm.mu.RUnlock()
 
-		if exists && wm.isQueryRunningForWindow(windowID) {
+		running := exists && wm.isQueryRunningForWindow(windowID)
+		if running {
 			msg := "A query is currently running. Close anyway?"
 			if multi {
 				msg = "A query is currently running in this window. Close anyway?"
@@ -749,12 +757,47 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 			if err != nil || result != "Close anyway" {
 				return false
 			}
+		} else if isDetachedTab {
+			// Closing a detached SQL/code tab or notebook window via the OS close
+			// button hands its latest state and live session/kernel back to a
+			// workspace window instead of silently discarding edits.
+			if wm.tryAutoReattachDetachedTab(windowID) {
+				wm.cleanupWindow(windowID)
+				return true
+			}
+			// No workspace window is open to receive the tab: prompt before
+			// discarding unsaved changes or non-empty scratch work.
+			if isDirtyDetached {
+				result, err := wm.app.confirmDialog(confirmDialogOpts{
+					title:         "Unsaved changes",
+					message:       "This detached tab has unsaved changes and no workspace window is open to re-attach into. Close anyway?",
+					buttons:       []string{"Close anyway", "Cancel"},
+					defaultButton: "Cancel",
+					cancelButton:  "Cancel",
+				})
+				if err != nil || result != "Close anyway" {
+					return false
+				}
+			}
 		}
 	}
 
 	wm.saveWindowStateOnce(windowID)
 	wm.cleanupWindow(windowID)
 	return true
+}
+
+// hasDirtyDetachedTab reports whether any open detached tab/notebook window has
+// unsaved edits or scratch work that would be lost on app quit.
+func (wm *WindowManager) hasDirtyDetachedTab() bool {
+	wm.mu.RLock()
+	defer wm.mu.RUnlock()
+	for _, rec := range wm.windows {
+		if rec.mode == WindowModeDetached && kindOwnsTabSession(rec.detachKind) && !rec.reattached && rec.dirty {
+			return true
+		}
+	}
+	return false
 }
 
 // handleShouldQuit runs inside Wails's app-level ShouldQuit hook (e.g. Cmd+Q or
@@ -775,6 +818,18 @@ func (wm *WindowManager) handleShouldQuit() bool {
 			cancelButton:  "Cancel",
 		})
 		if err != nil || result != "Close anyway" {
+			return false
+		}
+	}
+	if wm.hasDirtyDetachedTab() {
+		result, err := wm.app.confirmDialog(confirmDialogOpts{
+			title:         "Unsaved changes",
+			message:       "One or more detached tab windows have unsaved changes that will not be restored after quitting. Quit anyway?",
+			buttons:       []string{"Quit anyway", "Cancel"},
+			defaultButton: "Cancel",
+			cancelButton:  "Cancel",
+		})
+		if err != nil || result != "Quit anyway" {
 			return false
 		}
 	}

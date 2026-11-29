@@ -38,6 +38,7 @@ export default function ERDiagramModal({
         title: `ER Diagram — ${database}`,
         sourceWindowId: getWindowId(),
         tabId: "",
+        dirty: false,
         payload: JSON.stringify(payload),
       });
       onClose();

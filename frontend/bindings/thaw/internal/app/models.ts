@@ -102,6 +102,7 @@ export interface DetachRequest {
     "title": string;
     "sourceWindowId": string;
     "tabId": string;
+    "dirty": boolean;
     "payload": string;
 }
 

@@ -81,7 +81,8 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/store/gridStore.ts",
         "frontend/src/store/queryStore.ts",
         "frontend/src/utils/excelSheetName.ts",
-        "frontend/src/utils/openFileInTab.ts"
+        "frontend/src/utils/openFileInTab.ts",
+        "frontend/src/utils/resultExport.ts"
       ],
       "description": "Proprietary SQL tokenizer, syntax validation, and Monaco editor UI components."
     },

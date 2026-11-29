@@ -168,6 +168,15 @@ export function TakeDetachedHandoff(handoffID: string): $CancellablePromise<$mod
 }
 
 /**
+ * UpdateDetachedTabState records the latest edited tab/notebook snapshot and
+ * dirty flag for a detached window so OS window close can auto-reattach it
+ * without data loss (and app quit / orphan close can confirm unsaved edits).
+ */
+export function UpdateDetachedTabState(windowID: string, title: string, dirty: boolean, payload: string): $CancellablePromise<void> {
+    return $Call.ByID(1164086883, windowID, title, dirty, payload);
+}
+
+/**
  * WriteShellForWindow sends data (keystrokes) to windowID's running shell stdin.
  */
 export function WriteShellForWindow(windowID: string, data: string): $CancellablePromise<void> {
