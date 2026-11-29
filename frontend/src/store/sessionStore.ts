@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { create } from "zustand";
-import { ListDatabases, ListSchemas } from "../../bindings/thaw/internal/app/app";
+import { ListDatabases, ListSchemas } from "../../bindings/thaw/internal/app/objectsservice";
 import {
   GetSessionContext,
   ListAvailableRoles,

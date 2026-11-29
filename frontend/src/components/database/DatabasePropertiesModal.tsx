@@ -10,11 +10,10 @@ import {
   GetObjectProperties,
   AlterDatabase,
   GetDatabaseParameters,
-  ListExternalVolumes,
-  ListIntegrations,
   ListUserDatabases,
   ListEventTables,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListExternalVolumes, ListIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import { ListComputePools, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagsRow from "../shared/TagsRow";

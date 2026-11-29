@@ -5,11 +5,10 @@ Reusable patterns used throughout Thaw. Per-module specifics live in each folder
 ## Adding a Go → frontend IPC method
 
 1. Add a public method to the bound service struct matching its domain in `internal/app/<domain>.go`:
-   - Extracted domain services: `*FilesystemService` (`filesystem.go`), `*GitService` (`git.go`), `*SettingsService` (`config.go`, `logprefs.go`, `secrets.go`), `*AIService` (`ai.go`), `*MCPService` (`mcp.go`, `editorcontext.go`, `openform.go`), `*UpdaterService` (`updater.go`), `*ConnectionService` (`connection.go`, `profiles.go`, `session.go`, `mfaprompt.go`), `*QueryService` (`query.go`, `querylog.go`), `*SnowparkService` (`snowpark.go`, `notebook_native.go`), `*MigrationService` (`migration.go`), `*ERDesignerService` (`erdesigner.go`).
-   - Object-browser/admin domains not yet extracted (e.g. `objects.go`, `warehouse.go`): `*App`.
-   - Keep `app.go` for the `App` struct, lifecycle, and shared tab-session plumbing; `run.go`, `menu.go`, `runtime.go`, and `events.go` hold Wails wiring, native menu, runtime helpers, and typed event registration.
+   - Domain services: `*FilesystemService` (`filesystem.go`), `*GitService` (`git.go`), `*SettingsService` (`config.go`, `logprefs.go`, `secrets.go`), `*AIService` (`ai.go`), `*MCPService` (`mcp.go`, `editorcontext.go`, `openform.go`), `*UpdaterService` (`updater.go`), `*ConnectionService` (`connection.go`, `profiles.go`, `session.go`, `mfaprompt.go`), `*QueryService` (`query.go`, `querylog.go`), `*SnowparkService` (`snowpark.go`, `notebook_native.go`), `*MigrationService` (`migration.go`), `*ERDesignerService` (`erdesigner.go`), `*ObjectsService` (`objects.go`, `parameters.go`, `fnmeta.go`, `table.go`, `stage.go`, `tasks.go`, …), `*DDLService` (`ddlexport.go`, `builders.go`, `sqlformat.go`), `*AccountService` (`users.go`, `warehouse.go`, `integrations.go`, `backup.go`), `*PolicyService` (`tag.go`, `*policy.go`), `*ContainerService` (`computepool.go`, `service.go`, `imagerepository.go`, `gateway.go`, `snapshot.go`).
+   - Core desktop shell (`*App`): `app.go` (lifecycle, metadata, shared connection/tab-session plumbing), `license.go` (license gate), `shell.go` (embedded terminal PTY). `run.go`, `menu.go`, `runtime.go`, and `events.go` hold Wails wiring, native menu, runtime helpers, and typed event registration.
 2. Run `wails3 generate bindings -ts -i -clean=true` to regenerate `frontend/bindings/`.
-3. Import from `"../../../bindings/thaw/internal/app/<service>"` in the component (e.g. `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, or `app`).
+3. Import from `"../../../bindings/thaw/internal/app/<service>"` in the component (e.g. `objectsservice`, `ddlservice`, `accountservice`, `policyservice`, `containerservice`, `connectionservice`, `queryservice`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, or `app`).
 
 ## Thin-delegator pattern
 
@@ -17,9 +16,10 @@ Bound IPC methods in `internal/app/` should be **thin delegators**: a nil-check,
 
 ```go
 // internal/app/warehouse.go — thin delegator
-func (a *App) GetWarehouseMeteringHistory(wh, start, end string) ([]warehouse.WarehouseMeteringRow, error) {
-    if a.client == nil { return nil, apperrors.ErrNotConnected }
-    return warehouse.GetMeteringHistory(a.ctx, a.client, wh, start, end)
+func (s *AccountService) GetWarehouseMeteringHistory(wh, start, end string) ([]warehouse.WarehouseMeteringRow, error) {
+    client := s.app.currentClient()
+    if client == nil { return nil, apperrors.ErrNotConnected }
+    return warehouse.GetMeteringHistory(s.app.fctx(FeatureWarehouses), client, wh, start, end)
 }
 ```
 

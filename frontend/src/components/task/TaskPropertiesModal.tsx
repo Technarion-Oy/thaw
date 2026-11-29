@@ -9,7 +9,8 @@ import {
   ClockCircleOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   PlayCircleOutlined, PauseCircleOutlined, PlusOutlined, DeleteOutlined, FlagOutlined, SearchOutlined, HistoryOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterTask, ListNotificationIntegrations, ListFinalizableTasks, TaskHasChildren, GetTaskStatuses, SuspendTaskList, ResumeTaskList } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterTask, ListFinalizableTasks, TaskHasChildren, GetTaskStatuses, SuspendTaskList, ResumeTaskList } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListNotificationIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import CreateTaskModal from "./CreateTaskModal";
 import TaskHistoryModal from "./TaskHistoryModal";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

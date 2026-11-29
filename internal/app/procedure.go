@@ -18,13 +18,13 @@ import (
 // The caller is responsible for correct SQL quoting inside the clause; this method
 // double-quotes the procedure identifier and interpolates args into the signature
 // parentheses.
-func (a *App) AlterProcedure(database, schema, name, args, clause string) error {
-	client := a.currentClient()
+func (s *ObjectsService) AlterProcedure(database, schema, name, args, clause string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("ALTER PROCEDURE %s.%s.%s(%s) %s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args, clause)
-	_, err := client.Execute(a.fctx(FeatureObjectEditor), sql)
+	_, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	return err
 }

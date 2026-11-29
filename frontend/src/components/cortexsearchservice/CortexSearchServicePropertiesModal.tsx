@@ -12,7 +12,7 @@ import {
   PauseCircleOutlined, PlayCircleOutlined, SyncOutlined, DownOutlined,
   PlusOutlined, DeleteOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterCortexSearchService, FormatCortexSearchAttributes } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterCortexSearchService, FormatCortexSearchAttributes } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

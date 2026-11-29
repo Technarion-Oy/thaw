@@ -3,7 +3,8 @@
 // @thaw-domain: Schema Migration
 
 import { create } from "zustand";
-import { GetObjectDDL, GetRoleDDL, GetWarehouseDDL } from "../../bindings/thaw/internal/app/app";
+import { GetObjectDDL } from "../../bindings/thaw/internal/app/objectsservice";
+import { GetRoleDDL, GetWarehouseDDL } from "../../bindings/thaw/internal/app/accountservice";
 import { ReadFile } from "../../bindings/thaw/internal/app/filesystemservice";
 import { useQueryStore } from "./queryStore";
 import { kindSupportsDdl } from "../utils/objectDdl";

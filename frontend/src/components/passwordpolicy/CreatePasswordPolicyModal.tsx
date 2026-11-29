@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { Form, Input, InputNumber, Typography, Row, Col } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
-import { BuildCreatePasswordPolicySql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreatePasswordPolicySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

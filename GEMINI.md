@@ -114,11 +114,11 @@ thaw/
 ├── internal/
 │   ├── app/             # Wails-bound services (package app) — thin delegators.
 │   │                    #   app.go=App shell+lifecycle, run.go=application.New wiring, menu.go=native menu,
-│   │                    #   runtime.go=Wails v3 helpers, events.go=typed events; domain services
+│   │                    #   runtime.go=Wails v3 helpers, events.go=typed events; 16 domain services
 │   │                    #   (FilesystemService, GitService, SettingsService, AIService, MCPService,
 │   │                    #   UpdaterService, ConnectionService, QueryService, SnowparkService,
-│   │                    #   MigrationService, ERDesignerService) + remaining *App <domain>.go bindings.
-│   │                    #   See internal/app/README.md.
+│   │                    #   MigrationService, ERDesignerService, ObjectsService, DDLService,
+│   │                    #   AccountService, PolicyService, ContainerService). See internal/app/README.md.
 │   ├── snowflake/       # gosnowflake driver wrapper, pool, object-cache, datatypes, collations, result helpers
 │   ├── objectkind/      # canonical object-kind registry (leaf pkg); generates frontend/src/generated/objectKinds.ts
 │   ├── sqltok/          # single-pass Snowflake SQL tokenizer & splitter (leaf pkg)
@@ -137,7 +137,7 @@ thaw/
         └── generated/   # Go-generated TS artifacts (objectKinds.ts, snowflakeDataTypes.ts — DO NOT EDIT)
 ```
 
-**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages.
+**IPC flow**: component → `bindings/thaw/internal/app/<service>.ts` (`app`, `filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, `objectsservice`, `ddlservice`, `accountservice`, `policyservice`, `containerservice`) or `bindings/thaw/internal/sqleditor/service.ts` → `@wailsio/runtime` → Go methods on bound services → `internal/` domain packages.
 
 ---
 

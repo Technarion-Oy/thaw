@@ -12,13 +12,8 @@ import {
   Tooltip,
 } from "antd";
 import { PlusOutlined, DeleteOutlined, CopyOutlined } from "@ant-design/icons";
-import {
-  ListDatabases,
-  ListExternalVolumes,
-  ListIntegrations,
-  ExecDDL,
-  GetDatabaseRetentionDays,
-} from "../../../bindings/thaw/internal/app/app";
+import { ListDatabases, ExecDDL, GetDatabaseRetentionDays } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListExternalVolumes, ListIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";

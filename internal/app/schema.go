@@ -16,13 +16,13 @@ import (
 // "ENABLE MANAGED ACCESS", or "RENAME TO <db>.<new>". The caller is responsible
 // for correct SQL quoting inside the clause; this method only double-quotes the
 // schema identifier.
-func (a *App) AlterSchema(database, schema, clause string) error {
-	client := a.currentClient()
+func (s *ObjectsService) AlterSchema(database, schema, clause string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("ALTER SCHEMA %s %s", snowflake.Qualify(database, schema), clause)
-	_, err := client.Execute(a.fctx(FeatureObjectBrowser), sql)
+	_, err := client.Execute(s.app.fctx(FeatureObjectBrowser), sql)
 	return err
 }
 
@@ -33,12 +33,12 @@ func (a *App) AlterSchema(database, schema, clause string) error {
 // QueryResult is returned (key / value / default / level / … columns) so the
 // caller can pick out the parameters it cares about without the backend pinning
 // a fixed shape.
-func (a *App) GetSchemaParameters(database, schema string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) GetSchemaParameters(database, schema string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("SHOW PARAMETERS IN SCHEMA %s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema))
-	return client.Execute(a.fctx(FeatureObjectBrowser), sql)
+	return client.Execute(s.app.fctx(FeatureObjectBrowser), sql)
 }

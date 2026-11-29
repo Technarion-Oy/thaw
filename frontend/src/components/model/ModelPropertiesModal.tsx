@@ -11,7 +11,7 @@ import {
   RobotOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined,
   PlusOutlined, MoreOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterModel, ListModelVersions } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterModel, ListModelVersions } from "../../../bindings/thaw/internal/app/objectsservice";
 import ModelSourcePicker, { type ModelSourceValue } from "./ModelSourcePicker";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

@@ -5,7 +5,8 @@ import {
   Modal, Form, Input, DatePicker, Space, Typography, Button, Alert,
 } from "antd";
 import { SyncOutlined } from "@ant-design/icons";
-import { BuildRefreshPipeSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildRefreshPipeSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as pipe from "../../../bindings/thaw/internal/pipe/models";
 import dayjs from "dayjs";
 

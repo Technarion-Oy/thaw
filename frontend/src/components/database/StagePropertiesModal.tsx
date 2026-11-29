@@ -9,10 +9,8 @@ import {
   InboxOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   SyncOutlined, SearchOutlined,
 } from "@ant-design/icons";
-import {
-  GetObjectProperties, ListIntegrations, AlterStage,
-  ListFileFormats,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterStage, ListFileFormats } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

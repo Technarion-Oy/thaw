@@ -17,13 +17,8 @@ import {
   Typography,
 } from "antd";
 import { FolderOpenOutlined, LinkOutlined } from "@ant-design/icons";
-import {
-  CreateDbtProject,
-  GetDatabaseCrossDeps,
-  GetSchemaCrossDeps,
-  ListDatabases,
-  ListUserSchemas,
-} from "../../../bindings/thaw/internal/app/app";
+import { CreateDbtProject, ListDatabases, ListUserSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
+import { GetDatabaseCrossDeps, GetSchemaCrossDeps } from "../../../bindings/thaw/internal/app/ddlservice";
 import { GetGitConfig } from "../../../bindings/thaw/internal/app/gitservice";
 import { ListDirectory, PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as dbt from "../../../bindings/thaw/internal/dbt/models";

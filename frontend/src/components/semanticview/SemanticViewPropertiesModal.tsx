@@ -14,13 +14,13 @@ import {
   GetObjectProperties,
   AlterSemanticView,
   ExecDDL,
-  BuildAddSemanticViewMaterializationSql,
   DescribeSemanticView,
   ListSemanticDimensions,
   ListSemanticFacts,
   ListSemanticMetrics,
   ListSemanticDimensionsForMetric,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildAddSemanticViewMaterializationSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

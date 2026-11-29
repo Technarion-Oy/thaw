@@ -7,7 +7,7 @@ import { ConfirmSwitch } from "./ConfirmSwitch";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type * as table from "../../../bindings/thaw/internal/table/models";
-import { GetTableSettings, AlterTableProperty, AlterTable, GetObjectParameters } from "../../../bindings/thaw/internal/app/app";
+import { GetTableSettings, AlterTableProperty, AlterTable, GetObjectParameters } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import { q1, opts, EditRow, SelectRow, ActionRow } from "../shared/PropertyRows";

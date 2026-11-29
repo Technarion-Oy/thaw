@@ -12,6 +12,18 @@ import (
 	"thaw/internal/users"
 )
 
+// AccountService exposes account-level administration IPC (users, key-pair
+// generation, roles, warehouses, integrations, and backup policies/sets) as a
+// Wails-bound service.
+type AccountService struct {
+	app *App
+}
+
+// NewAccountService creates an AccountService backed by app.
+func NewAccountService(app *App) *AccountService {
+	return &AccountService{app: app}
+}
+
 // accountLevelFuncDatabase picks a database to host an INFORMATION_SCHEMA table
 // function call for an account-level object (USER): the session's current
 // database, or any accessible database when none is selected — common for admins
@@ -36,64 +48,64 @@ func accountLevelFuncDatabase(ctx context.Context, client *snowflake.Client) (st
 
 // ListUsers returns all users visible to the current role.
 // Returns an error if the role lacks the required privilege.
-func (a *App) ListUsers() ([]snowflake.SnowflakeUser, error) {
-	client := a.currentClient()
+func (s *AccountService) ListUsers() ([]snowflake.SnowflakeUser, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListUsers(a.fctx(FeatureUsersRoles))
+	return client.ListUsers(s.app.fctx(FeatureUsersRoles))
 }
 
 // GetUserDDL returns a CREATE USER DDL statement for the given user.
-func (a *App) GetUserDDL(name string) (string, error) {
-	client := a.currentClient()
+func (s *AccountService) GetUserDDL(name string) (string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	return client.GetUserDDL(a.fctx(FeatureUsersRoles), name)
+	return client.GetUserDDL(s.app.fctx(FeatureUsersRoles), name)
 }
 
 // AlterUserProperty applies a single SET/UNSET property change to a user.
 // property must be one of the keys documented on users.BuildAlterUserPropertySQL
 // (loginName, email, defaultWarehouse, minsToBypassMfa, type, …); an empty
 // value UNSETs the property where Snowflake allows it.
-func (a *App) AlterUserProperty(name, property, value string) error {
-	client := a.currentClient()
+func (s *AccountService) AlterUserProperty(name, property, value string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.AlterProperty(a.fctx(FeatureUsersRoles), client, name, property, value)
+	return users.AlterProperty(s.app.fctx(FeatureUsersRoles), client, name, property, value)
 }
 
 // ResetUserPassword runs ALTER USER … RESET PASSWORD and returns Snowflake's
 // status message, which carries the generated single-use password reset URL the
 // admin must relay to the user. Each call issues a fresh one-time link.
-func (a *App) ResetUserPassword(name string) (string, error) {
-	client := a.currentClient()
+func (s *AccountService) ResetUserPassword(name string) (string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	return users.ResetPassword(a.fctx(FeatureUsersRoles), client, name)
+	return users.ResetPassword(s.app.fctx(FeatureUsersRoles), client, name)
 }
 
 // RenameUser runs ALTER USER … RENAME TO. newName is typed free-hand (bare names
 // fold; a name needing quoting must be typed quoted).
-func (a *App) RenameUser(name, newName string) error {
-	client := a.currentClient()
+func (s *AccountService) RenameUser(name, newName string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.Rename(a.fctx(FeatureUsersRoles), client, name, newName)
+	return users.Rename(s.app.fctx(FeatureUsersRoles), client, name, newName)
 }
 
 // AbortAllUserQueries runs ALTER USER … ABORT ALL QUERIES, canceling every
 // running and queued query for the user across all sessions.
-func (a *App) AbortAllUserQueries(name string) error {
-	client := a.currentClient()
+func (s *AccountService) AbortAllUserQueries(name string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.AbortAllQueries(a.fctx(FeatureUsersRoles), client, name)
+	return users.AbortAllQueries(s.app.fctx(FeatureUsersRoles), client, name)
 }
 
 // ListUserMfaMethods returns the MFA methods enrolled for the given user via
@@ -103,45 +115,45 @@ func (a *App) AbortAllUserQueries(name string) error {
 // RemoveUserMfaMethod, not the factor `type`. The FOR USER clause requires the
 // ACCOUNTADMIN role; the privilege error surfaces to the UI rather than being
 // pre-checked.
-func (a *App) ListUserMfaMethods(name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *AccountService) ListUserMfaMethods(name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	query := fmt.Sprintf("SHOW MFA METHODS FOR USER %s", snowflake.QuoteIdent(name))
-	return client.QuerySingle(a.fctx(FeatureUsersRoles), query)
+	return client.QuerySingle(s.app.fctx(FeatureUsersRoles), query)
 }
 
 // RemoveUserMfaMethod runs ALTER USER … REMOVE MFA METHOD <method>. method is the
 // system-generated identifier from the `name` column of ListUserMfaMethods (not
 // the factor type).
-func (a *App) RemoveUserMfaMethod(name, method string) error {
-	client := a.currentClient()
+func (s *AccountService) RemoveUserMfaMethod(name, method string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.RemoveMfaMethod(a.fctx(FeatureUsersRoles), client, name, method)
+	return users.RemoveMfaMethod(s.app.fctx(FeatureUsersRoles), client, name, method)
 }
 
 // SetUserPolicy runs ALTER USER … SET { AUTHENTICATION | PASSWORD | SESSION }
 // POLICY <policy_name> [ FORCE ]. kind is the policy kind; force detaches any
 // same-kind policy already attached before attaching the new one.
-func (a *App) SetUserPolicy(name, kind, policyName string, force bool) error {
-	client := a.currentClient()
+func (s *AccountService) SetUserPolicy(name, kind, policyName string, force bool) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.SetPolicy(a.fctx(FeatureUsersRoles), client, name, kind, policyName, force)
+	return users.SetPolicy(s.app.fctx(FeatureUsersRoles), client, name, kind, policyName, force)
 }
 
 // UnsetUserPolicy runs ALTER USER … UNSET { AUTHENTICATION | PASSWORD | SESSION }
 // POLICY.
-func (a *App) UnsetUserPolicy(name, kind string) error {
-	client := a.currentClient()
+func (s *AccountService) UnsetUserPolicy(name, kind string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.UnsetPolicy(a.fctx(FeatureUsersRoles), client, name, kind)
+	return users.UnsetPolicy(s.app.fctx(FeatureUsersRoles), client, name, kind)
 }
 
 // GetUserTagReferences returns the tags applied directly to the given user via
@@ -160,12 +172,12 @@ func (a *App) UnsetUserPolicy(name, kind string) error {
 // hosts the call. When no database is accessible at all an error is returned —
 // the caller treats that (and any other failure) as "no tags shown" and still
 // allows SET/UNSET TAG.
-func (a *App) GetUserTagReferences(name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *AccountService) GetUserTagReferences(name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	ctx := a.fctx(FeatureUsersRoles)
+	ctx := s.app.fctx(FeatureUsersRoles)
 	db, err := accountLevelFuncDatabase(ctx, client)
 	if err != nil {
 		return nil, err
@@ -194,12 +206,12 @@ func (a *App) GetUserTagReferences(name string) (*snowflake.QueryResult, error) 
 // report attached policies, so this table function is the immediate-consistency
 // source. Any failure is treated by the UI as "no policies shown" while SET/UNSET
 // still work.
-func (a *App) GetUserPolicyReferences(name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *AccountService) GetUserPolicyReferences(name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	ctx := a.fctx(FeatureUsersRoles)
+	ctx := s.app.fctx(FeatureUsersRoles)
 	db, err := accountLevelFuncDatabase(ctx, client)
 	if err != nil {
 		return nil, err
@@ -213,48 +225,48 @@ func (a *App) GetUserPolicyReferences(name string) (*snowflake.QueryResult, erro
 }
 
 // SetUserTags runs ALTER USER … SET TAG <t1> = '<v1>' [ , … ].
-func (a *App) SetUserTags(name string, tags []users.TagPair) error {
-	client := a.currentClient()
+func (s *AccountService) SetUserTags(name string, tags []users.TagPair) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.SetTags(a.fctx(FeatureUsersRoles), client, name, tags)
+	return users.SetTags(s.app.fctx(FeatureUsersRoles), client, name, tags)
 }
 
 // UnsetUserTags runs ALTER USER … UNSET TAG <t1> [ , … ].
-func (a *App) UnsetUserTags(name string, tagNames []string) error {
-	client := a.currentClient()
+func (s *AccountService) UnsetUserTags(name string, tagNames []string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.UnsetTags(a.fctx(FeatureUsersRoles), client, name, tagNames)
+	return users.UnsetTags(s.app.fctx(FeatureUsersRoles), client, name, tagNames)
 }
 
 // AddUserDelegatedAuth runs ALTER USER … ADD DELEGATED AUTHORIZATION OF ROLE
 // <role> TO SECURITY INTEGRATION <integration>.
-func (a *App) AddUserDelegatedAuth(name, role, integration string) error {
-	client := a.currentClient()
+func (s *AccountService) AddUserDelegatedAuth(name, role, integration string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.AddDelegatedAuth(a.fctx(FeatureUsersRoles), client, name, role, integration)
+	return users.AddDelegatedAuth(s.app.fctx(FeatureUsersRoles), client, name, role, integration)
 }
 
 // RemoveUserDelegatedAuth runs ALTER USER … REMOVE DELEGATED … FROM SECURITY
 // INTEGRATION <integration>. An empty role removes every delegated authorization
 // for the integration (the AUTHORIZATIONS form); a role removes just that one.
-func (a *App) RemoveUserDelegatedAuth(name, role, integration string) error {
-	client := a.currentClient()
+func (s *AccountService) RemoveUserDelegatedAuth(name, role, integration string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return users.RemoveDelegatedAuth(a.fctx(FeatureUsersRoles), client, name, role, integration)
+	return users.RemoveDelegatedAuth(s.app.fctx(FeatureUsersRoles), client, name, role, integration)
 }
 
 // CheckAvailableKeyTools returns the list of available key generation methods.
 // "go" (Go built-in crypto) is always present. "openssl" and "ssh-keygen" are
 // included only when their executables are found on PATH.
-func (a *App) CheckAvailableKeyTools() []string {
+func (s *AccountService) CheckAvailableKeyTools() []string {
 	return keypair.CheckAvailableKeyTools()
 }
 
@@ -264,6 +276,6 @@ func (a *App) CheckAvailableKeyTools() []string {
 // Registering the generated public key with a user goes through
 // AlterUserProperty(name, "rsaPublicKey"|"rsaPublicKey2", value) — one tested SQL
 // builder in internal/users — so there is no separate set-public-key IPC.
-func (a *App) GenerateKeyPair(method, privateKeyPath, passphrase string) (keypair.KeyPairResult, error) {
+func (s *AccountService) GenerateKeyPair(method, privateKeyPath, passphrase string) (keypair.KeyPairResult, error) {
 	return keypair.GenerateKeyPair(method, privateKeyPath, passphrase)
 }

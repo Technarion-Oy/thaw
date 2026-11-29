@@ -18,14 +18,14 @@ import (
 // always have at least one argument. The caller is responsible for correct SQL
 // quoting inside the clause; this method only double-quotes the function
 // identifier and interpolates args into the signature parentheses.
-func (a *App) AlterDataMetricFunction(database, schema, name, args, clause string) error {
-	client := a.currentClient()
+func (s *ObjectsService) AlterDataMetricFunction(database, schema, name, args, clause string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("ALTER FUNCTION %s.%s.%s(%s) %s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args, clause)
-	_, err := client.Execute(a.fctx(FeatureObjectEditor), sql)
+	_, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	return err
 }
 
@@ -36,14 +36,14 @@ func (a *App) AlterDataMetricFunction(database, schema, name, args, clause strin
 // argument signature that resolves the overload (e.g. "TABLE(NUMBER)"). The raw
 // QueryResult is returned (property / value columns) so the caller can render
 // every row without the backend pinning a fixed shape.
-func (a *App) DescribeDataMetricFunction(database, schema, name, args string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) DescribeDataMetricFunction(database, schema, name, args string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("DESCRIBE FUNCTION %s.%s.%s(%s)",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args)
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }
 
 // GetDataMetricFunctionReferences returns the tables and views the given data
@@ -56,8 +56,8 @@ func (a *App) DescribeDataMetricFunction(database, schema, name, args string) (*
 // renders the result on demand and treats an error as "no associations
 // available". The raw QueryResult is returned so the caller can render every
 // column without the backend pinning a fixed shape.
-func (a *App) GetDataMetricFunctionReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) GetDataMetricFunctionReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -67,5 +67,5 @@ func (a *App) GetDataMetricFunctionReferences(database, schema, name string) (*s
 			"WHERE metric_database_name = '%s' AND metric_schema_name = '%s' AND metric_name = '%s' "+
 			"ORDER BY ref_database_name, ref_schema_name, ref_entity_name",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }

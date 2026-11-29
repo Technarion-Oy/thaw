@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { Alert, Form, Input, Modal } from "antd";
-import { UndropSnapshot } from "../../../bindings/thaw/internal/app/app";
+import { UndropSnapshot } from "../../../bindings/thaw/internal/app/containerservice";
 import { friendlyError } from "../common/errors";
 
 interface Props {

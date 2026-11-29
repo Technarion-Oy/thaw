@@ -11,6 +11,19 @@ import (
 	"thaw/internal/tag"
 )
 
+// PolicyService exposes Snowflake governance policy and tag management IPC
+// (tags, masking, row-access, aggregation, projection, join, privacy, storage
+// lifecycle, password, session, authentication, and packages policies) as a
+// Wails-bound service.
+type PolicyService struct {
+	app *App
+}
+
+// NewPolicyService creates a PolicyService backed by app.
+func NewPolicyService(app *App) *PolicyService {
+	return &PolicyService{app: app}
+}
+
 // maxTagReferenceRows caps the account-wide TAG_REFERENCES scan used by the
 // centralized Tag Management view. ACCOUNT_USAGE.TAG_REFERENCES can hold a very
 // large number of rows; the cap keeps the read bounded and the result is
@@ -23,8 +36,8 @@ const maxTagReferenceRows = 10000
 // "UNSET ALLOWED_VALUES", "SET MASKING POLICY <policy>", or "UNSET MASKING
 // POLICY <policy>". The caller is responsible for correct SQL quoting inside the
 // clause; this method only double-quotes the tag identifier.
-func (a *App) AlterTag(database, schema, name, clause string) error {
-	return a.alterObject("TAG", database, schema, name, clause)
+func (s *PolicyService) AlterTag(database, schema, name, clause string) error {
+	return s.app.alterObject("TAG", database, schema, name, clause)
 }
 
 // GetTagReferences returns the objects and columns to which the given tag is
@@ -33,8 +46,8 @@ func (a *App) AlterTag(database, schema, name, clause string) error {
 // the SNOWFLAKE database) and has propagation latency, so newly-applied tags may
 // not appear immediately. Rows with a non-null OBJECT_DELETED are excluded so
 // only live references are returned.
-func (a *App) GetTagReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetTagReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -44,7 +57,7 @@ func (a *App) GetTagReferences(database, schema, name string) (*snowflake.QueryR
 			"WHERE TAG_DATABASE = '%s' AND TAG_SCHEMA = '%s' AND TAG_NAME = '%s' AND OBJECT_DELETED IS NULL "+
 			"ORDER BY OBJECT_DATABASE, OBJECT_SCHEMA, OBJECT_NAME, COLUMN_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureTags), query)
+	return client.QuerySingle(s.app.fctx(FeatureTags), query)
 }
 
 // ListAccountTags returns the tag catalog for the whole account via SHOW TAGS IN
@@ -52,12 +65,12 @@ func (a *App) GetTagReferences(database, schema, name string) (*snowflake.QueryR
 // values. It backs the catalog tab of the centralized Tag Management view.
 // SHOW TAGS requires privileges on the tags (or a role that owns/has access to
 // them); accounts without governance access may see only a subset.
-func (a *App) ListAccountTags() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) ListAccountTags() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.QuerySingle(a.fctx(FeatureTags), "SHOW TAGS IN ACCOUNT")
+	return client.QuerySingle(s.app.fctx(FeatureTags), "SHOW TAGS IN ACCOUNT")
 }
 
 // GetAllTagReferences returns every live tag application across the account by
@@ -74,8 +87,8 @@ func (a *App) ListAccountTags() (*snowflake.QueryResult, error) {
 // Truncated. This is needed because QueryResult.Truncated is only set by the
 // driver's own row-scan limit (maxQueryRows, far above this cap), so the
 // server-side LIMIT alone would never flag truncation.
-func (a *App) GetAllTagReferences() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetAllTagReferences() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -87,7 +100,7 @@ func (a *App) GetAllTagReferences() (*snowflake.QueryResult, error) {
 			"ORDER BY TAG_NAME, OBJECT_DATABASE, OBJECT_SCHEMA, OBJECT_NAME, COLUMN_NAME "+
 			"LIMIT %d",
 		maxTagReferenceRows+1)
-	res, err := client.QuerySingle(a.fctx(FeatureTags), query)
+	res, err := client.QuerySingle(s.app.fctx(FeatureTags), query)
 	if err != nil {
 		return nil, err
 	}
@@ -104,15 +117,15 @@ func (a *App) GetAllTagReferences() (*snowflake.QueryResult, error) {
 // edit actions of the centralized Tag Management view. ref.Domain selects the
 // ALTER object keyword and how the object name is qualified; see
 // tag.BuildAlterObjectTagSql.
-func (a *App) SetObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName, value string) error {
-	return a.alterObjectTag(ref, tagDatabase, tagSchema, tagName, value, false)
+func (s *PolicyService) SetObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName, value string) error {
+	return s.alterObjectTag(ref, tagDatabase, tagSchema, tagName, value, false)
 }
 
 // UnsetObjectTag removes the tag identified by tagDatabase/tagSchema/tagName
 // from the object described by ref, issuing `ALTER <object> UNSET TAG <tag>`. It
 // backs the remove edit action of the centralized Tag Management view.
-func (a *App) UnsetObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName string) error {
-	return a.alterObjectTag(ref, tagDatabase, tagSchema, tagName, "", true)
+func (s *PolicyService) UnsetObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName string) error {
+	return s.alterObjectTag(ref, tagDatabase, tagSchema, tagName, "", true)
 }
 
 // alterObjectTag is the shared body behind SetObjectTag / UnsetObjectTag: it
@@ -124,13 +137,13 @@ func (a *App) UnsetObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagNa
 // resolves the parent kind from INFORMATION_SCHEMA so a view column emits
 // `ALTER VIEW … ALTER COLUMN` rather than a rejected `ALTER TABLE`. A failed or
 // empty lookup leaves ParentKind blank, which the builder treats as TABLE.
-func (a *App) alterObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName, value string, unset bool) error {
-	client := a.currentClient()
+func (s *PolicyService) alterObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagName, value string, unset bool) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	if strings.EqualFold(strings.TrimSpace(ref.Domain), "COLUMN") && strings.TrimSpace(ref.ParentKind) == "" {
-		if t, err := client.GetObjectTableType(a.fctx(FeatureTags), ref.Database, ref.Schema, ref.Name); err == nil {
+		if t, err := client.GetObjectTableType(s.app.fctx(FeatureTags), ref.Database, ref.Schema, ref.Name); err == nil {
 			ref.ParentKind = t
 		}
 	}
@@ -139,7 +152,7 @@ func (a *App) alterObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagNa
 	if err != nil {
 		return err
 	}
-	_, err = client.Execute(a.fctx(FeatureTags), sql)
+	_, err = client.Execute(s.app.fctx(FeatureTags), sql)
 	return err
 }
 
@@ -166,12 +179,12 @@ func (a *App) alterObjectTag(ref tag.ObjectTagRef, tagDatabase, tagSchema, tagNa
 // The table function lives in the object database's INFORMATION_SCHEMA and takes
 // the object name as a string literal; the fully-qualified, double-quoted name is
 // embedded so mixed-case / special-character identifiers resolve correctly.
-func (a *App) GetObjectTagReferences(domain, database, schema, name, args string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetObjectTagReferences(domain, database, schema, name, args string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	ctx := a.fctx(FeatureTags)
+	ctx := s.app.fctx(FeatureTags)
 	d, callable := tagReferenceDomain(domain)
 	// The TAG_REFERENCES table function lives in *some* database's
 	// INFORMATION_SCHEMA. Schema-level objects use their own database; account-
@@ -245,8 +258,8 @@ func tagReferenceObjectName(domain string, callable bool, database, schema, name
 // specialized table / view kinds (DYNAMIC TABLE, ICEBERG TABLE, MATERIALIZED
 // VIEW, …) onto the TABLE / VIEW domains the function accepts. One row is
 // returned per (column, tag).
-func (a *App) GetColumnTagReferences(domain, database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetColumnTagReferences(domain, database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -259,7 +272,7 @@ func (a *App) GetColumnTagReferences(domain, database, schema, name string) (*sn
 		snowflake.QuoteIdent(database),
 		snowflake.EscapeStringLit(fqn),
 		snowflake.EscapeStringLit(d))
-	return client.QuerySingle(a.fctx(FeatureTags), query)
+	return client.QuerySingle(s.app.fctx(FeatureTags), query)
 }
 
 // tagReferenceDomain maps an object-browser SHOW kind to the object_domain that

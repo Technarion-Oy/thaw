@@ -7,6 +7,6 @@ package app
 // "UNSET COMMENT", or "RENAME TO ...". The caller is responsible for correct SQL
 // quoting inside the clause; this method only double-quotes the stream
 // identifier.
-func (a *App) AlterStream(database, schema, name, clause string) error {
-	return a.alterObject("STREAM", database, schema, name, clause)
+func (s *ObjectsService) AlterStream(database, schema, name, clause string) error {
+	return s.app.alterObject("STREAM", database, schema, name, clause)
 }

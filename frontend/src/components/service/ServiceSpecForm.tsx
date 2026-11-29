@@ -4,9 +4,8 @@
 
 import { useEffect, useState } from "react";
 import { AutoComplete, Form, Radio, Select } from "antd";
-import {
-  ListImageRepositories, ListImagesInRepository, ListSecretsInAccount, ListSnapshots,
-} from "../../../bindings/thaw/internal/app/app";
+import { ListImageRepositories, ListImagesInRepository, ListSnapshots } from "../../../bindings/thaw/internal/app/containerservice";
+import { ListSecretsInAccount } from "../../../bindings/thaw/internal/app/accountservice";
 import { rowsOf } from "../containerservices/computePools";
 import { getIn, parseImagePath, setIn, type Doc, type Path } from "./specDoc";
 import { Bool, Grid, Group, KV, List, Num, Sel, Str, Tags, useSpec } from "./specFields";

@@ -7,13 +7,9 @@ import {
   Modal, Form, Input, Select, Space, Button, Alert, Spin, message,
 } from "antd";
 import { EditOutlined } from "@ant-design/icons";
-import {
-  DescribeDbtProject,
-  ListExternalAccessIntegrations,
-  ListSupportedDbtVersions,
-  BuildAlterDbtProjectSetSql,
-  ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { DescribeDbtProject, ListSupportedDbtVersions, ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ListExternalAccessIntegrations } from "../../../bindings/thaw/internal/app/accountservice";
+import { BuildAlterDbtProjectSetSql } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as dbtproject from "../../../bindings/thaw/internal/dbtproject/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import SqlPreview from "../shared/SqlPreview";

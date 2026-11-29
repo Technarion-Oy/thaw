@@ -27,7 +27,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { GetWarehouseMeteringHistory } from "../../../bindings/thaw/internal/app/app";
+import { GetWarehouseMeteringHistory } from "../../../bindings/thaw/internal/app/accountservice";
 import { useSessionStore } from "../../store/sessionStore";
 import type * as warehouse from "../../../bindings/thaw/internal/warehouse/models";
 

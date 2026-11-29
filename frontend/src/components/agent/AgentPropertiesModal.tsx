@@ -10,7 +10,7 @@ import {
   ApiOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined, SaveOutlined,
   FolderOpenOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterAgent, DescribeAgent } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterAgent, DescribeAgent } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import Editor from "@monaco-editor/react";

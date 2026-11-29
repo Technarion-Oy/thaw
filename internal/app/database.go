@@ -16,13 +16,13 @@ import (
 // "RENAME TO <new>", "SWAP WITH <target>", or "ENABLE REPLICATION TO ACCOUNTS
 // <acct>". The caller is responsible for correct SQL quoting inside the clause;
 // this method only double-quotes the database identifier.
-func (a *App) AlterDatabase(database, clause string) error {
-	client := a.currentClient()
+func (s *ObjectsService) AlterDatabase(database, clause string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("ALTER DATABASE %s %s", snowflake.QuoteIdent(database), clause)
-	_, err := client.Execute(a.fctx(FeatureObjectBrowser), sql)
+	_, err := client.Execute(s.app.fctx(FeatureObjectBrowser), sql)
 	return err
 }
 
@@ -32,22 +32,22 @@ func (a *App) AlterDatabase(database, clause string) error {
 // MAX_DATA_EXTENSION_TIME_IN_DAYS, DEFAULT_DDL_COLLATION, LOG_LEVEL, etc. from
 // here instead. The raw QueryResult is returned (key / value / default / level
 // / … columns) so the caller can pick out the parameters it cares about.
-func (a *App) GetDatabaseParameters(database string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) GetDatabaseParameters(database string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("SHOW PARAMETERS IN DATABASE %s", snowflake.QuoteIdent(database))
-	return client.Execute(a.fctx(FeatureObjectBrowser), sql)
+	return client.Execute(s.app.fctx(FeatureObjectBrowser), sql)
 }
 
 // ListEventTables returns the fully-qualified names of all event tables visible
 // to the current role account-wide, for the EVENT_TABLE picker in the Database
 // Properties modal.
-func (a *App) ListEventTables() ([]string, error) {
-	client := a.currentClient()
+func (s *ObjectsService) ListEventTables() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListEventTables(a.fctx(FeatureObjectBrowser))
+	return client.ListEventTables(s.app.fctx(FeatureObjectBrowser))
 }

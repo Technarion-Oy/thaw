@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { Form, Input, Typography, Switch, Space } from "antd";
 import { DisconnectOutlined } from "@ant-design/icons";
-import { BuildCreateJoinPolicySql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateJoinPolicySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

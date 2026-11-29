@@ -25,7 +25,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import dagre from "@dagrejs/dagre";
-import { GetTaskStatuses, ExecuteTask, AlterTask, DropTaskTree, ExecDDL, SuspendTaskList, ResumeTaskList, GetObjectDDL, GetTopologicalOrder, ExportGraphDDL } from "../../../bindings/thaw/internal/app/app";
+import { GetTaskStatuses, ExecuteTask, AlterTask, DropTaskTree, ExecDDL, SuspendTaskList, ResumeTaskList, GetObjectDDL, GetTopologicalOrder, ExportGraphDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as tasks from "../../../bindings/thaw/internal/tasks/models";
 import { parsePredecessors, extractName } from "../../utils/taskHierarchy";
 import CreateTaskModal from "./CreateTaskModal";

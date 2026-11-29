@@ -10,9 +10,7 @@ import { ConfirmSwitch } from "./ConfirmSwitch";
 import { friendlyError } from "./errors";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
-import {
-  GetObjectParameters, SetObjectParameter, UnsetObjectParameter,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectParameters, SetObjectParameter, UnsetObjectParameter } from "../../../bindings/thaw/internal/app/objectsservice";
 
 export type ParamObjectType = "DATABASE" | "SCHEMA" | "TABLE" | "WAREHOUSE" | "TASK" | "USER";
 

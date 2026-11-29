@@ -7,6 +7,6 @@ package app
 // "SET COMMENT = '...'" or "ADD VERSION <name>". ALTER EXTERNAL AGENT has no
 // RENAME, UNSET, or TAG clause. The caller is responsible for correct SQL
 // quoting inside the clause; this method only double-quotes the agent identifier.
-func (a *App) AlterExternalAgent(database, schema, name, clause string) error {
-	return a.alterObject("EXTERNAL AGENT", database, schema, name, clause)
+func (s *ObjectsService) AlterExternalAgent(database, schema, name, clause string) error {
+	return s.app.alterObject("EXTERNAL AGENT", database, schema, name, clause)
 }

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { App as AntApp, Button, Dropdown } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { CopyOutlined, MoreOutlined } from "@ant-design/icons";
-import { DescribeGateway, DropGateway, ListGateways } from "../../../bindings/thaw/internal/app/app";
+import { DescribeGateway, DropGateway, ListGateways } from "../../../bindings/thaw/internal/app/containerservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { friendlyError } from "../common/errors";
 import CreateGatewayModal from "../gateway/CreateGatewayModal";

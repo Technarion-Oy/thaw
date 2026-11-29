@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { Modal, Button, Checkbox, message } from "antd";
 import { CopyOutlined, EditOutlined } from "@ant-design/icons";
-import { ListSchemas } from "../../../bindings/thaw/internal/app/app";
+import { ListSchemas } from "../../../bindings/thaw/internal/app/objectsservice";
 import { FindJoinPaths, BuildJoinState } from "../../../bindings/thaw/internal/app/erdesignerservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

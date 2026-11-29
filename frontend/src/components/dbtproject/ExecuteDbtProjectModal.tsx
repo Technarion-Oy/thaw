@@ -7,7 +7,8 @@ import {
   Modal, Form, Input, Select, Space, Button,
 } from "antd";
 import { PlayCircleOutlined } from "@ant-design/icons";
-import { BuildExecuteDbtProjectSql, ListSupportedDbtVersions } from "../../../bindings/thaw/internal/app/app";
+import { BuildExecuteDbtProjectSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ListSupportedDbtVersions } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as dbtproject from "../../../bindings/thaw/internal/dbtproject/models";
 import { useQueryStore } from "../../store/queryStore";
 import SqlPreview from "../shared/SqlPreview";

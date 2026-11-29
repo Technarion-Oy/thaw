@@ -5,9 +5,8 @@
 import { useState } from "react";
 import { Form, Input, InputNumber, Select } from "antd";
 import { NumberOutlined } from "@ant-design/icons";
-import {
-  BuildCreateSequenceSql, ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateSequenceSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

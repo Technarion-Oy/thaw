@@ -10,7 +10,8 @@ import {
   LineChartOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   PauseCircleOutlined, PlayCircleOutlined, PlusOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterModelMonitor, ParseSqlList } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterModelMonitor } from "../../../bindings/thaw/internal/app/objectsservice";
+import { ParseSqlList } from "../../../bindings/thaw/internal/app/ddlservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

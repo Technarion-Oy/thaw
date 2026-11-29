@@ -5,7 +5,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Modal, Input, Button, Tag, Spin, Segmented, Empty, Typography, Tooltip } from "antd";
 import { SearchOutlined, FunctionOutlined, EnterOutlined } from "@ant-design/icons";
-import { GetAllFunctionNames, GetFunctionTooltip } from "../../../bindings/thaw/internal/app/app";
+import { GetAllFunctionNames, GetFunctionTooltip } from "../../../bindings/thaw/internal/app/objectsservice";
 import { BrowserOpenURL } from "../../utils/wailsRuntime";
 import { insertAtCursor } from "../editor/editorRef";
 import type * as fnmeta from "../../../bindings/thaw/internal/fnmeta/models";

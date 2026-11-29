@@ -16,12 +16,12 @@ import (
 // carries columns name / database_name / schema_name / owner / comment /
 // server_spec / created_on. Snowflake has no ALTER MCP SERVER, so there is no
 // corresponding mutation method — the object is changed via CREATE OR REPLACE.
-func (a *App) DescribeMCPServer(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) DescribeMCPServer(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("DESCRIBE MCP SERVER %s",
 		snowflake.Qualify(database, schema, name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }

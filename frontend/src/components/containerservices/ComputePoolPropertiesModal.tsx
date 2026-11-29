@@ -4,8 +4,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Modal, Spin, message } from "antd";
 import {
-  AlterComputePool, AlterComputePoolProperty, DescribeComputePool, ListComputePoolNodes,
-} from "../../../bindings/thaw/internal/app/app";
+  AlterComputePool,
+  AlterComputePoolProperty,
+  DescribeComputePool,
+  ListComputePoolNodes,
+} from "../../../bindings/thaw/internal/app/containerservice";
 import { EditRow, InfoRow, SECTION_HEAD } from "../common/PropertyRows";
 import LazyResultTable from "../shared/LazyResultTable";
 import TagsRow from "../shared/TagsRow";

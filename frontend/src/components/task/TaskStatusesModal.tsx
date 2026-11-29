@@ -11,7 +11,7 @@ import {
   SearchOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
-import { GetTaskStatuses } from "../../../bindings/thaw/internal/app/app";
+import { GetTaskStatuses } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as tasks from "../../../bindings/thaw/internal/tasks/models";
 import { parsePredecessors, extractName } from "../../utils/taskHierarchy";
 

@@ -5,9 +5,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Form, Input, InputNumber, Checkbox, Alert, Collapse, Typography } from "antd";
 import { ApartmentOutlined } from "@ant-design/icons";
-import {
-  BuildCreateSemanticViewSql, ExecDDL, ListDatabases,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateSemanticViewSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL, ListDatabases } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

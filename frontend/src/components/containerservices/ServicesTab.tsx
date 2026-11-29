@@ -6,8 +6,12 @@ import { App as AntApp, Button, Dropdown, Select, Space, Typography } from "antd
 import type { ColumnsType } from "antd/es/table";
 import { MoreOutlined } from "@ant-design/icons";
 import {
-  AlterService, DropService, ListServiceEndpoints, ListServiceInstances, ListServicesInAccount,
-} from "../../../bindings/thaw/internal/app/app";
+  AlterService,
+  DropService,
+  ListServiceEndpoints,
+  ListServiceInstances,
+  ListServicesInAccount,
+} from "../../../bindings/thaw/internal/app/containerservice";
 import { friendlyError } from "../common/errors";
 import LazyResultTable from "../shared/LazyResultTable";
 import ServicePropertiesModal from "../service/ServicePropertiesModal";

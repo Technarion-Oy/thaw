@@ -7,10 +7,8 @@ import {
   Modal, Form, Input, Space, Button, Alert,
 } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
-import {
-  BuildAddDbtProjectVersionSql,
-  ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildAddDbtProjectVersionSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import SourceLocationPicker from "./SourceLocationPicker";
 import SqlPreview from "../shared/SqlPreview";
 

@@ -13,7 +13,7 @@ import {
 } from "@tanstack/react-table";
 import { sortableGridFeatures, type SortableGridFeatures } from "../../utils/tableFeatures";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { GetPipeCopyHistory } from "../../../bindings/thaw/internal/app/app";
+import { GetPipeCopyHistory } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { computeColumnWidths } from "../../utils/gridMeasure";
 import dayjs from "dayjs";

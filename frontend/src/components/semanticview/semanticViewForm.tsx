@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { Button, Checkbox, Input, InputNumber, Select, Typography } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { ListObjects, ListUserSchemas, GetTableColumns } from "../../../bindings/thaw/internal/app/app";
+import { ListObjects, ListUserSchemas, GetTableColumns } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as semanticview from "../../../bindings/thaw/internal/semanticview/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagInput from "../shared/TagInput";

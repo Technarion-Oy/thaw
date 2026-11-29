@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Modal, Button, Space, Typography, Radio, Input, Alert, message } from "antd";
 import { PlayCircleOutlined, RetweetOutlined } from "@ant-design/icons";
-import { ExecuteTask } from "../../../bindings/thaw/internal/app/app";
+import { ExecuteTask } from "../../../bindings/thaw/internal/app/objectsservice";
 
 const { Text } = Typography;
 const { TextArea } = Input;

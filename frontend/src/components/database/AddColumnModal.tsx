@@ -6,7 +6,8 @@ import {
   Typography, Button, Alert,
 } from "antd";
 import { PlusOutlined, TableOutlined } from "@ant-design/icons";
-import { ExecDDL, ListDatabases, ListUserSchemas, ListObjects, GetTableColumnsWithTypes, BuildAddColumnSql, IsNumeric, GetCollations } from "../../../bindings/thaw/internal/app/app";
+import { ExecDDL, ListDatabases, ListUserSchemas, ListObjects, GetTableColumnsWithTypes } from "../../../bindings/thaw/internal/app/objectsservice";
+import { BuildAddColumnSql, IsNumeric, GetCollations } from "../../../bindings/thaw/internal/app/ddlservice";
 import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as column from "../../../bindings/thaw/internal/column/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

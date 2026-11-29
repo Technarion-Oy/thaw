@@ -12,8 +12,8 @@ import (
 // "SET COMMENT = '...'", "UNSET COMMENT", or "RENAME TO ...". The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the sequence identifier.
-func (a *App) AlterSequence(database, schema, name, clause string) error {
-	return a.alterObject("SEQUENCE", database, schema, name, clause)
+func (s *ObjectsService) AlterSequence(database, schema, name, clause string) error {
+	return s.app.alterObject("SEQUENCE", database, schema, name, clause)
 }
 
 // ListAccountSequences returns every sequence in the account via SHOW SEQUENCES
@@ -23,10 +23,10 @@ func (a *App) AlterSequence(database, schema, name, clause string) error {
 // accepts a sequence reference (<seq>.NEXTVAL), so this is the one default
 // expression Snowflake permits there. Sequences require privileges, so accounts
 // without access may see only a subset.
-func (a *App) ListAccountSequences() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) ListAccountSequences() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), "SHOW SEQUENCES IN ACCOUNT")
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), "SHOW SEQUENCES IN ACCOUNT")
 }

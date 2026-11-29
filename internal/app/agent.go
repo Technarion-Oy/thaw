@@ -15,8 +15,8 @@ import (
 // "MODIFY LIVE VERSION SET SPECIFICATION = $$ ... $$". ALTER AGENT has no RENAME,
 // UNSET, or TAG clause. The caller is responsible for correct SQL quoting inside
 // the clause; this method only double-quotes the agent identifier.
-func (a *App) AlterAgent(database, schema, name, clause string) error {
-	return a.alterObject("AGENT", database, schema, name, clause)
+func (s *ObjectsService) AlterAgent(database, schema, name, clause string) error {
+	return s.app.alterObject("AGENT", database, schema, name, clause)
 }
 
 // DescribeAgent runs DESCRIBE AGENT and returns the raw QueryResult. SHOW AGENTS
@@ -25,12 +25,12 @@ func (a *App) AlterAgent(database, schema, name, clause string) error {
 // by the properties panel's specification editor. The single result row carries
 // columns name / database_name / schema_name / owner / comment / profile /
 // agent_spec / created_on.
-func (a *App) DescribeAgent(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ObjectsService) DescribeAgent(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("DESCRIBE AGENT %s",
 		snowflake.Qualify(database, schema, name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }

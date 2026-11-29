@@ -5,9 +5,8 @@
 import { useState } from "react";
 import { Form, Input, Checkbox, Space, Collapse } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import {
-  BuildCreateViewSql, ExecDDL,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateViewSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -11,10 +11,14 @@ import {
   PlusOutlined, DeleteOutlined, KeyOutlined,
 } from "@ant-design/icons";
 import {
-  GetObjectProperties, AlterHybridTable, ListHybridTableIndexes,
-  CreateHybridTableIndex, DropHybridTableIndex, GetTableColumnsWithTypes,
+  GetObjectProperties,
+  AlterHybridTable,
+  ListHybridTableIndexes,
+  CreateHybridTableIndex,
+  DropHybridTableIndex,
+  GetTableColumnsWithTypes,
   HybridIndexColumnOptions,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

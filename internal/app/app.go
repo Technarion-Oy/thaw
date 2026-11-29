@@ -77,7 +77,6 @@ type App struct {
 	client        *snowflake.Client
 	connectParams *snowflake.ConnectParams // stored after a successful Connect for notebook session init
 
-	exportCancelFunc context.CancelFunc   // cancels an in-flight DDL export
 	fnStore          *fnmeta.Store        // local SQLite cache for Snowflake function metadata
 	logCleanup       func()               // closes the log rotation file on shutdown
 	savedWindowState *session.WindowState // non-nil when a persisted window state was loaded at launch
@@ -97,6 +96,13 @@ type App struct {
 	migrationSvc  *MigrationService
 	erDesignerSvc *ERDesignerService
 
+	// Wails-bound domain services extracted from App (Wave 3, #1051).
+	objectsSvc   *ObjectsService
+	ddlSvc       *DDLService
+	accountSvc   *AccountService
+	policySvc    *PolicyService
+	containerSvc *ContainerService
+
 	// MCP server manager (multi-session, started/stopped on user action).
 	mcpManager *mcp.Manager
 
@@ -115,11 +121,6 @@ type App struct {
 	sessionInitMode    string
 	sessionIdleTimeout time.Duration
 	sessionIdleStopCh  chan struct{}
-
-	// Git repository commit filters (repoKey -> commitHash).
-	// repoKey format: "db.schema.repo"
-	gitCommitFiltersMu sync.Mutex
-	gitCommitFilters   map[string]string
 
 	// Cached working directory — the single source of truth for this process's
 	// folder, guarded by exportDirMu (set on startup and by SaveGitConfig).
@@ -170,7 +171,6 @@ type App struct {
 // license agreement.
 func NewApp(thirdPartyNotices, licenseText string) *App {
 	a := &App{
-		gitCommitFilters:  make(map[string]string),
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
@@ -186,6 +186,11 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 	a.snowparkSvc = NewSnowparkService(a)
 	a.migrationSvc = NewMigrationService(a)
 	a.erDesignerSvc = NewERDesignerService(a)
+	a.objectsSvc = NewObjectsService(a)
+	a.ddlSvc = NewDDLService(a)
+	a.accountSvc = NewAccountService(a)
+	a.policySvc = NewPolicyService(a)
+	a.containerSvc = NewContainerService(a)
 	return a
 }
 
@@ -641,14 +646,6 @@ func (a *App) shutdown(_ context.Context) {
 	logger.L.Info("application shutting down")
 	if a.logCleanup != nil {
 		a.logCleanup()
-	}
-}
-
-// CancelExport aborts an in-progress DDL export started by ExportAllDatabasesDDL
-// or ExportDatabaseDDL. It is a no-op if no export is running.
-func (a *App) CancelExport() {
-	if a.exportCancelFunc != nil {
-		a.exportCancelFunc()
 	}
 }
 

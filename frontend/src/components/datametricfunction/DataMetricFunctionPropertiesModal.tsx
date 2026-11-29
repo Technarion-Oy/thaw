@@ -9,7 +9,7 @@ import {
 import {
   FundOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, DescribeDataMetricFunction, AlterDataMetricFunction, GetDataMetricFunctionReferences } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, DescribeDataMetricFunction, AlterDataMetricFunction, GetDataMetricFunctionReferences } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

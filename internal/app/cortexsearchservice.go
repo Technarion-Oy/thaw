@@ -14,8 +14,8 @@ import (
 // caller is responsible for correct SQL quoting inside the clause; this method
 // only double-quotes the service identifier. ALTER CORTEX SEARCH SERVICE has no
 // RENAME clause.
-func (a *App) AlterCortexSearchService(database, schema, name, clause string) error {
-	return a.alterObject("CORTEX SEARCH SERVICE", database, schema, name, clause)
+func (s *ObjectsService) AlterCortexSearchService(database, schema, name, clause string) error {
+	return s.app.alterObject("CORTEX SEARCH SERVICE", database, schema, name, clause)
 }
 
 // FormatCortexSearchAttributes joins the given column names into a comma-separated
@@ -23,6 +23,6 @@ func (a *App) AlterCortexSearchService(database, schema, name, clause string) er
 // "SET ATTRIBUTES ( … )" / "SET PRIMARY KEY ( … )" clauses, dropping blank
 // entries. Exposed over IPC so the frontend doesn't duplicate the trim/skip-blank
 // logic.
-func (a *App) FormatCortexSearchAttributes(columns []string) string {
+func (s *ObjectsService) FormatCortexSearchAttributes(columns []string) string {
 	return snowflake.JoinCleanList(columns, ", ")
 }

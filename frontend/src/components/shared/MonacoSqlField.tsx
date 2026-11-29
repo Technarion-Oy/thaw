@@ -9,8 +9,11 @@ import { PlusOutlined } from "@ant-design/icons";
 import type * as monaco from "monaco-editor";
 import Editor from "@monaco-editor/react";
 import {
-  ListDatabases, ListSchemas, ListObjects, GetTableColumns,
-} from "../../../bindings/thaw/internal/app/app";
+  ListDatabases,
+  ListSchemas,
+  ListObjects,
+  GetTableColumns,
+} from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { useThemeStore } from "../../store/themeStore";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";

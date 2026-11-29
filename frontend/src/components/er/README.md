@@ -23,9 +23,9 @@ Renders an interactive ER diagram using `@xyflow/react` from Snowflake table/col
 ## Patterns & integration
 
 **IPC calls:**
-- `ERDiagramModal` receives `snowflake.ERDiagramData` as a prop (pre-fetched by the caller via `GetERDiagramData` from `bindings/thaw/internal/app/erdesignerservice`) and calls `ListSchemas(database)` (`app`) on mount to populate the schema filter with all database schemas (not just those present in the ER data). Join pathfinding (`FindJoinPaths`) and state building (`BuildJoinState`) come from `bindings/thaw/internal/app/erdesignerservice` — see `internal/erdesigner/`.
+- `ERDiagramModal` receives `snowflake.ERDiagramData` as a prop (pre-fetched by the caller via `GetERDiagramData` from `bindings/thaw/internal/app/erdesignerservice`) and calls `ListSchemas(database)` (`objectsservice`) on mount to populate the schema filter with all database schemas (not just those present in the ER data). Join pathfinding (`FindJoinPaths`) and state building (`BuildJoinState`) come from `bindings/thaw/internal/app/erdesignerservice` — see `internal/erdesigner/`.
 - `JoinQueryPanel` delegates SQL generation to Go via `BuildJoinSQL` (`erdesignerservice`) — the Go backend uses `snowflake.QuoteIdent` for proper identifier quoting.
-- `ERDesigner` calls `ListUserSchemas(database)` (`app`), `ExecuteQuery(sql)` (`queryservice`), and `UpdateERDesignerState`/`ClearERDesignerState` (`erdesignerservice`).
+- `ERDesigner` calls `ListUserSchemas(database)` (`objectsservice`), `ExecuteQuery(sql)` (`queryservice`), and `UpdateERDesignerState`/`ClearERDesignerState` (`erdesignerservice`).
 - All other files are pure TypeScript/React with no IPC
 
 **MCP integration:** The `open_er_designer` MCP tool (in `internal/mcp/er_tools.go`) emits a `mcp:open-er-designer` Wails event. `Sidebar.tsx` listens for this event and opens `ERDesigner` with two data sets: `mergedData` (AI tables merged into live schema, used for initial canvas population) and `initialData` (the original live schema, used as the baseline for diff SQL generation). The `mergedData` prop takes priority over `initialData` for table initialization, while `initialData` continues to drive `generateDiffSQL`.

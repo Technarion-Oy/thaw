@@ -4,20 +4,53 @@ package app
 
 import (
 	"context"
+	"sync"
+
 	"thaw/internal/apperrors"
 	"thaw/internal/config"
 	"thaw/internal/ddl"
 	"thaw/internal/snowflake"
 )
 
+// DDLService exposes DDL export, cross-schema dependency analysis, SQL DDL
+// builders, and pure SQL string-formatting helpers as a Wails-bound service.
+type DDLService struct {
+	app *App
+
+	exportCancelMu   sync.Mutex
+	exportCancelFunc context.CancelFunc // cancels an in-flight DDL export
+}
+
+// NewDDLService creates a DDLService backed by app.
+func NewDDLService(app *App) *DDLService {
+	return &DDLService{app: app}
+}
+
+// CancelExport aborts an in-progress DDL export started by ExportAllDatabasesDDL
+// or ExportDatabaseDDL. It is a no-op if no export is running.
+func (s *DDLService) CancelExport() {
+	s.exportCancelMu.Lock()
+	cancel := s.exportCancelFunc
+	s.exportCancelMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (s *DDLService) setExportCancel(cancel context.CancelFunc) {
+	s.exportCancelMu.Lock()
+	s.exportCancelFunc = cancel
+	s.exportCancelMu.Unlock()
+}
+
 // ExportAccountObjectsDDL exports all accessible roles and warehouses as SQL files
 // under <outputDir>/_account/roles/ and <outputDir>/_account/warehouses/.
-func (a *App) ExportAccountObjectsDDL(outputDir string) (ddl.AccountExportResult, error) {
-	client := a.currentClient()
+func (s *DDLService) ExportAccountObjectsDDL(outputDir string) (ddl.AccountExportResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return ddl.AccountExportResult{}, apperrors.ErrNotConnected
 	}
-	return ddl.ExportAccountObjects(a.fctx(FeatureDDLExport), client, outputDir)
+	return ddl.ExportAccountObjects(s.app.fctx(FeatureDDLExport), client, outputDir)
 }
 
 // ddlProgressEvent is the Wails event name emitted during export.
@@ -36,8 +69,8 @@ type DDLProgressPayload struct {
 //
 // Progress is also emitted as a "ddl:progress" Wails event so the frontend
 // can update a progress indicator in real time.
-func (a *App) ExportDatabaseDDL(database, outputDir string) (ddl.ExportResult, error) {
-	client := a.currentClient()
+func (s *DDLService) ExportDatabaseDDL(database, outputDir string) (ddl.ExportResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return ddl.ExportResult{}, apperrors.ErrNotConnected
 	}
@@ -46,11 +79,11 @@ func (a *App) ExportDatabaseDDL(database, outputDir string) (ddl.ExportResult, e
 	client.SetPoolLimits(32, 32)
 	defer client.SetPoolLimits(snowflake.DefaultMaxOpenConns, snowflake.DefaultMaxIdleConns)
 
-	ctx, cancel := context.WithCancel(a.fctx(FeatureDDLExport))
-	a.exportCancelFunc = cancel
+	ctx, cancel := context.WithCancel(s.app.fctx(FeatureDDLExport))
+	s.setExportCancel(cancel)
 	defer func() {
 		cancel()
-		a.exportCancelFunc = nil
+		s.setExportCancel(nil)
 	}()
 
 	var pathTemplate, overloadNaming string
@@ -72,7 +105,7 @@ func (a *App) ExportDatabaseDDL(database, outputDir string) (ddl.ExportResult, e
 		opts,
 		func(done, total int, res ddl.ExportResult) {
 			result = res
-			a.emit(ddlProgressEvent, DDLProgressPayload{
+			s.app.emit(ddlProgressEvent, DDLProgressPayload{
 				Done:   done,
 				Total:  total,
 				Result: res,
@@ -87,12 +120,12 @@ func (a *App) ExportDatabaseDDL(database, outputDir string) (ddl.ExportResult, e
 // exported (own databases; shared/imported databases such as
 // SNOWFLAKE_SAMPLE_DATA are excluded).  The frontend uses this list to
 // populate the database-selection checkboxes in the Export DDL panel.
-func (a *App) ListExportableDatabases() ([]string, error) {
-	client := a.currentClient()
+func (s *DDLService) ListExportableDatabases() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListExportableDatabases(a.fctx(FeatureDDLExport))
+	return client.ListExportableDatabases(s.app.fctx(FeatureDDLExport))
 }
 
 // DDLExportOptions carries the per-export choices made in the frontend's
@@ -134,8 +167,8 @@ type DDLExportOptions struct {
 //
 // Progress events ("ddl:progress") are emitted after each database completes,
 // allowing the frontend to show a live progress bar.
-func (a *App) ExportAllDatabasesDDL(outputDir string, databases []string, options DDLExportOptions) ([]ddl.ExportResult, error) {
-	client := a.currentClient()
+func (s *DDLService) ExportAllDatabasesDDL(outputDir string, databases []string, options DDLExportOptions) ([]ddl.ExportResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -146,7 +179,7 @@ func (a *App) ExportAllDatabasesDDL(outputDir string, databases []string, option
 	// elsewhere in the app while the export is in flight.
 	fetch := client.GetCompleteDatabaseDDL
 	if options.Warehouse != "" {
-		prev, err := client.CurrentWarehouse(a.fctx(FeatureDDLExport))
+		prev, err := client.CurrentWarehouse(s.app.fctx(FeatureDDLExport))
 		if err != nil {
 			return nil, err
 		}
@@ -167,17 +200,17 @@ func (a *App) ExportAllDatabasesDDL(outputDir string, databases []string, option
 
 	if len(databases) == 0 {
 		var err error
-		databases, err = client.ListExportableDatabases(a.fctx(FeatureDDLExport))
+		databases, err = client.ListExportableDatabases(s.app.fctx(FeatureDDLExport))
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	ctx, cancel := context.WithCancel(a.fctx(FeatureDDLExport))
-	a.exportCancelFunc = cancel
+	ctx, cancel := context.WithCancel(s.app.fctx(FeatureDDLExport))
+	s.setExportCancel(cancel)
 	defer func() {
 		cancel()
-		a.exportCancelFunc = nil
+		s.setExportCancel(nil)
 	}()
 
 	// Both naming settings fall back to the persisted preference when the dialog
@@ -214,7 +247,7 @@ func (a *App) ExportAllDatabasesDDL(outputDir string, databases []string, option
 		fetch,
 		opts,
 		func(done, total int, res ddl.ExportResult) {
-			a.emit(ddlProgressEvent, DDLProgressPayload{
+			s.app.emit(ddlProgressEvent, DDLProgressPayload{
 				Done:   done,
 				Total:  total,
 				Result: res,
@@ -227,19 +260,19 @@ func (a *App) ExportAllDatabasesDDL(outputDir string, databases []string, option
 
 // GetSchemaCrossDeps returns the unique (database, schema) pairs referenced
 // by views in the given schema that fall outside that schema.
-func (a *App) GetSchemaCrossDeps(db, schema string) ([]snowflake.SchemaRef, error) {
-	client := a.currentClient()
+func (s *DDLService) GetSchemaCrossDeps(db, schema string) ([]snowflake.SchemaRef, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetSchemaCrossDeps(a.fctx(FeatureDDLExport), db, schema)
+	return client.GetSchemaCrossDeps(s.app.fctx(FeatureDDLExport), db, schema)
 }
 
 // GetDatabaseCrossDeps analyses all given schemas in db sequentially.
-func (a *App) GetDatabaseCrossDeps(db string, schemas []string) ([]snowflake.SchemaRef, error) {
-	client := a.currentClient()
+func (s *DDLService) GetDatabaseCrossDeps(db string, schemas []string) ([]snowflake.SchemaRef, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetDatabaseCrossDeps(a.fctx(FeatureDDLExport), db, schemas)
+	return client.GetDatabaseCrossDeps(s.app.fctx(FeatureDDLExport), db, schemas)
 }

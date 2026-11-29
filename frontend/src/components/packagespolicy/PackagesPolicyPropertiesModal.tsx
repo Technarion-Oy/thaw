@@ -9,9 +9,9 @@ import {
 import {
   CodeSandboxOutlined, EditOutlined, CheckOutlined, CloseOutlined,
 } from "@ant-design/icons";
-import {
-  GetObjectProperties, AlterPackagesPolicy, FormatPackagesPolicyList, ParsePackagesPolicyList, QuoteSqlText,
-} from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
+import { AlterPackagesPolicy, FormatPackagesPolicyList, ParsePackagesPolicyList } from "../../../bindings/thaw/internal/app/policyservice";
+import { QuoteSqlText } from "../../../bindings/thaw/internal/app/ddlservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
 const { Text } = Typography;

@@ -13,7 +13,7 @@ import {
   ReloadOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import { GetTaskRunHistory, ListObjects } from "../../../bindings/thaw/internal/app/app";
+import { GetTaskRunHistory, ListObjects } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as tasks from "../../../bindings/thaw/internal/tasks/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { parsePredecessors, extractName } from "../../utils/taskHierarchy";

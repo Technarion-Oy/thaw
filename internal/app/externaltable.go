@@ -8,6 +8,6 @@ package app
 // for correct SQL quoting inside the clause; this method only double-quotes the
 // table identifier. Note: the ALTER EXTERNAL TABLE grammar does not accept
 // SET/UNSET COMMENT or RENAME TO — comments are changed via COMMENT ON TABLE.
-func (a *App) AlterExternalTable(database, schema, name, clause string) error {
-	return a.alterObject("EXTERNAL TABLE", database, schema, name, clause)
+func (s *ObjectsService) AlterExternalTable(database, schema, name, clause string) error {
+	return s.app.alterObject("EXTERNAL TABLE", database, schema, name, clause)
 }

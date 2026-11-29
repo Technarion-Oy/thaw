@@ -4,7 +4,8 @@
 import { useState } from "react";
 import { Button, Checkbox, Form, Input, InputNumber, Select } from "antd";
 import { ClusterOutlined } from "@ant-design/icons";
-import { BuildCreateComputePoolSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateComputePoolSql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as computepool from "../../../bindings/thaw/internal/computepool/models";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

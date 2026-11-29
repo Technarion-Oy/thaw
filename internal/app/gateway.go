@@ -17,14 +17,14 @@ import (
 // schema_name / owner / owner_role_type / spec / created_on / updated_on /
 // comment. The spec column is only returned to roles holding USAGE, MODIFY, or
 // OWNERSHIP on the gateway.
-func (a *App) DescribeGateway(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *ContainerService) DescribeGateway(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	sql := fmt.Sprintf("DESCRIBE GATEWAY %s",
 		snowflake.Qualify(database, schema, name))
-	return client.Execute(a.fctx(FeatureObjectEditor), sql)
+	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }
 
 // AlterGateway updates the traffic-split specification of an existing gateway
@@ -33,24 +33,24 @@ func (a *App) DescribeGateway(database, schema, name string) (*snowflake.QueryRe
 // so this is the only mutation a gateway supports. The specification is a YAML
 // string; it is dollar-quoted inside the statement so multi-line YAML needs no
 // escaping.
-func (a *App) AlterGateway(database, schema, name, specification string) error {
-	client := a.currentClient()
+func (s *ContainerService) AlterGateway(database, schema, name, specification string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	sql := gateway.BuildAlterGatewaySpecSql(database, schema, name, specification)
-	_, err := client.Execute(a.fctx(FeatureObjectEditor), sql)
+	_, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	return err
 }
 
 // ListGateways runs SHOW GATEWAYS IN ACCOUNT for the Container Services
 // dialog's Gateways tab. Ingress URLs may be absent here; see DescribeGateway.
-func (a *App) ListGateways() (*snowflake.QueryResult, error) {
-	return a.execPoolSQL("SHOW GATEWAYS IN ACCOUNT")
+func (s *ContainerService) ListGateways() (*snowflake.QueryResult, error) {
+	return s.execPoolSQL("SHOW GATEWAYS IN ACCOUNT")
 }
 
 // DropGateway runs DROP GATEWAY <fqn>.
-func (a *App) DropGateway(database, schema, name string) error {
-	_, err := a.execPoolSQL("DROP GATEWAY " + snowflake.Qualify(database, schema, name))
+func (s *ContainerService) DropGateway(database, schema, name string) error {
+	_, err := s.execPoolSQL("DROP GATEWAY " + snowflake.Qualify(database, schema, name))
 	return err
 }

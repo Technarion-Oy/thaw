@@ -15,8 +15,8 @@ import (
 // "UNSET COMMENT", "SET TAG <tag> = '...'", or "UNSET TAG <tag>". The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the policy identifier.
-func (a *App) AlterMaskingPolicy(database, schema, name, clause string) error {
-	return a.alterObject("MASKING POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterMaskingPolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("MASKING POLICY", database, schema, name, clause)
 }
 
 // ListAccountMaskingPolicies returns every masking policy in the account via
@@ -24,12 +24,12 @@ func (a *App) AlterMaskingPolicy(database, schema, name, clause string) error {
 // comment, …). It backs the masking-policy picker in the column properties
 // editor. The command requires privileges on the policies, so accounts without
 // governance access may see only a subset.
-func (a *App) ListAccountMaskingPolicies() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) ListAccountMaskingPolicies() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), "SHOW MASKING POLICIES IN ACCOUNT")
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), "SHOW MASKING POLICIES IN ACCOUNT")
 }
 
 // GetMaskingPolicyReferences returns the columns to which the given masking
@@ -38,8 +38,8 @@ func (a *App) ListAccountMaskingPolicies() (*snowflake.QueryResult, error) {
 // 'MASKING_POLICY'. The view requires governance privileges (e.g. the
 // ACCOUNTADMIN role or a grant on the SNOWFLAKE database) and has propagation
 // latency, so newly-applied policies may not appear immediately.
-func (a *App) GetMaskingPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetMaskingPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -49,5 +49,5 @@ func (a *App) GetMaskingPolicyReferences(database, schema, name string) (*snowfl
 			"WHERE POLICY_DB = '%s' AND POLICY_SCHEMA = '%s' AND POLICY_NAME = '%s' AND POLICY_KIND = 'MASKING_POLICY' "+
 			"ORDER BY REF_DATABASE_NAME, REF_SCHEMA_NAME, REF_ENTITY_NAME, REF_COLUMN_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }

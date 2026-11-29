@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { Form, Input, Checkbox } from "antd";
 import { ContainerOutlined } from "@ant-design/icons";
-import { BuildCreateImageRepositorySql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateImageRepositorySql } from "../../../bindings/thaw/internal/app/ddlservice";
+import { ExecDDL } from "../../../bindings/thaw/internal/app/objectsservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

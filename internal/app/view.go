@@ -7,6 +7,6 @@ package app
 // "SET COMMENT = '...'", "UNSET COMMENT", or "RENAME TO ...". The caller is
 // responsible for correct SQL quoting inside the clause; this method only
 // double-quotes the view identifier.
-func (a *App) AlterView(database, schema, name, clause string) error {
-	return a.alterObject("VIEW", database, schema, name, clause)
+func (s *ObjectsService) AlterView(database, schema, name, clause string) error {
+	return s.app.alterObject("VIEW", database, schema, name, clause)
 }

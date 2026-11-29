@@ -21,7 +21,7 @@ import { SearchOutlined, BarChartOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
-import { ListUsers } from "../../../bindings/thaw/internal/app/app";
+import { ListUsers } from "../../../bindings/thaw/internal/app/accountservice";
 import { GetCurrentUser } from "../../../bindings/thaw/internal/app/connectionservice";
 import { GetQueryHistory } from "../../../bindings/thaw/internal/app/queryservice";
 import QueryProfileModal from "../results/QueryProfileModal";

@@ -10,7 +10,7 @@ import {
   BlockOutlined, EditOutlined, CheckOutlined, CloseOutlined,
   PauseCircleOutlined, PlayCircleOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterMaterializedView } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterMaterializedView } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";

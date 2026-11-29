@@ -15,8 +15,8 @@ import (
 // "SET COMMENT = '...'", "UNSET COMMENT", "SET TAG <tag> = '...'", or
 // "UNSET TAG <tag>". The caller is responsible for correct SQL quoting inside
 // the clause; this method only double-quotes the policy identifier.
-func (a *App) AlterPasswordPolicy(database, schema, name, clause string) error {
-	return a.alterObject("PASSWORD POLICY", database, schema, name, clause)
+func (s *PolicyService) AlterPasswordPolicy(database, schema, name, clause string) error {
+	return s.app.alterObject("PASSWORD POLICY", database, schema, name, clause)
 }
 
 // DescribePasswordPolicy returns the configured parameter values for the given
@@ -24,14 +24,14 @@ func (a *App) AlterPasswordPolicy(database, schema, name, clause string) error {
 // per parameter with the columns property, value, default, and description —
 // SHOW PASSWORD POLICIES does not report the parameter values, so this is how
 // the properties panel reads the current settings alongside their defaults.
-func (a *App) DescribePasswordPolicy(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) DescribePasswordPolicy(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	query := fmt.Sprintf("DESCRIBE PASSWORD POLICY %s.%s.%s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }
 
 // GetPasswordPolicyReferences returns the users (and/or the account) to which
@@ -40,8 +40,8 @@ func (a *App) DescribePasswordPolicy(database, schema, name string) (*snowflake.
 // 'PASSWORD_POLICY'. The view requires governance privileges (e.g. the
 // ACCOUNTADMIN role or a grant on the SNOWFLAKE database) and has propagation
 // latency, so a newly-applied policy may not appear immediately.
-func (a *App) GetPasswordPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) GetPasswordPolicyReferences(database, schema, name string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
@@ -51,7 +51,7 @@ func (a *App) GetPasswordPolicyReferences(database, schema, name string) (*snowf
 			"WHERE POLICY_DB = '%s' AND POLICY_SCHEMA = '%s' AND POLICY_NAME = '%s' AND POLICY_KIND = 'PASSWORD_POLICY' "+
 			"ORDER BY REF_ENTITY_DOMAIN, REF_ENTITY_NAME",
 		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
-	return client.QuerySingle(a.fctx(FeatureObjectEditor), query)
+	return client.QuerySingle(s.app.fctx(FeatureObjectEditor), query)
 }
 
 // ListAccountPasswordPolicies returns every password policy in the account via
@@ -59,10 +59,10 @@ func (a *App) GetPasswordPolicyReferences(database, schema, name string) (*snowf
 // backs the password-policy picker in the user properties modal, mirroring
 // ListAccountMaskingPolicies. The command requires privileges on the policies,
 // so accounts without governance access may see only a subset.
-func (a *App) ListAccountPasswordPolicies() (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *PolicyService) ListAccountPasswordPolicies() (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.QuerySingle(a.fctx(FeatureUsersRoles), "SHOW PASSWORD POLICIES IN ACCOUNT")
+	return client.QuerySingle(s.app.fctx(FeatureUsersRoles), "SHOW PASSWORD POLICIES IN ACCOUNT")
 }

@@ -9,7 +9,7 @@ import {
 import {
   NumberOutlined, EditOutlined, CheckOutlined, CloseOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterSequence } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterSequence } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";

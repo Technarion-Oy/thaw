@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Form, Input, Checkbox, Select, AutoComplete, Button, Typography, message } from "antd";
 import { CloudUploadOutlined, FolderOpenOutlined } from "@ant-design/icons";
-import { DeployStreamlit, DetectStreamlitMainFile } from "../../../bindings/thaw/internal/app/app";
+import { DeployStreamlit, DetectStreamlitMainFile } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";

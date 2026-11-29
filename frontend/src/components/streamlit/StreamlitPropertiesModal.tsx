@@ -9,7 +9,7 @@ import {
 import {
   AppstoreOutlined, EditOutlined, CheckOutlined, CloseOutlined, CopyOutlined, LinkOutlined,
 } from "@ant-design/icons";
-import { GetObjectProperties, AlterStreamlit } from "../../../bindings/thaw/internal/app/app";
+import { GetObjectProperties, AlterStreamlit } from "../../../bindings/thaw/internal/app/objectsservice";
 import { GetSnowsightURL } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText, BrowserOpenURL } from "../../utils/wailsRuntime";
 import { quoteIdent, identToken } from "../shared/ObjectNameCaseControl";
