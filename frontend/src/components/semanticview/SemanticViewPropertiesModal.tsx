@@ -11,11 +11,17 @@ import {
   PauseCircleOutlined, PlayCircleOutlined, SyncOutlined, DeleteOutlined, PlusOutlined,
 } from "@ant-design/icons";
 import {
-  GetObjectProperties, AlterSemanticView, ListWarehouses, ExecDDL,
+  GetObjectProperties,
+  AlterSemanticView,
+  ExecDDL,
   BuildAddSemanticViewMaterializationSql,
-  DescribeSemanticView, ListSemanticDimensions, ListSemanticFacts, ListSemanticMetrics,
+  DescribeSemanticView,
+  ListSemanticDimensions,
+  ListSemanticFacts,
+  ListSemanticMetrics,
   ListSemanticDimensionsForMetric,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
 import { identToken } from "../shared/ObjectNameCaseControl";

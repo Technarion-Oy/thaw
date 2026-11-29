@@ -7,45 +7,60 @@ import (
 	"thaw/internal/migration"
 )
 
+// MigrationService exposes schema migration scanning, diff analysis, snapshot
+// creation, execution, cancellation, and script generation as a Wails-bound
+// service.
+type MigrationService struct {
+	app     *App
+	backend *migration.Service
+}
+
+// NewMigrationService creates a MigrationService backed by app. Its inner
+// migration.Service backend is initialized in App.startup once the Wails event
+// emitter is ready.
+func NewMigrationService(app *App) *MigrationService {
+	return &MigrationService{app: app}
+}
+
 // ScanMigrationSource walks dir and returns one MigrationObject per DDL statement.
-func (a *App) ScanMigrationSource(dir string) ([]migration.MigrationObject, error) {
-	return a.migrationSvc.ScanSource(dir)
+func (s *MigrationService) ScanMigrationSource(dir string) ([]migration.MigrationObject, error) {
+	return s.backend.ScanSource(dir)
 }
 
 // AnalyzeMigration diffs local objects against the live Snowflake database.
-func (a *App) AnalyzeMigration(objects []migration.MigrationObject, database string) ([]migration.MigrationDiffItem, error) {
-	client := a.currentClient()
+func (s *MigrationService) AnalyzeMigration(objects []migration.MigrationObject, database string) ([]migration.MigrationDiffItem, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return a.migrationSvc.Analyze(client, objects, database)
+	return s.backend.Analyze(client, objects, database)
 }
 
 // CreateMigrationSnapshot optionally creates a backup set and/or a zero-copy
 // clone of the target database as a safety net before deployment.
-func (a *App) CreateMigrationSnapshot(database, backupSetDB, backupSetSchema, backupSetName string, doBackup bool, cloneDB string, doClone bool) error {
-	client := a.currentClient()
+func (s *MigrationService) CreateMigrationSnapshot(database, backupSetDB, backupSetSchema, backupSetName string, doBackup bool, cloneDB string, doClone bool) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return a.migrationSvc.CreateSnapshot(client, database, backupSetDB, backupSetSchema, backupSetName, doBackup, cloneDB, doClone)
+	return s.backend.CreateSnapshot(client, database, backupSetDB, backupSetSchema, backupSetName, doBackup, cloneDB, doClone)
 }
 
 // ExecuteMigration deploys the selected objects to Snowflake.
-func (a *App) ExecuteMigration(selected []migration.MigrationObject, database string, maxPasses int, strategy migration.TableMigrationStrategy) ([]migration.MigrationExecEvent, error) {
-	client := a.currentClient()
+func (s *MigrationService) ExecuteMigration(selected []migration.MigrationObject, database string, maxPasses int, strategy migration.TableMigrationStrategy) ([]migration.MigrationExecEvent, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return a.migrationSvc.Execute(client, selected, database, maxPasses, strategy)
+	return s.backend.Execute(client, selected, database, maxPasses, strategy)
 }
 
 // CancelMigration cancels an in-flight schema migration.
-func (a *App) CancelMigration() error {
-	return a.migrationSvc.Cancel()
+func (s *MigrationService) CancelMigration() error {
+	return s.backend.Cancel()
 }
 
 // GenerateMigrationScript returns a human-readable migration script.
-func (a *App) GenerateMigrationScript(items []migration.MigrationDiffItem, database string, strategy migration.TableMigrationStrategy) string {
+func (s *MigrationService) GenerateMigrationScript(items []migration.MigrationDiffItem, database string, strategy migration.TableMigrationStrategy) string {
 	return migration.GenerateScript(items, database, strategy)
 }

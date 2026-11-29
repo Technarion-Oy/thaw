@@ -3,10 +3,16 @@
 package app
 
 import (
+	"errors"
 	"testing"
 
+	"thaw/internal/apperrors"
 	"thaw/internal/config"
+	"thaw/internal/erdesigner"
 	"thaw/internal/mcp"
+	"thaw/internal/migration"
+	"thaw/internal/queryhistory"
+	"thaw/internal/snowflake"
 )
 
 func TestFilesystemServiceGetPlatformOS(t *testing.T) {
@@ -55,5 +61,120 @@ func TestGitServiceWorkdirOverrideBlanksRepoFields(t *testing.T) {
 	}
 	if got.AuthorName != "Alice" {
 		t.Errorf("AuthorName = %q, want Alice (shared field preserved)", got.AuthorName)
+	}
+}
+
+func TestConnectionServiceDisconnectedDefaults(t *testing.T) {
+	a := NewApp("", "")
+	s := a.connectionSvc
+
+	if s.IsConnected() {
+		t.Error("IsConnected() = true on disconnected app, want false")
+	}
+	if err := s.Disconnect(); err != nil {
+		t.Errorf("Disconnect() when already disconnected: %v", err)
+	}
+	s.CancelConnect()
+	s.CloseTabSession("missing-tab")
+	s.SubmitMFACode("unknown-req", "123456")
+
+	if _, err := s.GetSessionContext("tab1"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("GetSessionContext err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.ListRoles(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListRoles err = %v, want ErrNotConnected", err)
+	}
+	if sid, err := s.GetTabSessionID("tab1"); err != nil || sid != "" {
+		t.Errorf("GetTabSessionID(missing) = (%q, %v), want (\"\", nil)", sid, err)
+	}
+}
+
+func TestQueryServiceLogToggleAndDisconnectedGuards(t *testing.T) {
+	a := NewApp("", "")
+	s := a.querySvc
+
+	if s.IsQueryLogEnabled() {
+		t.Error("query log should start disabled")
+	}
+	var menuChecked bool
+	a.setQueryLogMenuCheck = func(v bool) { menuChecked = v }
+
+	s.SetQueryLogEnabled(true)
+	if !s.IsQueryLogEnabled() || !menuChecked {
+		t.Errorf("SetQueryLogEnabled(true): enabled=%v menuChecked=%v, want both true", s.IsQueryLogEnabled(), menuChecked)
+	}
+	if entries := s.GetQueryLogEntries(); len(entries) != 0 {
+		t.Errorf("GetQueryLogEntries() = %d entries, want 0", len(entries))
+	}
+	s.ClearQueryLog()
+	s.CancelQuery("missing-tab")
+
+	if _, err := s.ExecuteQuery("SELECT 1"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ExecuteQuery err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.GetQueryHistory("all", "", "", "", "", "", 10, false, queryhistory.QueryHistoryFilters{}); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("GetQueryHistory err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestSnowparkServiceDisconnectedAndStateless(t *testing.T) {
+	a := NewApp("", "")
+	s := a.snowparkSvc
+
+	_ = s.IsAppleSilicon()
+	s.StopStreamlitPreview() // nil backend safe
+
+	if _, err := s.ExecuteNotebook("DB", "SCH", "NB", nil); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ExecuteNotebook err = %v, want ErrNotConnected", err)
+	}
+	if _, err := s.FetchNotebookContent("DB", "SCH", "NB"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("FetchNotebookContent err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestMigrationServiceDisconnectedAndScriptGen(t *testing.T) {
+	a := NewApp("", "")
+	s := a.migrationSvc
+
+	if _, err := s.AnalyzeMigration(nil, "DB"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("AnalyzeMigration err = %v, want ErrNotConnected", err)
+	}
+	script := s.GenerateMigrationScript(nil, "DB", migration.StrategyInPlace)
+	if script == "" {
+		t.Error("GenerateMigrationScript returned empty string")
+	}
+}
+
+func TestERDesignerServicePureAndNilManagerSafety(t *testing.T) {
+	a := NewApp("", "")
+	s := a.erDesignerSvc
+
+	s.UpdateERDesignerState("DB", []mcp.ERDesignerTableOut{})
+	s.ClearERDesignerState()
+
+	if _, err := s.GetERDiagramData("DB"); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("GetERDiagramData err = %v, want ErrNotConnected", err)
+	}
+	paths := s.FindJoinPaths(
+		[]erdesigner.TableRef{
+			{Schema: "PUBLIC", Name: "ORDERS"},
+			{Schema: "PUBLIC", Name: "CUSTOMERS"},
+		},
+		[]snowflake.ERForeignKey{
+			{
+				FromSchema: "PUBLIC", FromTable: "ORDERS", FromCol: "CUSTOMER_ID",
+				ToSchema: "PUBLIC", ToTable: "CUSTOMERS", ToCol: "ID",
+			},
+		},
+	)
+	if len(paths) != 1 {
+		t.Fatalf("FindJoinPaths returned %d paths, want 1", len(paths))
+	}
+	state := s.BuildJoinState(paths[0], []erdesigner.TableRef{
+		{Schema: "PUBLIC", Name: "ORDERS"},
+		{Schema: "PUBLIC", Name: "CUSTOMERS"},
+	}, "DB")
+	if sql := s.BuildJoinSQL(state); sql == "" {
+		t.Error("BuildJoinSQL returned empty string")
 	}
 }

@@ -7,16 +7,78 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
+
+	sf "github.com/snowflakedb/gosnowflake/v2"
+
 	"thaw/internal/apperrors"
 	"thaw/internal/logger"
 	"thaw/internal/queryhistory"
 	"thaw/internal/querylog"
 	"thaw/internal/queryprofile"
 	"thaw/internal/snowflake"
-	"time"
-
-	sf "github.com/snowflakedb/gosnowflake/v2"
 )
+
+// QueryService exposes SQL query execution, cancellation, EXPLAIN / operator
+// stats, query history, and the session query log as a Wails-bound service.
+type QueryService struct {
+	app      *App
+	queryLog *querylog.Log
+}
+
+// NewQueryService creates a QueryService backed by app with an initialized
+// session query log.
+func NewQueryService(app *App) *QueryService {
+	return &QueryService{
+		app:      app,
+		queryLog: querylog.New(),
+	}
+}
+
+// recordInternalQuery is invoked by the shared Snowflake client's OnQuery hook
+// for every statement executed on the shared or tab clients. It forwards to
+// persistent file logging (independent of the in-memory log) and records
+// internal queries into the session query log when enabled.
+func (s *QueryService) recordInternalQuery(ctx context.Context, sql, qid string, err error, dur time.Duration) {
+	src := querylog.GetSource(ctx)
+	// File logging of executed SQL is independent of the in-memory query
+	// log: it is governed solely by LogPrefs and writes to thaw.log.
+	if s.app.settingsSvc != nil {
+		s.app.settingsSvc.maybeFileLogQuery(src, sql, qid, err, dur)
+	}
+	if !s.queryLog.IsEnabled() {
+		return
+	}
+	if src == querylog.SourceUser {
+		return // user queries are tracked separately with RUNNING→final status
+	}
+	status := querylog.StatusSuccess
+	var errMsg string
+	if err != nil {
+		status = querylog.StatusFail
+		errMsg = err.Error()
+	}
+	entry := querylog.Entry{
+		Timestamp:  time.Now(),
+		SQL:        sql,
+		QueryID:    qid,
+		Status:     status,
+		DurationMs: dur.Milliseconds(),
+		Error:      errMsg,
+		Source:     querylog.SourceInternal,
+		Feature:    querylog.GetFeature(ctx),
+		TabID:      querylog.GetTabID(ctx),
+	}
+	entry.ID = s.queryLog.Record(entry)
+	s.app.emit("querylog:entry", entry)
+}
+
+// clearOnDisconnect empties the session query log and notifies the frontend so
+// mounted panels drop stale entries from the previous connection.
+func (s *QueryService) clearOnDisconnect() {
+	s.queryLog.Clear()
+	s.app.emit("querylog:cleared")
+}
 
 // QueryStatementStartPayload is the Wails event payload for "query:statement-start",
 // emitted before each statement in a multi-statement script begins executing.
@@ -35,13 +97,13 @@ type QueryStatementQIDPayload struct {
 // ExecuteQuery runs a SQL statement and returns the result set.
 // Used by context-menu shortcuts (e.g. "Select Top 1000"). For the main editor
 // flow use StartQuery + WaitForQueryResult to surface the query ID early.
-func (a *App) ExecuteQuery(sql string) (*snowflake.QueryResult, error) {
-	client := a.currentClient()
+func (s *QueryService) ExecuteQuery(sql string) (*snowflake.QueryResult, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
 	qidChan := make(chan string, 1)
-	ctx := sf.WithQueryIDChan(a.ctx, qidChan)
+	ctx := sf.WithQueryIDChan(s.app.ctx, qidChan)
 	ctx = querylog.WithSource(ctx, querylog.SourceUser)
 
 	start := time.Now()
@@ -59,7 +121,7 @@ func (a *App) ExecuteQuery(sql string) (*snowflake.QueryResult, error) {
 	}
 
 	// Record the completed query in the session log.
-	if a.queryLog.IsEnabled() {
+	if s.queryLog.IsEnabled() {
 		status := querylog.StatusSuccess
 		var errMsg string
 		if err != nil {
@@ -80,8 +142,8 @@ func (a *App) ExecuteQuery(sql string) (*snowflake.QueryResult, error) {
 			Source:     querylog.SourceUser,
 			Feature:    FeatureSQLEditor,
 		}
-		entry.ID = a.queryLog.Record(entry)
-		a.emit("querylog:entry", entry)
+		entry.ID = s.queryLog.Record(entry)
+		s.app.emit("querylog:entry", entry)
 	}
 
 	return result, err
@@ -92,21 +154,21 @@ func (a *App) ExecuteQuery(sql string) (*snowflake.QueryResult, error) {
 // object columns (operator_statistics, execution_time_breakdown,
 // operator_attributes) are pre-parsed so the frontend receives them as JSON
 // objects rather than raw strings.
-func (a *App) GetQueryOperatorStats(queryID string) ([]queryprofile.OperatorStat, error) {
-	client := a.currentClient()
+func (s *QueryService) GetQueryOperatorStats(queryID string) ([]queryprofile.OperatorStat, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return queryprofile.GetOperatorStats(a.fctx(FeatureSQLEditor), client, queryID)
+	return queryprofile.GetOperatorStats(s.app.fctx(FeatureSQLEditor), client, queryID)
 }
 
 // RunExplain runs EXPLAIN USING JSON for the provided SQL and returns both
 // the parsed plan tree and detected performance issues in a single response.
 // Used by the editor context-menu "Explain SQL" action.
-func (a *App) RunExplain(tabId string, sql string) (*queryprofile.ExplainResult, error) {
-	client := a.currentClient()
+func (s *QueryService) RunExplain(tabId string, sql string) (*queryprofile.ExplainResult, error) {
+	client := s.app.currentClient()
 	if tabId != "" {
-		if ts, err := a.getOrInitTabSession(tabId); err == nil {
+		if ts, err := s.app.getOrInitTabSession(tabId); err == nil {
 			client = ts.client
 		}
 	}
@@ -117,19 +179,19 @@ func (a *App) RunExplain(tabId string, sql string) (*queryprofile.ExplainResult,
 	// Use a single pinned connection for the entire explain operation.
 	// This ensures that the context sync and the EXPLAIN command share
 	// the same session and see the same database/schema context.
-	conn, err := client.GetConn(a.fctx(FeatureSQLEditor))
+	conn, err := client.GetConn(s.app.fctx(FeatureSQLEditor))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
 
 	// 1. Sync session context on the pinned connection.
-	if _, err := client.GetSessionContextOnConn(a.fctx(FeatureSQLEditor), conn); err != nil {
+	if _, err := client.GetSessionContextOnConn(s.app.fctx(FeatureSQLEditor), conn); err != nil {
 		logger.L.Warn("RunExplain: failed to sync session context", "err", err)
 	}
 
 	// 2. Run EXPLAIN on the same pinned connection.
-	return queryprofile.RunExplainOnConn(a.fctx(FeatureSQLEditor), client, conn, sql)
+	return queryprofile.RunExplainOnConn(s.app.fctx(FeatureSQLEditor), client, conn, sql)
 }
 
 // StartQuery submits a SQL statement and returns the Snowflake query ID as
@@ -138,20 +200,20 @@ func (a *App) RunExplain(tabId string, sql string) (*queryprofile.ExplainResult,
 // giving the frontend a chance to display the query ID in the loading spinner.
 // Call WaitForQueryResult afterwards to obtain the actual rows.
 // An in-flight query can be stopped with CancelQuery.
-func (a *App) StartQuery(tabId string, sql string) (string, error) {
-	ts, err := a.getOrInitTabSession(tabId)
+func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return "", err
 	}
 
 	// Create a per-query cancellable context and replace any previous one.
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := context.WithCancel(s.app.ctx)
 	ctx = querylog.WithSource(ctx, querylog.SourceUser)
 
 	// Record a RUNNING entry in the query log before execution begins.
 	var logEntryID int
 	logStart := time.Now()
-	if a.queryLog.IsEnabled() {
+	if s.queryLog.IsEnabled() {
 		entry := querylog.Entry{
 			Timestamp: logStart,
 			SQL:       sql,
@@ -160,9 +222,9 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 			Feature:   FeatureSQLEditor,
 			TabID:     tabId,
 		}
-		entry.ID = a.queryLog.Record(entry)
+		entry.ID = s.queryLog.Record(entry)
 		logEntryID = entry.ID
-		a.emit("querylog:entry", entry)
+		s.app.emit("querylog:entry", entry)
 	}
 
 	ts.queryMu.Lock()
@@ -188,7 +250,7 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 	go func() {
 		result, err := ts.client.Execute(ctx, sql, func(idx, total int, stmtQidChan <-chan string) {
 			// Notify the frontend which statement is about to run.
-			a.emit("query:statement-start", QueryStatementStartPayload{
+			s.app.emit("query:statement-start", QueryStatementStartPayload{
 				Index: idx,
 				Total: total,
 			})
@@ -210,7 +272,7 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 						ts.queryMu.Lock()
 						ts.queryID = qid
 						ts.queryMu.Unlock()
-						a.emit("query:statement-qid", QueryStatementQIDPayload{
+						s.app.emit("query:statement-qid", QueryStatementQIDPayload{
 							Index:   i,
 							QueryID: qid,
 						})
@@ -267,8 +329,8 @@ func (a *App) StartQuery(tabId string, sql string) (string, error) {
 // StartQuery).  It is a no-op if no query is running for that tab.  In addition
 // to canceling the local context, it issues SYSTEM$CANCEL_QUERY so that
 // Snowflake stops the query server-side and stops consuming credits.
-func (a *App) CancelQuery(tabId string) {
-	val, ok := a.tabSessions.Load(tabId)
+func (s *QueryService) CancelQuery(tabId string) {
+	val, ok := s.app.tabSessions.Load(tabId)
 	if !ok {
 		return
 	}
@@ -283,7 +345,7 @@ func (a *App) CancelQuery(tabId string) {
 	if queryID != "" && ts.client != nil {
 		logger.L.Info("canceling query", "queryID", queryID)
 		go func() {
-			ctx, done := context.WithTimeout(a.ctx, 15*time.Second)
+			ctx, done := context.WithTimeout(s.app.ctx, 15*time.Second)
 			defer done()
 			if err := ts.client.CancelSnowflakeQuery(ctx, queryID); err != nil {
 				logger.L.Warn("SYSTEM$CANCEL_QUERY failed", "queryID", queryID, "err", err)
@@ -301,8 +363,8 @@ func (a *App) CancelQuery(tabId string) {
 // context.Canceled immediately so the UI can reset without waiting for the
 // driver to recover.  The background goroutine continues running and will clean
 // up on its own once the driver eventually releases the connection.
-func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
-	val, ok := a.tabSessions.Load(tabId)
+func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
+	val, ok := s.app.tabSessions.Load(tabId)
 	if !ok {
 		return nil, fmt.Errorf("no query in progress")
 	}
@@ -320,9 +382,9 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 	select {
 	case <-done:
 		// Normal path: background goroutine finished.
-	case <-a.ctx.Done():
+	case <-s.app.ctx.Done():
 		// App is shutting down.
-		return nil, a.ctx.Err()
+		return nil, s.app.ctx.Err()
 	case <-ctxDone:
 		// CancelQuery was called.  Give the driver a short window to respond
 		// cleanly (it usually does — the Arrow error is logged before returning).
@@ -348,8 +410,8 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 			// Update log entry for the stuck-canceled query.
 			if stuckLogID > 0 {
 				durationMs := time.Since(stuckLogStart).Milliseconds()
-				a.queryLog.UpdateStatus(stuckLogID, querylog.StatusCanceled, durationMs, "", "")
-				a.emit("querylog:update", querylog.UpdatePayload{
+				s.queryLog.UpdateStatus(stuckLogID, querylog.StatusCanceled, durationMs, "", "")
+				s.app.emit("querylog:update", querylog.UpdatePayload{
 					ID:         stuckLogID,
 					Status:     querylog.StatusCanceled,
 					DurationMs: durationMs,
@@ -423,8 +485,8 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 		} else {
 			status = querylog.StatusSuccess
 		}
-		a.queryLog.UpdateStatus(logEntryID, status, durationMs, errMsg, queryID)
-		a.emit("querylog:update", querylog.UpdatePayload{
+		s.queryLog.UpdateStatus(logEntryID, status, durationMs, errMsg, queryID)
+		s.app.emit("querylog:update", querylog.UpdatePayload{
 			ID:         logEntryID,
 			Status:     status,
 			DurationMs: durationMs,
@@ -448,7 +510,7 @@ func (a *App) WaitForQueryResult(tabId string) (*snowflake.QueryResult, error) {
 //   - includeClientGenerated: include client-generated statements
 //   - filters:                extra WHERE-clause filters (execution status, query
 //     type, minimum duration, database, schema); a zero value applies none
-func (a *App) GetQueryHistory(
+func (s *QueryService) GetQueryHistory(
 	filterType string,
 	sessionID string,
 	userName string,
@@ -459,9 +521,9 @@ func (a *App) GetQueryHistory(
 	includeClientGenerated bool,
 	filters queryhistory.QueryHistoryFilters,
 ) ([]queryhistory.QueryHistoryRow, error) {
-	client := a.currentClient()
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return queryhistory.GetQueryHistory(a.fctx(FeatureSQLEditor), client, filterType, sessionID, userName, warehouseName, endTimeStart, endTimeEnd, resultLimit, includeClientGenerated, filters)
+	return queryhistory.GetQueryHistory(s.app.fctx(FeatureSQLEditor), client, filterType, sessionID, userName, warehouseName, endTimeStart, endTimeEnd, resultLimit, includeClientGenerated, filters)
 }

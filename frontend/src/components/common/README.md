@@ -23,7 +23,7 @@ Provides general-purpose modals for displaying and editing Snowflake object prop
 
 ## Patterns & integration
 
-- **IPC** (both files): `bindings/thaw/internal/app/app` — `GetTableSettings`, `AlterTableProperty`, `SetSessionParameter`, `SetSessionVariable`.
+- **IPC**: `GetTableSettings`, `AlterTableProperty`, `GetObjectParameters`, `SetObjectParameter`, `UnsetObjectParameter` from `bindings/thaw/internal/app/app`; `SetSessionParameter`, `SetSessionVariable`, `SetAccountParameter` from `bindings/thaw/internal/app/connectionservice`.
 - **Backend types**: `snowflake.PropertyPair`, `snowflake.SessionParam`, `snowflake.SessionVar` (from `bindings/thaw/internal/*/models`); `table.TableSettings` when the optional `TableSettingsSection` is active.
 - **Props pattern**: callers pass pre-fetched data (`rows`, `parameters`, `variables`) as `null` while loading, the real arrays when ready, or an error string. The modals handle all three states (spinner, data, error) internally.
 - **Clipboard**: uses Wails `ClipboardSetText`; not `navigator.clipboard` (blocked in WKWebView).

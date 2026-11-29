@@ -7,9 +7,8 @@ import {
   Form, Input, InputNumber, Checkbox, Select, Space, Collapse, Radio,
 } from "antd";
 import { RetweetOutlined } from "@ant-design/icons";
-import {
-  BuildCreateDynamicTableSql, ExecDDL, ListWarehouses,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateDynamicTableSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

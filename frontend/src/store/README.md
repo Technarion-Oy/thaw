@@ -45,8 +45,8 @@ Persistence is handled per-store via Zustand's `persist` middleware.
   `queryStore.getState().activeTabId` before firing `UseRole`.
 - IPC is called directly from store actions (`import ... from
   "../../bindings/thaw/internal/app/<service>"`, e.g. `app`, `filesystemservice`,
-  `gitservice`, `settingsservice`, `aiservice`, `mcpservice`), not proxied
-  through components.
+  `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `connectionservice`,
+  `queryservice`), not proxied through components.
 - `themeStore` applies side-effects (`document.documentElement.setAttribute`)
   on module load and in `onRehydrateStorage` so the theme is applied before the
   first render.

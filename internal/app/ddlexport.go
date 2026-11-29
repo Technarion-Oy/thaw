@@ -20,17 +20,6 @@ func (a *App) ExportAccountObjectsDDL(outputDir string) (ddl.AccountExportResult
 	return ddl.ExportAccountObjects(a.fctx(FeatureDDLExport), client, outputDir)
 }
 
-// GetERDiagramData fetches column metadata, primary keys, and foreign keys for
-// every table in the database and returns the data needed to render an Entity
-// Relationship Diagram on the frontend.
-func (a *App) GetERDiagramData(database string) (snowflake.ERDiagramData, error) {
-	client := a.currentClient()
-	if client == nil {
-		return snowflake.ERDiagramData{}, apperrors.ErrNotConnected
-	}
-	return client.GetERDiagramData(a.fctx(FeatureERDiagram), database)
-}
-
 // ddlProgressEvent is the Wails event name emitted during export.
 const ddlProgressEvent = "ddl:progress"
 

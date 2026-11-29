@@ -8,36 +8,36 @@ import (
 )
 
 // GetQueryLogEntries returns all entries in the session query log.
-func (a *App) GetQueryLogEntries() []querylog.Entry {
-	return a.queryLog.Entries()
+func (s *QueryService) GetQueryLogEntries() []querylog.Entry {
+	return s.queryLog.Entries()
 }
 
 // ClearQueryLog removes all entries from the session query log.
-func (a *App) ClearQueryLog() {
-	a.queryLog.Clear()
+func (s *QueryService) ClearQueryLog() {
+	s.queryLog.Clear()
 }
 
 // IsQueryLogEnabled reports whether the query log is currently active.
-func (a *App) IsQueryLogEnabled() bool {
-	return a.queryLog.IsEnabled()
+func (s *QueryService) IsQueryLogEnabled() bool {
+	return s.queryLog.IsEnabled()
 }
 
 // SetQueryLogEnabled enables or disables the query log, emits a state event,
 // and keeps the native menu checkbox in sync.
-func (a *App) SetQueryLogEnabled(enabled bool) {
-	a.queryLog.SetEnabled(enabled)
-	if a.setQueryLogMenuCheck != nil {
-		a.setQueryLogMenuCheck(enabled)
+func (s *QueryService) SetQueryLogEnabled(enabled bool) {
+	s.queryLog.SetEnabled(enabled)
+	if s.app.setQueryLogMenuCheck != nil {
+		s.app.setQueryLogMenuCheck(enabled)
 	}
-	a.emit("querylog:state", querylog.StatePayload{
+	s.app.emit("querylog:state", querylog.StatePayload{
 		Enabled: enabled,
 	})
 }
 
 // PickQueryLogExportFile opens a native save-file dialog with log/text filters
 // and returns the chosen path, or an empty string if the user cancels.
-func (a *App) PickQueryLogExportFile(defaultName string) string {
-	path, err := a.saveFileDialog(saveDialogOpts{
+func (s *QueryService) PickQueryLogExportFile(defaultName string) string {
+	path, err := s.app.saveFileDialog(saveDialogOpts{
 		title:           "Export Query Log",
 		defaultFilename: defaultName,
 		filters: []fileFilter{
@@ -59,6 +59,6 @@ func (a *App) PickQueryLogExportFile(defaultName string) string {
 // The redactor matches KEYWORD=<literal> anywhere in the text, so it works on
 // the already-formatted export blob regardless of the surrounding layout. See
 // issue #804 F1.
-func (a *App) ExportQueryLog(path, content string) error {
+func (s *QueryService) ExportQueryLog(path, content string) error {
 	return filesystem.WriteFile(path, redactSQLSecrets(content))
 }

@@ -3,8 +3,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Modal, Form, Input, Select, Switch, Button, Alert, InputNumber, Radio, Checkbox, Divider, Typography } from "antd";
 import {
-  GetCurrentRegion,
-  GetQuotedIdentifiersIgnoreCase,
   CreateStorageIntegration,
   CreateApiIntegration,
   CreateCatalogIntegration,
@@ -14,6 +12,7 @@ import {
   BuildApiIntegrationPreviewSQL,
   ListSecretsInAccount,
 } from "../../../bindings/thaw/internal/app/app";
+import { GetCurrentRegion, GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
 import { useMcpFormSync } from "../shared/useMcpFormSync";

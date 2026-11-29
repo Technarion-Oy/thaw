@@ -76,7 +76,7 @@ func (s *MCPService) StartMCPSession(label, mode string, port int, role, warehou
 
 	// Each session owns an isolated client so it survives independently of the
 	// UI tab sessions and is closed when the session stops.
-	client, err := snowflake.NewClient(s.app.ctx, *params, snowflake.WithPasscodePrompt(s.app.promptMFACode))
+	client, err := snowflake.NewClient(s.app.ctx, *params, snowflake.WithPasscodePrompt(s.app.connectionSvc.promptMFACode))
 	if err != nil {
 		return mcp.SessionInfo{}, fmt.Errorf("mcp: failed to open connection: %w", err)
 	}

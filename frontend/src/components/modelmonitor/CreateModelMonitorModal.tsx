@@ -6,9 +6,13 @@ import { useState, useEffect, useMemo } from "react";
 import { Form, Input, InputNumber, Checkbox, Select, AutoComplete, Alert, Divider, Space } from "antd";
 import { LineChartOutlined } from "@ant-design/icons";
 import {
-  BuildCreateModelMonitorSql, ExecDDL, ListWarehouses, ListObjects,
-  ListModelVersions, GetTableColumnsWithTypes,
+  BuildCreateModelMonitorSql,
+  ExecDDL,
+  ListObjects,
+  ListModelVersions,
+  GetTableColumnsWithTypes,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

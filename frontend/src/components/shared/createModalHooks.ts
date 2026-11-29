@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import type { DependencyList } from "react";
-import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/app";
+import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 
 /**
  * Reads the session's QUOTED_IDENTIFIERS_IGNORE_CASE flag once on mount. Fed to

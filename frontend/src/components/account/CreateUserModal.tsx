@@ -6,7 +6,8 @@ import {
   Divider, InputNumber, Button, message,
 } from "antd";
 import { UserAddOutlined, KeyOutlined } from "@ant-design/icons";
-import { ListWarehouses, ListRoles, ExecuteQuery } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses, ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
+import { ExecuteQuery } from "../../../bindings/thaw/internal/app/queryservice";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

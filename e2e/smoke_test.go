@@ -171,8 +171,7 @@ func TestWailsE2ESmoke(t *testing.T) {
 
 	// ── 3. Live IPC round-trip ───────────────────────────────────────────────
 	t.Run("LiveIPCRoundTrip", func(t *testing.T) {
-		// Service 1: thaw/internal/app.App — static metadata, connection state,
-		// license persistence, and stateful config round-trip.
+		// Service 1: thaw/internal/app.App — static metadata and license persistence.
 		var info struct {
 			CompanyName    string `json:"companyName"`
 			ProductName    string `json:"productName"`
@@ -185,14 +184,6 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("unexpected GetAppInfo response: %+v", info)
 		}
 
-		var connected bool
-		if err := app1.callBoundMethod("thaw/internal/app.App.IsConnected", &connected); err != nil {
-			t.Fatalf("IsConnected IPC failed: %v", err)
-		}
-		if connected {
-			t.Errorf("expected IsConnected() == false without Snowflake login")
-		}
-
 		var accepted bool
 		if err := app1.callBoundMethod("thaw/internal/app.App.IsLicenseAccepted", &accepted); err != nil {
 			t.Fatalf("IsLicenseAccepted IPC failed: %v", err)
@@ -201,7 +192,25 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("expected IsLicenseAccepted() == true after accepting license")
 		}
 
-		// Service 2: thaw/internal/app.SettingsService — stateful config
+		// Service 2: thaw/internal/app.ConnectionService — connection state.
+		var connected bool
+		if err := app1.callBoundMethod("thaw/internal/app.ConnectionService.IsConnected", &connected); err != nil {
+			t.Fatalf("ConnectionService.IsConnected IPC failed: %v", err)
+		}
+		if connected {
+			t.Errorf("expected ConnectionService.IsConnected() == false without Snowflake login")
+		}
+
+		// Service 3: thaw/internal/app.QueryService — session query log state.
+		var queryLogEnabled bool
+		if err := app1.callBoundMethod("thaw/internal/app.QueryService.IsQueryLogEnabled", &queryLogEnabled); err != nil {
+			t.Fatalf("QueryService.IsQueryLogEnabled IPC failed: %v", err)
+		}
+		if queryLogEnabled {
+			t.Errorf("expected QueryService.IsQueryLogEnabled() == false by default")
+		}
+
+		// Service 4: thaw/internal/app.SettingsService — stateful config
 		// round-trip (SaveEditorPrefs -> GetEditorPrefs).
 		var prefs map[string]any
 		if err := app1.callBoundMethod("thaw/internal/app.SettingsService.GetEditorPrefs", &prefs); err != nil {
@@ -223,7 +232,7 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("editor prefs did not round-trip: got %+v, want keywordCase=lower indentSize=4", roundTripped)
 		}
 
-		// Service 3: thaw/internal/app.FilesystemService — verify extracted
+		// Service 5: thaw/internal/app.FilesystemService — verify extracted
 		// infrastructure service responds over the live Wails IPC bridge.
 		var platformOS string
 		if err := app1.callBoundMethod("thaw/internal/app.FilesystemService.GetPlatformOS", &platformOS); err != nil {
@@ -233,7 +242,21 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Errorf("expected non-empty GetPlatformOS response")
 		}
 
-		// Service 4: thaw/internal/sqleditor.Service — verify SQL editor
+		// Service 6: thaw/internal/app.ERDesignerService — pure join SQL helper.
+		var joinSQL string
+		if err := app1.callBoundMethod("thaw/internal/app.ERDesignerService.BuildJoinSQL", &joinSQL, map[string]any{
+			"database":  "DB",
+			"baseTable": map[string]any{"schema": "PUBLIC", "name": "ORDERS", "alias": "o"},
+			"joins":     []any{},
+			"columns":   []any{},
+		}); err != nil {
+			t.Fatalf("ERDesignerService.BuildJoinSQL IPC failed: %v", err)
+		}
+		if !strings.Contains(joinSQL, "ORDERS") {
+			t.Errorf("expected BuildJoinSQL to reference ORDERS, got %q", joinSQL)
+		}
+
+		// Service 7: thaw/internal/sqleditor.Service — verify SQL editor
 		// service works over the live Wails IPC bridge too.
 		var invalidMarkers []map[string]any
 		if err := app1.callBoundMethod("thaw/internal/sqleditor.Service.AnalyzeSqlSyntax", &invalidMarkers, "SELECT 'unterminated"); err != nil {

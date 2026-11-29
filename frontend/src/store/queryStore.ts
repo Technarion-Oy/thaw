@@ -4,7 +4,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
-import { ExecuteQuery } from "../../bindings/thaw/internal/app/app";
+import { ExecuteQuery } from "../../bindings/thaw/internal/app/queryservice";
 
 // Wraps localStorage to swallow QuotaExceededError on setItem.
 // Persistence is best-effort — the in-memory store remains authoritative.

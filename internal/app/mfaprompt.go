@@ -29,27 +29,27 @@ const mfaPromptTimeout = 2 * time.Minute
 // invoked when a passcode-authenticated session must re-login — its lone pooled
 // connection was lost and the original single-use code is spent. Serialized by
 // the client's login gate, so at most one prompt is outstanding per account+user.
-func (a *App) promptMFACode(ctx context.Context) (string, error) {
-	id := strconv.FormatUint(a.mfaPromptSeq.Add(1), 10)
+func (s *ConnectionService) promptMFACode(ctx context.Context) (string, error) {
+	id := strconv.FormatUint(s.mfaPromptSeq.Add(1), 10)
 	ch := make(chan string, 1)
 
-	a.mfaPromptsMu.Lock()
-	if a.mfaPrompts == nil {
-		a.mfaPrompts = make(map[string]chan string)
+	s.mfaPromptsMu.Lock()
+	if s.mfaPrompts == nil {
+		s.mfaPrompts = make(map[string]chan string)
 	}
-	a.mfaPrompts[id] = ch
-	a.mfaPromptsMu.Unlock()
+	s.mfaPrompts[id] = ch
+	s.mfaPromptsMu.Unlock()
 	defer func() {
-		a.mfaPromptsMu.Lock()
-		delete(a.mfaPrompts, id)
-		a.mfaPromptsMu.Unlock()
+		s.mfaPromptsMu.Lock()
+		delete(s.mfaPrompts, id)
+		s.mfaPromptsMu.Unlock()
 	}()
 
 	var user, account string
-	if p := a.currentConnectParams(); p != nil {
+	if p := s.app.currentConnectParams(); p != nil {
 		user, account = p.User, p.Account
 	}
-	a.emit("mfa:prompt-code", MFAPromptPayload{
+	s.app.emit("mfa:prompt-code", MFAPromptPayload{
 		RequestID: id,
 		User:      user,
 		Account:   account,
@@ -64,10 +64,10 @@ func (a *App) promptMFACode(ctx context.Context) (string, error) {
 		}
 		return code, nil
 	case <-timer.C:
-		a.emit("mfa:prompt-close", id)
+		s.app.emit("mfa:prompt-close", id)
 		return "", fmt.Errorf("timed out waiting for a new MFA code")
 	case <-ctx.Done():
-		a.emit("mfa:prompt-close", id)
+		s.app.emit("mfa:prompt-close", id)
 		return "", ctx.Err()
 	}
 }
@@ -75,10 +75,10 @@ func (a *App) promptMFACode(ctx context.Context) (string, error) {
 // SubmitMFACode delivers a one-time MFA passcode the user entered in response to
 // an "mfa:prompt-code" event. An empty code signals cancellation. Unknown or
 // already-resolved request ids are ignored (e.g. a late submit after timeout).
-func (a *App) SubmitMFACode(requestID, code string) {
-	a.mfaPromptsMu.Lock()
-	ch := a.mfaPrompts[requestID]
-	a.mfaPromptsMu.Unlock()
+func (s *ConnectionService) SubmitMFACode(requestID, code string) {
+	s.mfaPromptsMu.Lock()
+	ch := s.mfaPrompts[requestID]
+	s.mfaPromptsMu.Unlock()
 	if ch == nil {
 		return
 	}

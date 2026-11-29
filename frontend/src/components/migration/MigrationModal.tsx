@@ -30,6 +30,7 @@ import {
   type MigrationExecEvent,
   objectLabel,
 } from "./migrationUtils";
+import { ListDatabases } from "../../../bindings/thaw/internal/app/app";
 import {
   ScanMigrationSource,
   AnalyzeMigration,
@@ -37,8 +38,7 @@ import {
   ExecuteMigration,
   CancelMigration,
   GenerateMigrationScript,
-  ListDatabases,
-} from "../../../bindings/thaw/internal/app/app";
+} from "../../../bindings/thaw/internal/app/migrationservice";
 import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import { EventsOn } from "../../utils/wailsRuntime";
 import { useThemeStore } from "../../store/themeStore";

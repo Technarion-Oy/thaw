@@ -4,7 +4,9 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { App as AntApp, Modal, Button, Input, Select, Checkbox, AutoComplete } from "antd";
 import { PlusOutlined, DeleteOutlined, CopyOutlined, LinkOutlined, SwapOutlined, UndoOutlined, RedoOutlined } from "@ant-design/icons";
-import { ExecuteQuery, ListUserSchemas, UpdateERDesignerState, ClearERDesignerState } from "../../../bindings/thaw/internal/app/app";
+import { ListUserSchemas } from "../../../bindings/thaw/internal/app/app";
+import { ExecuteQuery } from "../../../bindings/thaw/internal/app/queryservice";
+import { UpdateERDesignerState, ClearERDesignerState } from "../../../bindings/thaw/internal/app/erdesignerservice";
 import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type * as mcp from "../../../bindings/thaw/internal/mcp/models";

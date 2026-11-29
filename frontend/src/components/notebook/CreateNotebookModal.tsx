@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import { Form, Input, Checkbox, Select } from "antd";
 import { ExperimentOutlined } from "@ant-design/icons";
-import { BuildCreateNotebookSql, ExecDDL, ListWarehouses } from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateNotebookSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";

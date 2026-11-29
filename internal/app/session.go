@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+
 	"thaw/internal/apperrors"
 	"thaw/internal/snowflake"
 )
@@ -12,12 +13,12 @@ import (
 // driver versions by running SELECT SYSTEM$CLIENT_VERSION_INFO(). General
 // account-level info exposed for reuse — any feature needing client version data
 // (e.g. the authentication-policy CLIENT_POLICY editor) can call it.
-func (a *App) GetClientVersionInfo() ([]snowflake.ClientVersionInfo, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetClientVersionInfo() ([]snowflake.ClientVersionInfo, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetClientVersionInfo(a.fctx(FeatureSessionSetup))
+	return client.GetClientVersionInfo(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetSessionContext returns the currently active role, warehouse, database and
@@ -25,143 +26,143 @@ func (a *App) GetClientVersionInfo() ([]snowflake.ClientVersionInfo, error) {
 // Fast path: if the tab session hasn't been created yet but the shared client
 // is available (i.e. immediately after Connect()), use client to avoid
 // triggering a full NewClient re-login just to read session variables.
-func (a *App) GetSessionContext(tabId string) (snowflake.SessionContext, error) {
-	if _, ok := a.tabSessions.Load(tabId); !ok {
+func (s *ConnectionService) GetSessionContext(tabId string) (snowflake.SessionContext, error) {
+	if _, ok := s.app.tabSessions.Load(tabId); !ok {
 		// Return cached context from an evicted session if available.
-		if val, ok := a.evictedContexts.Load(tabId); ok {
+		if val, ok := s.app.evictedContexts.Load(tabId); ok {
 			return val.(snowflake.SessionContext), nil
 		}
-		if client := a.currentClient(); client != nil {
-			return client.GetSessionContext(a.fctx(FeatureSessionSetup))
+		if client := s.app.currentClient(); client != nil {
+			return client.GetSessionContext(s.app.fctx(FeatureSessionSetup))
 		}
 		return snowflake.SessionContext{}, apperrors.ErrNotConnected
 	}
-	ts, err := a.getOrInitTabSession(tabId)
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return snowflake.SessionContext{}, err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.GetSessionContext(a.fctx(FeatureSessionSetup))
+	return ts.client.GetSessionContext(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetTabSessionID returns the Snowflake session ID for the given tab.
 // Returns an empty string (no error) when the tab has no active session.
-func (a *App) GetTabSessionID(tabId string) (string, error) {
-	val, ok := a.tabSessions.Load(tabId)
+func (s *ConnectionService) GetTabSessionID(tabId string) (string, error) {
+	val, ok := s.app.tabSessions.Load(tabId)
 	if !ok {
 		return "", nil
 	}
 	ts := val.(*tabSession)
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.GetSessionID(a.fctx(FeatureSessionSetup))
+	return ts.client.GetSessionID(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetQuotedIdentifiersIgnoreCase returns true when the current session's
 // QUOTED_IDENTIFIERS_IGNORE_CASE parameter is TRUE, meaning Snowflake treats
 // quoted identifiers as case-insensitive (double-quoting does not preserve
 // case). The frontend uses this to warn users when creating objects.
-func (a *App) GetQuotedIdentifiersIgnoreCase() (bool, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetQuotedIdentifiersIgnoreCase() (bool, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return false, apperrors.ErrNotConnected
 	}
-	return client.GetQuotedIdentifiersIgnoreCase(a.fctx(FeatureSessionSetup))
+	return client.GetQuotedIdentifiersIgnoreCase(s.app.fctx(FeatureSessionSetup))
 }
 
 // ListRoles returns all roles visible to the current role (SHOW ROLES).
 // Used for informational displays and user-management role pickers.
-func (a *App) ListRoles() ([]string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) ListRoles() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListRoles(a.fctx(FeatureSessionSetup))
+	return client.ListRoles(s.app.fctx(FeatureSessionSetup))
 }
 
 // ListAvailableRoles returns only the roles the current user can switch to
 // (CURRENT_AVAILABLE_ROLES). Used for the role-selection toolbar dropdown.
-func (a *App) ListAvailableRoles() ([]string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) ListAvailableRoles() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListAvailableRoles(a.fctx(FeatureSessionSetup))
+	return client.ListAvailableRoles(s.app.fctx(FeatureSessionSetup))
 }
 
 // ListWarehouses returns all warehouses visible to the current role.
-func (a *App) ListWarehouses() ([]string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) ListWarehouses() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListWarehouses(a.fctx(FeatureSessionSetup))
+	return client.ListWarehouses(s.app.fctx(FeatureSessionSetup))
 }
 
 // ListComputePools returns all compute pools visible to the current role. Used
 // by the Create Service modal to populate the compute-pool picker.
-func (a *App) ListComputePools() ([]string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) ListComputePools() ([]string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.ListComputePools(a.fctx(FeatureSessionSetup))
+	return client.ListComputePools(s.app.fctx(FeatureSessionSetup))
 }
 
 // UseRole switches the given tab's isolated session to the specified role.
-func (a *App) UseRole(tabId string, role string) error {
-	ts, err := a.getOrInitTabSession(tabId)
+func (s *ConnectionService) UseRole(tabId string, role string) error {
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.UseRole(a.fctx(FeatureSessionSetup), role)
+	return ts.client.UseRole(s.app.fctx(FeatureSessionSetup), role)
 }
 
 // UseWarehouse switches the given tab's isolated session to the specified warehouse.
-func (a *App) UseWarehouse(tabId string, warehouse string) error {
-	ts, err := a.getOrInitTabSession(tabId)
+func (s *ConnectionService) UseWarehouse(tabId string, warehouse string) error {
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.UseWarehouse(a.fctx(FeatureSessionSetup), warehouse)
+	return ts.client.UseWarehouse(s.app.fctx(FeatureSessionSetup), warehouse)
 }
 
 // UseDatabase switches the given tab's isolated session to the specified database.
-func (a *App) UseDatabase(tabId string, database string) error {
-	ts, err := a.getOrInitTabSession(tabId)
+func (s *ConnectionService) UseDatabase(tabId string, database string) error {
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.UseDatabase(a.fctx(FeatureSessionSetup), database)
+	return ts.client.UseDatabase(s.app.fctx(FeatureSessionSetup), database)
 }
 
 // UseSchema switches the given tab's isolated session to the specified schema.
-func (a *App) UseSchema(tabId string, schema string) error {
-	ts, err := a.getOrInitTabSession(tabId)
+func (s *ConnectionService) UseSchema(tabId string, schema string) error {
+	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.UseSchema(a.fctx(FeatureSessionSetup), schema)
+	return ts.client.UseSchema(s.app.fctx(FeatureSessionSetup), schema)
 }
 
 // GetCurrentRegion returns the result of SELECT CURRENT_REGION(), which
 // encodes both the cloud provider and the deployment region, e.g.
 // "AWS_US_EAST_1", "AZURE_EASTUS2", or "GCP_US_CENTRAL1".
-func (a *App) GetCurrentRegion() (string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetCurrentRegion() (string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	qr, err := client.Execute(a.fctx(FeatureSessionSetup), `SELECT CURRENT_REGION()`)
+	qr, err := client.Execute(s.app.fctx(FeatureSessionSetup), `SELECT CURRENT_REGION()`)
 	if err != nil {
 		return "", err
 	}
@@ -179,12 +180,12 @@ func (a *App) GetCurrentRegion() (string, error) {
 // concatenate cleanly with Snowsight route fragments (e.g. the Streamlit
 // deep-link "/#/streamlit-apps/<DB>.<SCHEMA>.<NAME>"). No trailing slash is
 // appended so callers can suffix a "/#/…" fragment without doubling the slash.
-func (a *App) GetSnowsightURL() (string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetSnowsightURL() (string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	qr, err := client.Execute(a.fctx(FeatureSessionSetup), `SELECT 'https://app.snowflake.com/' || LOWER(CURRENT_ORGANIZATION_NAME()) || '/' || LOWER(CURRENT_ACCOUNT_NAME())`)
+	qr, err := client.Execute(s.app.fctx(FeatureSessionSetup), `SELECT 'https://app.snowflake.com/' || LOWER(CURRENT_ORGANIZATION_NAME()) || '/' || LOWER(CURRENT_ACCOUNT_NAME())`)
 	if err != nil {
 		return "", err
 	}
@@ -198,76 +199,76 @@ func (a *App) GetSnowsightURL() (string, error) {
 // the canonical Snowflake username exactly as stored (preserving case). Cached
 // for the connection's lifetime — the user is constant, so repeated callers
 // (e.g. each Query Activity modal open) don't re-run the round-trip.
-func (a *App) GetCurrentUser() (string, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetCurrentUser() (string, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	return client.GetCurrentUserCached(a.fctx(FeatureSessionSetup))
+	return client.GetCurrentUserCached(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetSessionParameters returns the current session parameters from SHOW PARAMETERS IN SESSION.
-func (a *App) GetSessionParameters() ([]snowflake.SessionParam, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetSessionParameters() ([]snowflake.SessionParam, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetSessionParameters(a.fctx(FeatureSessionSetup))
+	return client.GetSessionParameters(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetAccountParameters returns the account-level parameters from
 // SHOW PARAMETERS IN ACCOUNT. Read-only: altering account parameters requires
 // ACCOUNTADMIN and ALTER ACCOUNT SET. Unprivileged roles may see limited or no
 // rows, which the frontend renders gracefully.
-func (a *App) GetAccountParameters() ([]snowflake.SessionParam, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetAccountParameters() ([]snowflake.SessionParam, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetAccountParameters(a.fctx(FeatureSessionSetup))
+	return client.GetAccountParameters(s.app.fctx(FeatureSessionSetup))
 }
 
 // GetSessionVariables returns the current session variables from SHOW VARIABLES.
-func (a *App) GetSessionVariables() ([]snowflake.SessionVar, error) {
-	client := a.currentClient()
+func (s *ConnectionService) GetSessionVariables() ([]snowflake.SessionVar, error) {
+	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return client.GetSessionVariables(a.fctx(FeatureSessionSetup))
+	return client.GetSessionVariables(s.app.fctx(FeatureSessionSetup))
 }
 
 // SetAccountParameter applies ALTER ACCOUNT SET key = value for the given
 // parameter. Requires the ACCOUNTADMIN role (or a role with the MANAGE
 // ACCOUNT-level privilege); Snowflake returns a privilege error otherwise,
 // which the frontend surfaces via message.error.
-func (a *App) SetAccountParameter(name, value, paramType string) error {
-	client := a.currentClient()
+func (s *ConnectionService) SetAccountParameter(name, value, paramType string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	valExpr := snowflake.QuoteSessionParamValue(value, paramType)
-	_, err := client.Execute(a.fctx(FeatureSessionSetup), "ALTER ACCOUNT SET "+name+" = "+valExpr)
+	_, err := client.Execute(s.app.fctx(FeatureSessionSetup), "ALTER ACCOUNT SET "+name+" = "+valExpr)
 	return err
 }
 
 // SetSessionParameter applies ALTER SESSION SET key = value for the given parameter.
-func (a *App) SetSessionParameter(name, value, paramType string) error {
-	client := a.currentClient()
+func (s *ConnectionService) SetSessionParameter(name, value, paramType string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	valExpr := snowflake.QuoteSessionParamValue(value, paramType)
-	_, err := client.Execute(a.fctx(FeatureSessionSetup), "ALTER SESSION SET "+name+" = "+valExpr)
+	_, err := client.Execute(s.app.fctx(FeatureSessionSetup), "ALTER SESSION SET "+name+" = "+valExpr)
 	return err
 }
 
 // SetSessionVariable applies SET name = value for the given session variable.
-func (a *App) SetSessionVariable(name, value, varType string) error {
-	client := a.currentClient()
+func (s *ConnectionService) SetSessionVariable(name, value, varType string) error {
+	client := s.app.currentClient()
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
 	valExpr := snowflake.QuoteSessionParamValue(value, varType)
-	_, err := client.Execute(a.fctx(FeatureSessionSetup), "SET "+name+" = "+valExpr)
+	_, err := client.Execute(s.app.fctx(FeatureSessionSetup), "SET "+name+" = "+valExpr)
 	return err
 }

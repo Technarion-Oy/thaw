@@ -4,7 +4,8 @@
 import { useState, useEffect } from "react";
 import { Modal, Form, Input, Select, Button, Space, Typography, Alert } from "antd";
 import { CopyOutlined } from "@ant-design/icons";
-import { CloneChildTask, GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/app";
+import { CloneChildTask } from "../../../bindings/thaw/internal/app/app";
+import { GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 
 const { Text } = Typography;

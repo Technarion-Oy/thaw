@@ -3,18 +3,28 @@
 
 import * as AIService from "./aiservice.js";
 import * as App from "./app.js";
+import * as ConnectionService from "./connectionservice.js";
+import * as ERDesignerService from "./erdesignerservice.js";
 import * as FilesystemService from "./filesystemservice.js";
 import * as GitService from "./gitservice.js";
 import * as MCPService from "./mcpservice.js";
+import * as MigrationService from "./migrationservice.js";
+import * as QueryService from "./queryservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as SnowparkService from "./snowparkservice.js";
 import * as UpdaterService from "./updaterservice.js";
 export {
     AIService,
     App,
+    ConnectionService,
+    ERDesignerService,
     FilesystemService,
     GitService,
     MCPService,
+    MigrationService,
+    QueryService,
     SettingsService,
+    SnowparkService,
     UpdaterService
 };
 

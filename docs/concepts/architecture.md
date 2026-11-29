@@ -27,7 +27,7 @@ Thaw is a native desktop Snowflake manager built with **Wails v3**: a Go backend
 
 ## IPC flow
 
-1. A component calls a generated binding in `frontend/bindings/thaw/internal/app/<service>.ts` (`filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, or `app` for domains not yet split out) or `frontend/bindings/thaw/internal/sqleditor/service.ts` for SQL-editor analysis.
+1. A component calls a generated binding in `frontend/bindings/thaw/internal/app/<service>.ts` (`filesystemservice`, `gitservice`, `settingsservice`, `aiservice`, `mcpservice`, `updaterservice`, `connectionservice`, `queryservice`, `snowparkservice`, `migrationservice`, `erdesignerservice`, or `app` for domains not yet split out) or `frontend/bindings/thaw/internal/sqleditor/service.ts` for SQL-editor analysis.
 2. The Wails v3 runtime dispatches to the matching Go method on the bound service in `internal/app` or `sqleditor.Service`.
 3. Bound IPC methods are **thin delegators**: nil-check the connection (when Snowflake-backed), then call into an `internal/<domain>` package that does the real work.
 4. Results flow back as JSON; long-running work emits Wails events (`a.emit("event:name", payload)`) which components subscribe to via `EventsOn(...)` from `frontend/src/utils/wailsRuntime.ts` (which unwraps Wails v3's `event.data` payload).
@@ -36,7 +36,7 @@ Thaw is a native desktop Snowflake manager built with **Wails v3**: a Go backend
 
 ## Backend package map
 
-`internal/app/` holds the Wails-bound `App` shell (lifecycle, tab-session management, `Connect`/`Disconnect`, plus domains pending Waves 2–3 of [#1051](https://github.com/Technarion-Oy/thaw/issues/1051)) alongside extracted domain services (`FilesystemService`, `GitService`, `SettingsService`, `AIService`, `MCPService`, `UpdaterService`), split across files by domain (`filesystem.go`, `git.go`, `config.go`, `query.go`, `objects.go`, `warehouse.go`, …). `run.go` wires `application.New`, `Services`, and the main window; `menu.go` builds the native menu; `runtime.go` isolates Wails v3 runtime helpers; `events.go` registers typed events.
+`internal/app/` holds the Wails-bound `App` shell (lifecycle, shared connection/tab-session plumbing, plus object-browser/admin domains pending Wave 3 of [#1051](https://github.com/Technarion-Oy/thaw/issues/1051)) alongside extracted domain services (`FilesystemService`, `GitService`, `SettingsService`, `AIService`, `MCPService`, `UpdaterService`, `ConnectionService`, `QueryService`, `SnowparkService`, `MigrationService`, `ERDesignerService`), split across files by domain (`connection.go`, `query.go`, `filesystem.go`, `git.go`, `config.go`, `snowpark.go`, `migration.go`, `erdesigner.go`, `objects.go`, `warehouse.go`, …). `run.go` wires `application.New`, `Services`, and the main window; `menu.go` builds the native menu; `runtime.go` isolates Wails v3 runtime helpers; `events.go` registers typed events.
 
 Everything else under `internal/` is a focused domain package. Each has its own `README.md`; highlights:
 

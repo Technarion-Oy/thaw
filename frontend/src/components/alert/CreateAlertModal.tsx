@@ -7,9 +7,8 @@ import {
   Form, Input, Select, Typography, Button, Collapse,
 } from "antd";
 import { AlertOutlined, PlusOutlined } from "@ant-design/icons";
-import {
-  BuildCreateAlertSql, ExecDDL, ListWarehouses,
-} from "../../../bindings/thaw/internal/app/app";
+import { BuildCreateAlertSql, ExecDDL } from "../../../bindings/thaw/internal/app/app";
+import { ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import CreateModalShell from "../shared/CreateModalShell";
 import NameWithReplaceOptions from "../shared/NameWithReplaceOptions";

@@ -7,10 +7,14 @@ import {
 } from "antd";
 import { FolderOutlined } from "@ant-design/icons";
 import {
-  GetObjectProperties, AlterSchema, GetSchemaParameters,
-  ListExternalVolumes, ListIntegrations, ListComputePools, ListWarehouses,
+  GetObjectProperties,
+  AlterSchema,
+  GetSchemaParameters,
+  ListExternalVolumes,
+  ListIntegrations,
   ListUserSchemas,
 } from "../../../bindings/thaw/internal/app/app";
+import { ListComputePools, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
