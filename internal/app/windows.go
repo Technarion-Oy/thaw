@@ -81,6 +81,7 @@ type windowRecord struct {
 	sessionKey        string
 	native            nativeWindow
 	workdir           string
+	canonWorkdir      string // canonicalComparePath(workdir), computed strictly outside wm.mu
 	workdirOverridden bool
 	sourceWindowID    string
 	detachKind        DetachedKind
@@ -193,6 +194,10 @@ func (wm *WindowManager) resetLastFocusedLocked(removedID string) {
 // exists (e.g. MainWindowID pre-seeded by NewApp), its fields are updated in place.
 func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, title, workdir string, overridden bool) {
 	id = normalizeWindowID(id)
+	var canonDir string
+	if workdir != "" {
+		canonDir = canonicalComparePath(workdir)
+	}
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 	if rec, ok := wm.windows[id]; ok {
@@ -203,6 +208,7 @@ func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, 
 		}
 		if workdir != "" {
 			rec.workdir = workdir
+			rec.canonWorkdir = canonDir
 		}
 		rec.workdirOverridden = overridden
 		if rec.tabs == nil {
@@ -216,6 +222,7 @@ func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, 
 		mode:              mode,
 		sessionKey:        sessionKey,
 		workdir:           workdir,
+		canonWorkdir:      canonDir,
 		workdirOverridden: overridden,
 		tabs:              make(map[string]struct{}),
 	}
@@ -315,13 +322,15 @@ func canonicalComparePath(p string) string {
 	return clean
 }
 
-// pathWithinDir reports whether target lies inside dir (or equals dir) on a
-// clean path-component boundary.
-func pathWithinDir(target, dir string) bool {
-	if target == "" || dir == "" {
+// canonPathWithinDir reports whether canonTarget lies inside canonDir (or
+// equals canonDir) on a clean path-component boundary. Both inputs must
+// already be normalized with canonicalComparePath (so this helper performs
+// zero filesystem I/O and is safe under wm.mu).
+func canonPathWithinDir(canonTarget, canonDir string) bool {
+	if canonTarget == "" || canonDir == "" {
 		return false
 	}
-	rel, err := filepath.Rel(canonicalComparePath(dir), canonicalComparePath(target))
+	rel, err := filepath.Rel(canonDir, canonTarget)
 	if err != nil {
 		return false
 	}
@@ -329,6 +338,15 @@ func pathWithinDir(target, dir string) bool {
 		return true
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// pathWithinDir reports whether target lies inside dir (or equals dir) on a
+// clean path-component boundary.
+func pathWithinDir(target, dir string) bool {
+	if target == "" || dir == "" {
+		return false
+	}
+	return canonPathWithinDir(canonicalComparePath(target), canonicalComparePath(dir))
 }
 
 // hasWorkspaceWindow reports whether windowID is currently a live non-detached
@@ -355,26 +373,29 @@ func (wm *WindowManager) setWorkdirOverridden(windowID string, overridden bool) 
 // ancestor of filePath (tie-breaking on the active workspace window), falling
 // back to an open workspace window. Returns "" when zero workspace windows are
 // open — detached windows are NEVER selected.
+//
+// Canonicalizes filePath once strictly outside wm.mu and matches against each
+// window's cached canonWorkdir so no filesystem I/O occurs under the lock.
 func (wm *WindowManager) workspaceWindowForPath(filePath string) string {
 	activeWS := wm.activeWorkspaceWindowID()
 	if !wm.hasWorkspaceWindow(activeWS) {
 		activeWS = ""
 	}
+	canonFile := canonicalComparePath(filePath)
 
 	wm.mu.RLock()
 	bestID := ""
 	bestLen := -1
 	for id, rec := range wm.windows {
-		if rec.mode == WindowModeDetached || rec.workdir == "" {
+		if rec.mode == WindowModeDetached || rec.canonWorkdir == "" {
 			continue
 		}
-		cleanDir := canonicalComparePath(rec.workdir)
-		if !pathWithinDir(filePath, rec.workdir) {
+		if !canonPathWithinDir(canonFile, rec.canonWorkdir) {
 			continue
 		}
-		if len(cleanDir) > bestLen || (len(cleanDir) == bestLen && id == activeWS) {
+		if len(rec.canonWorkdir) > bestLen || (len(rec.canonWorkdir) == bestLen && id == activeWS) {
 			bestID = id
-			bestLen = len(cleanDir)
+			bestLen = len(rec.canonWorkdir)
 		}
 	}
 	wm.mu.RUnlock()
@@ -450,9 +471,14 @@ func (wm *WindowManager) nativeFor(windowID string) nativeWindow {
 
 func (wm *WindowManager) setWorkdir(windowID, dir string) {
 	windowID = normalizeWindowID(windowID)
+	var canonDir string
+	if dir != "" {
+		canonDir = canonicalComparePath(dir)
+	}
 	wm.mu.Lock()
 	if rec, ok := wm.windows[windowID]; ok {
 		rec.workdir = dir
+		rec.canonWorkdir = canonDir
 	}
 	wm.mu.Unlock()
 }
@@ -1023,7 +1049,7 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 		if rec.mode == WindowModeDetached {
 			continue
 		}
-		if rec.workdir != "" && canonicalComparePath(rec.workdir) == canonDir {
+		if rec.canonWorkdir != "" && rec.canonWorkdir == canonDir {
 			existingID = id
 			existingNative = rec.native
 			break

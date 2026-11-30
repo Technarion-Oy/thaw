@@ -572,6 +572,10 @@ func (a *App) restoreSessionContext(tabId string, ts *tabSession) {
 // It stops the embedded terminal, cancels any in-flight query, closes the
 // Snowflake connection, and flushes logs.
 func (a *App) shutdown(_ context.Context) {
+	if a.launch != nil {
+		a.launch.stop()
+	}
+
 	// Persist geometry for every open window if WindowClosing/ShouldQuit did
 	// not already save it.
 	if a.windowMgr != nil {

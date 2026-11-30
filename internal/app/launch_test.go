@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestIsValidSingleInstanceID(t *testing.T) {
@@ -87,9 +89,11 @@ func TestLinuxSessionBusAvailable(t *testing.T) {
 func TestHasURISchemeAndIsUNCPath(t *testing.T) {
 	for _, uri := range []string{
 		"file:///tmp/a.sql",
+		"file:/tmp/a.sql",
 		"thaw://object/DB.S.T",
 		"https://example.com/a.sql",
 		"javascript:alert(1)",
+		"data:text/plain,hello",
 		"smb://attacker/share/a.sql",
 	} {
 		if !hasURIScheme(uri) {
@@ -102,6 +106,7 @@ func TestHasURISchemeAndIsUNCPath(t *testing.T) {
 		`D:/queries/report.sql`,
 		`/tmp/query.sql`,
 		`relative/query.sql`,
+		`notes:v2.sql`,
 		`a:b`,
 		`123://bad`,
 	} {
@@ -177,14 +182,18 @@ func TestParseLaunchArgsValidationAndSecurity(t *testing.T) {
 	if err := os.WriteFile(spacedFile, []byte("SELECT 3;"), 0o600); err != nil {
 		t.Fatalf("write spaced file: %v", err)
 	}
-	bigFile := filepath.Join(base, "huge.sql")
-	f, err := os.Create(bigFile)
+	// Files > 16 MiB (e.g. 20 MiB) are accepted by parseLaunchArgs so the
+	// frontend opens them via filesystem.ReadFile, which enforces the unified
+	// 64 MiB limit and surfaces a clear error toast if exceeded instead of
+	// silently dropping the double-click.
+	largeFile := filepath.Join(base, "large20mb.sql")
+	f, err := os.Create(largeFile)
 	if err != nil {
-		t.Fatalf("create huge: %v", err)
+		t.Fatalf("create large: %v", err)
 	}
-	if err := f.Truncate(maxLaunchFileBytes + 1); err != nil {
+	if err := f.Truncate(20 * 1024 * 1024); err != nil {
 		_ = f.Close()
-		t.Fatalf("truncate huge: %v", err)
+		t.Fatalf("truncate large: %v", err)
 	}
 	_ = f.Close()
 
@@ -208,7 +217,7 @@ func TestParseLaunchArgsValidationAndSecurity(t *testing.T) {
 		sqlFile + "\x00.sql",                    // NUL byte -> rejected
 		sqlFile + "\n",                          // control char -> rejected
 		strings.Repeat("a", maxLaunchPathLen+1), // oversized path -> rejected
-		bigFile,                                 // > 16 MiB -> rejected
+		largeFile,                               // 20 MiB regular file -> allowed (ReadFile enforces 64 MiB)
 		"--",                                    // end of flags
 		"-leading-dash.sql",                     // allowed after --
 	}
@@ -219,6 +228,7 @@ func TestParseLaunchArgsValidationAndSecurity(t *testing.T) {
 		filepath.Clean(sqlFile),
 		filepath.Clean(nbFile),
 		filepath.Clean(spacedFile),
+		filepath.Clean(largeFile),
 		filepath.Clean(dashFile),
 	}
 	if !reflect.DeepEqual(got.dirs, wantDirs) {
@@ -226,6 +236,19 @@ func TestParseLaunchArgsValidationAndSecurity(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.files, wantFiles) {
 		t.Errorf("files = %v, want %v", got.files, wantFiles)
+	}
+
+	// Relative filename containing a colon (e.g. notes:v2.sql) must not be
+	// misclassified as a URI scheme (skipped on Windows where ':' is illegal).
+	if runtime.GOOS != "windows" {
+		colonFile := filepath.Join(base, "notes:v2.sql")
+		if err := os.WriteFile(colonFile, []byte("SELECT 4;"), 0o600); err != nil {
+			t.Fatalf("write colon file: %v", err)
+		}
+		gotColon := parseLaunchArgs([]string{"notes:v2.sql"}, base)
+		if !reflect.DeepEqual(gotColon.files, []string{filepath.Clean(colonFile)}) {
+			t.Errorf("colon filename files = %v, want [%s]", gotColon.files, filepath.Clean(colonFile))
+		}
 	}
 
 	// Relative paths must be rejected when workingDir is missing or non-absolute.
@@ -358,6 +381,7 @@ func TestHandleSecondInstanceMultiWindowDispatch(t *testing.T) {
 
 	// 1. Before main window calls ConsumePendingOpenFiles, files are queued.
 	a.handleSecondInstance([]string{"thaw", fileInA}, "")
+	a.launch.waitIdle()
 	if len(mainMock.snapshotEvents()) != 0 {
 		t.Fatalf("expected file to queue before workspace ready, got events %+v", mainMock.snapshotEvents())
 	}
@@ -368,6 +392,7 @@ func TestHandleSecondInstanceMultiWindowDispatch(t *testing.T) {
 
 	// 2. Second instance with a directory opens a folder window via WindowManager.
 	a.handleSecondInstance([]string{"thaw", repoB}, "")
+	a.launch.waitIdle()
 	if len(created) != 1 {
 		t.Fatalf("expected 1 folder window created for %s, got %d", repoB, len(created))
 	}
@@ -393,6 +418,7 @@ func TestHandleSecondInstanceMultiWindowDispatch(t *testing.T) {
 	// 4. File inside repoA must route to MainWindowID (matching workdir), NOT
 	// folderWinID (active workspace) and NOT detachedWin!
 	a.handleSecondInstance([]string{"thaw", fileInA}, "")
+	a.launch.waitIdle()
 	mainEvents := mainMock.snapshotEvents()
 	if len(mainEvents) != 1 || mainEvents[0].name != "app:open-file" {
 		t.Fatalf("expected app:open-file on main window, got %+v", mainEvents)
@@ -411,6 +437,7 @@ func TestHandleSecondInstanceMultiWindowDispatch(t *testing.T) {
 	a.windowMgr.setFocused(folderWinID)
 	a.windowMgr.setFocused("win-detached")
 	a.handleSecondInstance([]string{"thaw", fileOutside}, "")
+	a.launch.waitIdle()
 	folderEvents := created[0].snapshotEvents()
 	if len(folderEvents) != 1 || folderEvents[0].name != "app:open-file" {
 		t.Fatalf("expected app:open-file on active workspace folder window, got %+v", folderEvents)
@@ -422,6 +449,7 @@ func TestHandleSecondInstanceMultiWindowDispatch(t *testing.T) {
 	// 6. Bare relaunch with no args focuses active window without emitting events.
 	beforeFocus := created[0].focusCount()
 	a.handleSecondInstance([]string{"thaw"}, "")
+	a.launch.waitIdle()
 	if created[0].focusCount() != beforeFocus+1 {
 		t.Errorf("bare second instance focusCount = %d, want %d", created[0].focusCount(), beforeFocus+1)
 	}
@@ -465,6 +493,7 @@ func TestHandleOSOpenPathAndColdLaunch(t *testing.T) {
 	}
 	a.finishColdLaunch()
 	a.markRuntimeInitialized()
+	a.launch.waitIdle()
 	if len(created) != 1 {
 		t.Fatalf("expected 1 extra folder window for dir2, got %d", len(created))
 	}
@@ -572,5 +601,84 @@ func TestPathWithinDirBoundary(t *testing.T) {
 	}
 	if pathWithinDir("/other/b.sql", "/repo") {
 		t.Error("unrelated path must NOT match /repo")
+	}
+}
+
+// blockingFocusWindow simulates Wails's main-thread InvokeSync inside Focus()
+// being stalled while the OS UI thread pushes rapid second-instance launches
+// into Wails's cap-1 secondInstanceBuffer.
+type blockingFocusWindow struct {
+	*fakeNativeWindow
+	focusEntered chan struct{}
+	releaseFocus chan struct{}
+	enterOnce    sync.Once
+}
+
+func (b *blockingFocusWindow) Focus() {
+	b.enterOnce.Do(func() { close(b.focusEntered) })
+	<-b.releaseFocus
+	b.fakeNativeWindow.Focus()
+}
+
+func TestHandleSecondInstanceBurstNeverDeadlocks(t *testing.T) {
+	dir := t.TempDir()
+	const burst = 8
+	files := make([]string, burst)
+	for i := 0; i < burst; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("burst_%02d.sql", i))
+		if err := os.WriteFile(p, []byte("SELECT 1;"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+		files[i] = filepath.Clean(p)
+	}
+
+	a := NewApp("", "")
+	win := &blockingFocusWindow{
+		fakeNativeWindow: newFakeWindow(windowCreateOpts{id: MainWindowID, title: "Thaw"}),
+		focusEntered:     make(chan struct{}),
+		releaseFocus:     make(chan struct{}),
+	}
+	a.windowMgr.attachNative(MainWindowID, win)
+	a.markRuntimeInitialized()
+	_ = a.ConsumePendingOpenFiles(MainWindowID)
+
+	// Fire the first launch and wait until the worker goroutine is blocked in Focus().
+	a.handleSecondInstance([]string{"thaw", files[0]}, "")
+	select {
+	case <-win.focusEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for worker to enter Focus()")
+	}
+
+	// Fire a burst of remaining launches while Focus() is blocked. Every call
+	// MUST return immediately so Wails's cap-1 secondInstanceBuffer reader can
+	// never deadlock with the UI thread.
+	burstDone := make(chan struct{})
+	go func() {
+		defer close(burstDone)
+		for i := 1; i < burst; i++ {
+			a.handleSecondInstance([]string{"thaw", files[i]}, "")
+		}
+	}()
+	select {
+	case <-burstDone:
+	case <-time.After(2 * time.Second):
+		close(win.releaseFocus)
+		t.Fatal("handleSecondInstance blocked while Focus() was stalled — deadlock regression!")
+	}
+
+	// Unblock Focus() and verify all 8 files arrive in strict FIFO order.
+	close(win.releaseFocus)
+	a.launch.waitIdle()
+
+	evs := win.snapshotEvents()
+	if len(evs) != burst {
+		t.Fatalf("received %d events, want %d", len(evs), burst)
+	}
+	for i, ev := range evs {
+		p, ok := ev.data.(OpenFilePayload)
+		if !ok || p.Path != files[i] {
+			t.Errorf("event[%d] = %+v, want %s", i, ev.data, files[i])
+		}
 	}
 }

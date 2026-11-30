@@ -31,7 +31,7 @@ func TestLinuxDesktopAndIcons(t *testing.T) {
 		"Version=1.0\n",
 		"Type=Application\n",
 		"Name=Thaw\n",
-		"Exec=thaw %u\n",
+		"Exec=thaw %U\n",
 		"Icon=thaw\n",
 		"Terminal=false\n",
 		"Categories=Development;Database;\n",

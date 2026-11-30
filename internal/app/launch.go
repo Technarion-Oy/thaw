@@ -33,9 +33,11 @@ const (
 	// stat calls.
 	maxLaunchPathLen = 4096
 
-	// maxLaunchFileBytes bounds files opened via OS file associations or CLI
-	// second-instance forwarding so giant files cannot exhaust memory.
-	maxLaunchFileBytes = 16 * 1024 * 1024 // 16 MiB
+	// maxQueuedSecondInstances caps the asynchronous second-instance dispatch
+	// queue so rapid bursts (e.g. opening many files at once from Windows
+	// Explorer) never block Wails's cap-1 secondInstanceBuffer reader goroutine
+	// or grow memory without bound.
+	maxQueuedSecondInstances = 64
 )
 
 // OpenFilePayload is emitted on the "app:open-file" Wails event to open a
@@ -67,7 +69,10 @@ type deferredSecondInstance struct {
 type launchCoordinator struct {
 	mu                sync.Mutex
 	runtimeReady      bool
-	earlySecondLaunch []deferredSecondInstance
+	stopped           bool
+	draining          bool
+	drainDone         chan struct{}
+	secondLaunchQueue []deferredSecondInstance
 	readyWindows      map[string]bool
 	pendingByWindow   map[string][]string
 	pendingUnassigned []string
@@ -92,40 +97,91 @@ func appendUniqueCapped(slice []string, path string, capLimit int) ([]string, bo
 	return append(slice, path), true
 }
 
-// recordOrRunSecondInstance returns true when the runtime is initialized and
-// the caller may process the second instance immediately. If a second instance
-// arrives during the narrow startup window inside application.New() before
-// app.wailsApp and the main window are attached, it is buffered and replayed
-// by markRuntimeReady().
-func (c *launchCoordinator) recordOrRunSecondInstance(args []string, workingDir string) bool {
+// enqueueSecondLaunch appends a second-instance event to the bounded FIFO
+// queue and reports whether the caller should spawn the single background
+// drain goroutine. Never blocks on UI/InvokeSync work, preventing deadlocks
+// when Windows WM_COPYDATA or macOS distributed notifications flood Wails's
+// cap-1 secondInstanceBuffer on the UI main thread.
+func (c *launchCoordinator) enqueueSecondLaunch(args []string, workingDir string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.runtimeReady {
-		return true
+	if c.stopped {
+		return false
 	}
-	if len(c.earlySecondLaunch) < maxLaunchTargets {
-		cp := make([]string, len(args))
-		copy(cp, args)
-		c.earlySecondLaunch = append(c.earlySecondLaunch, deferredSecondInstance{
-			args:       cp,
-			workingDir: workingDir,
-		})
+	if len(c.secondLaunchQueue) >= maxQueuedSecondInstances {
+		logger.L.Warn("dropping second-instance launch: dispatch queue full", "limit", maxQueuedSecondInstances)
+		return false
+	}
+	cp := make([]string, len(args))
+	copy(cp, args)
+	c.secondLaunchQueue = append(c.secondLaunchQueue, deferredSecondInstance{
+		args:       cp,
+		workingDir: workingDir,
+	})
+	if c.runtimeReady && !c.draining {
+		c.draining = true
+		c.drainDone = make(chan struct{})
+		return true
 	}
 	return false
 }
 
 // markRuntimeReady marks the primary Wails runtime & main window as attached
-// and returns any second-instance launches buffered during startup.
-func (c *launchCoordinator) markRuntimeReady() []deferredSecondInstance {
+// and reports whether a drain goroutine should be started for any launches
+// buffered during startup.
+func (c *launchCoordinator) markRuntimeReady() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.runtimeReady = true
-	if len(c.earlySecondLaunch) == 0 {
-		return nil
+	if !c.stopped && !c.draining && len(c.secondLaunchQueue) > 0 {
+		c.draining = true
+		c.drainDone = make(chan struct{})
+		return true
 	}
-	out := c.earlySecondLaunch
-	c.earlySecondLaunch = nil
-	return out
+	return false
+}
+
+// popNextSecondLaunch removes and returns the next queued second-instance
+// event. When the queue is empty or stopped, it clears the draining flag and
+// closes drainDone before returning ok=false.
+func (c *launchCoordinator) popNextSecondLaunch() (deferredSecondInstance, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || len(c.secondLaunchQueue) == 0 {
+		c.draining = false
+		if c.drainDone != nil {
+			close(c.drainDone)
+			c.drainDone = nil
+		}
+		return deferredSecondInstance{}, false
+	}
+	ev := c.secondLaunchQueue[0]
+	copy(c.secondLaunchQueue, c.secondLaunchQueue[1:])
+	c.secondLaunchQueue[len(c.secondLaunchQueue)-1] = deferredSecondInstance{}
+	c.secondLaunchQueue = c.secondLaunchQueue[:len(c.secondLaunchQueue)-1]
+	return ev, true
+}
+
+// stop halts further second-instance dispatching during application shutdown.
+func (c *launchCoordinator) stop() {
+	c.mu.Lock()
+	c.stopped = true
+	c.secondLaunchQueue = nil
+	c.mu.Unlock()
+}
+
+// waitIdle blocks until any active second-instance drain goroutine finishes.
+// Used in unit tests to synchronize deterministic assertions.
+func (c *launchCoordinator) waitIdle() {
+	for {
+		c.mu.Lock()
+		done := c.drainDone
+		c.mu.Unlock()
+		if done == nil {
+			return
+		}
+		<-done
+	}
 }
 
 func (c *launchCoordinator) enqueueForWindow(windowID, path string) {
@@ -309,9 +365,11 @@ func hasControlChars(s string) bool {
 	return false
 }
 
-// hasURIScheme reports whether s starts with an RFC 3986 URI scheme of at
-// least two characters (e.g. "file:", "thaw:", "https:"). Requiring length >= 2
-// ensures Windows drive letters like "C:\query.sql" or "D:/file.sql" are never
+// hasURIScheme reports whether s looks like a URI rather than a local file
+// path. Matches RFC 3986 hierarchical URIs containing "://" (e.g. "file://",
+// "thaw://", "https://", "smb://") as well as non-hierarchical "file:",
+// "javascript:", and "data:" URIs. Plain relative filenames containing a colon
+// (e.g. "notes:v2.sql") and Windows drive paths ("C:\query.sql") are NOT
 // misclassified as URI schemes.
 func hasURIScheme(s string) bool {
 	colon := strings.IndexByte(s, ':')
@@ -328,7 +386,11 @@ func hasURIScheme(s string) bool {
 			return false
 		}
 	}
-	return true
+	if strings.HasPrefix(s[colon:], "://") {
+		return true
+	}
+	scheme := strings.ToLower(s[:colon])
+	return scheme == "file" || scheme == "javascript" || scheme == "data"
 }
 
 // isUNCPath reports whether p is a Windows/SMB UNC network share path
@@ -460,12 +522,10 @@ func resolveLaunchPath(raw, baseDir string) (string, bool, bool) {
 	}
 	if !info.Mode().IsRegular() {
 		// Reject FIFOs, device nodes, and sockets so reads can never hang or
-		// consume infinite streams.
+		// consume infinite streams. File-size limits are enforced uniformly on
+		// the opened FD by filesystem.ReadFile (64 MiB), which surfaces a clear
+		// error toast to the user instead of silently dropping oversized files.
 		logger.L.Warn("ignoring non-regular file in launch args", "path", clean, "mode", info.Mode().String())
-		return "", false, false
-	}
-	if info.Size() > maxLaunchFileBytes {
-		logger.L.Warn("ignoring oversized file in launch args", "path", clean, "size", info.Size(), "limit", maxLaunchFileBytes)
 		return "", false, false
 	}
 	return clean, false, true
@@ -624,26 +684,39 @@ func (a *App) finishColdLaunch() {
 	}
 }
 
-// markRuntimeInitialized releases any second-instance launches buffered while
-// application.New() and main-window creation were still completing.
+// markRuntimeInitialized starts draining any second-instance launches buffered
+// while application.New() and main-window creation were still completing.
 func (a *App) markRuntimeInitialized() {
 	if a.launch == nil {
 		return
 	}
-	buffered := a.launch.markRuntimeReady()
-	for _, ev := range buffered {
-		a.dispatchSecondInstance(ev.args, ev.workingDir)
+	if a.launch.markRuntimeReady() {
+		go a.drainSecondInstances()
 	}
 }
 
 // handleSecondInstance is the Wails SingleInstance callback entry point. It
-// buffers launches arriving before main-window initialization finishes and
-// dispatches them immediately once initialized.
+// enqueues the launch onto an ordered, bounded background worker and returns
+// immediately so Wails's cap-1 secondInstanceBuffer reader goroutine is never
+// blocked in InvokeSync while the OS UI thread sends subsequent launches.
 func (a *App) handleSecondInstance(args []string, workingDir string) {
-	if a.launch != nil && !a.launch.recordOrRunSecondInstance(args, workingDir) {
+	if a.launch == nil {
+		a.dispatchSecondInstance(args, workingDir)
 		return
 	}
-	a.dispatchSecondInstance(args, workingDir)
+	if a.launch.enqueueSecondLaunch(args, workingDir) {
+		go a.drainSecondInstances()
+	}
+}
+
+func (a *App) drainSecondInstances() {
+	for {
+		ev, ok := a.launch.popNextSecondLaunch()
+		if !ok {
+			return
+		}
+		a.dispatchSecondInstance(ev.args, ev.workingDir)
+	}
 }
 
 func (a *App) dispatchSecondInstance(args []string, workingDir string) {
