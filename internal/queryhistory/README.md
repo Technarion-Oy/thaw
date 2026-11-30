@@ -49,6 +49,7 @@ type QueryHistoryFilters struct {
     MinDurationMs int64    `json:"minDurationMs"` // TOTAL_ELAPSED_TIME >= N ms (0 = off)
     Database      string   `json:"database"`      // DATABASE_NAME = … (case-insensitive)
     Schema        string   `json:"schema"`        // SCHEMA_NAME = … (case-insensitive)
+    QueryID       string   `json:"queryId"`       // QUERY_ID = … (case-insensitive, escaped via QuoteTextLit)
 }
 ```
 Optional server-side `WHERE`-clause filters (issue #827). The `QUERY_HISTORY*`

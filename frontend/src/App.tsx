@@ -30,6 +30,7 @@ import { useThemeStore, type ThemePreference } from "./store/themeStore";
 import { useDiffStore } from "./store/diffStore";
 import { useFeatureFlagsStore } from "./store/featureFlagsStore";
 import { useNotebookPrefsStore } from "./store/notebookPrefsStore";
+import { useDeepLinkStore } from "./store/deepLinkStore";
 
 export default function App() {
   const monaco = useMonaco();
@@ -316,6 +317,13 @@ export default function App() {
     if (isConnected) setConnectModalOpen(false);
   }, [isConnected]);
 
+  // Mirror ConnectModal visibility into deepLinkStore so cold-launch deep
+  // links display their target banner inside ConnectModal instead of stacking a
+  // second confirmation dialog on top.
+  useEffect(() => {
+    useDeepLinkStore.getState().setConnectModalOpen(connectModalOpen);
+  }, [connectModalOpen]);
+
   // Allow any component to open the connect modal via a custom DOM event.
   useEffect(() => {
     const handler = () => setConnectModalOpen(true);
@@ -517,7 +525,16 @@ export default function App() {
             ? <Suspense fallback={null}><DetachedWindowPage /></Suspense>
             : <AppLayout />
         )}
-        {connectModalOpen && <ConnectModal onClose={() => setConnectModalOpen(false)} />}
+        {connectModalOpen && (
+          <ConnectModal
+            onClose={() => {
+              setConnectModalOpen(false);
+              if (!useConnectionStore.getState().isConnected) {
+                useDeepLinkStore.getState().setPendingAfterConnect(null);
+              }
+            }}
+          />
+        )}
         {layoutModalOpen && (
           <LayoutSettingsModal onClose={() => setLayoutModalOpen(false)} />
         )}

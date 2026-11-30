@@ -24,6 +24,9 @@ func (s *ObjectsService) AlterExternalFunction(database, schema, name, args, cla
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
+	if !isValidRoutineArgTypes(args) {
+		return fmt.Errorf("invalid external function argument signature")
+	}
 	sql := fmt.Sprintf("ALTER FUNCTION %s.%s.%s(%s) %s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args, clause)
 	_, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
@@ -42,6 +45,9 @@ func (s *ObjectsService) DescribeExternalFunction(database, schema, name, args s
 	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
+	}
+	if !isValidRoutineArgTypes(args) {
+		return nil, fmt.Errorf("invalid external function argument signature")
 	}
 	sql := fmt.Sprintf("DESCRIBE FUNCTION %s.%s.%s(%s)",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args)

@@ -17,7 +17,7 @@ import {
   Typography,
   Input,
 } from "antd";
-import { SearchOutlined, BarChartOutlined } from "@ant-design/icons";
+import { SearchOutlined, BarChartOutlined, LinkOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
@@ -26,7 +26,9 @@ import { GetCurrentUser } from "../../../bindings/thaw/internal/app/connectionse
 import { GetQueryHistory } from "../../../bindings/thaw/internal/app/queryservice";
 import QueryProfileModal from "../results/QueryProfileModal";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
+import { buildQueryHistoryDeepLink } from "../../utils/deepLink";
 import { useConnectionStore } from "../../store/connectionStore";
+import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useQueryStore } from "../../store/queryStore";
 import { useSessionStore } from "../../store/sessionStore";
 import type * as queryhistory from "../../../bindings/thaw/internal/queryhistory/models";
@@ -68,30 +70,34 @@ const KNOWN_QUERY_TYPES = [
 
 interface Props {
   onClose: () => void;
+  /** Optional Snowflake query ID pre-applied from a `thaw://query-history/<id>` deep link. */
+  initialQueryId?: string;
 }
 
 type FilterType = "session" | "user" | "warehouse" | "all";
 
-export default function QueryHistoryModal({ onClose }: Props) {
+export default function QueryHistoryModal({ onClose, initialQueryId }: Props) {
+  const initialQid = (initialQueryId ?? "").trim();
   // The connect-form user is only a fallback — the authoritative identity is
   // CURRENT_USER() (resolved on open), which can differ for SSO/OAuth or in case.
   const connFormUser     = useConnectionStore((s) => s.params?.user ?? "");
+  const currentAccount   = useConnectionStore((s) => s.params?.account ?? "");
   const isConnected      = useConnectionStore((s) => s.isConnected);
+  const queryProfileFlag = useFeatureFlagsStore((s) => s.flags.queryProfile);
   const defaultWarehouse = useSessionStore((s) => s.warehouse);
   const warehouses       = useSessionStore((s) => s.warehouses);
   const loadWarehouses   = useSessionStore((s) => s.loadWarehouses);
 
-  const [filterType,      setFilterType]      = useState<FilterType>("user");
+  const [filterType,      setFilterType]      = useState<FilterType>(initialQid ? "all" : "user");
   const [sessionId,       setSessionId]       = useState("");
   const [userName,        setUserName]        = useState(connFormUser);
   const [warehouseName,   setWarehouseName]   = useState(defaultWarehouse);
   // Default to "today" so the modal opens on the current user's recent activity
-  // rather than an empty range. The upper bound is end-of-day (not "now") so a
-  // re-run later in the same session still includes queries that completed in
-  // the meantime. The picker stays adjustable.
-  const [timeRange,       setTimeRange]       = useState<[Dayjs, Dayjs] | null>(todayRange);
+  // rather than an empty range. Deep links to a specific query ID clear the
+  // range so entries from the past 7 days are found.
+  const [timeRange,       setTimeRange]       = useState<[Dayjs, Dayjs] | null>(() => (initialQid ? null : todayRange()));
   const [resultLimit,     setResultLimit]     = useState(100);
-  const [includeClientGen, setIncludeClientGen] = useState(false);
+  const [includeClientGen, setIncludeClientGen] = useState(Boolean(initialQid));
   // Server-side WHERE-clause filters (issue #827). These compose with the scope
   // + time range above and with the client-side query-text search below. Empty
   // values add no predicate. Duration is captured in seconds and converted to ms.
@@ -100,14 +106,18 @@ export default function QueryHistoryModal({ onClose }: Props) {
   const [minDurationSec,  setMinDurationSec]  = useState<number | null>(null);
   const [databaseFilter,  setDatabaseFilter]  = useState("");
   const [schemaFilter,    setSchemaFilter]    = useState("");
+  const [queryIdFilter,   setQueryIdFilter]   = useState(initialQid);
   const [rows,            setRows]            = useState<queryhistory.QueryHistoryRow[] | null>(null);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>([]);
   const [loading,         setLoading]         = useState(false);
   const [error,           setError]           = useState<string | null>(null);
   const [querySearch,     setQuerySearch]     = useState("");
   const [userList,        setUserList]        = useState<string[]>([]);
   const [copiedId,        setCopiedId]        = useState<string | null>(null);
+  const [copiedLinkId,    setCopiedLinkId]    = useState<string | null>(null);
   const [profileQueryId,  setProfileQueryId]  = useState<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyLinkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Holds the exact range that was active when session scope cleared it, so
   // leaving session scope restores it verbatim (not just "today"). Tagged union
   // so the "no saved range" state can't be confused with a saved `null` (the
@@ -127,15 +137,18 @@ export default function QueryHistoryModal({ onClose }: Props) {
     userName?: string;
     warehouseName?: string;
     timeRange?: [Dayjs, Dayjs] | null;
+    queryId?: string;
   }) => {
     const ft    = override?.filterType ?? filterType;
     const sid   = (override?.sessionId ?? sessionId).trim();
     const un    = (override?.userName ?? userName).trim();
     const wn    = (override?.warehouseName ?? warehouseName).trim();
+    const qid   = (override && "queryId" in override ? (override.queryId ?? "") : queryIdFilter).trim();
     const range = override && "timeRange" in override ? override.timeRange : timeRange;
     setLoading(true);
     setError(null);
     setRows(null);
+    setExpandedRowKeys([]);
     try {
       const start = range ? range[0].toISOString() : "";
       const end   = range ? range[1].toISOString() : "";
@@ -148,6 +161,7 @@ export default function QueryHistoryModal({ onClose }: Props) {
         minDurationMs: minDurationSec && minDurationSec > 0 ? Math.round(minDurationSec * 1000) : 0,
         database: databaseFilter.trim(),
         schema: schemaFilter.trim(),
+        queryId: qid,
       };
       const data = await GetQueryHistory(
         ft,
@@ -160,7 +174,11 @@ export default function QueryHistoryModal({ onClose }: Props) {
         includeClientGen,
         filters,
       );
-      setRows(data ?? []);
+      const list = data ?? [];
+      setRows(list);
+      if (qid && list.length === 1 && list[0].queryId) {
+        setExpandedRowKeys([list[0].queryId]);
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -239,14 +257,17 @@ export default function QueryHistoryModal({ onClose }: Props) {
     }
   }, [isConnected]);
 
-  // Auto-run once connected. The authoritative filter is CURRENT_USER() (resolved
-  // on open — it can differ from the connect-form user for SSO/OAuth or in case),
-  // falling back to the connect-form user on error. `filterType` is a dependency
-  // so that if the user is driving another scope when this would fire, switching
-  // back to "user" later re-evaluates; the latch keeps it at most once.
+  // Auto-run once connected. When opened from a `thaw://query-history/<id>`
+  // deep link (`initialQid`), run the read-only lookup across all scopes with
+  // no time restriction. Otherwise resolve CURRENT_USER() for user scope.
   useEffect(() => {
     if (didAutoRun.current) return;
     if (!isConnected) return;
+    if (initialQid) {
+      didAutoRun.current = true;
+      void runQueryRef.current({ filterType: "all", timeRange: null, queryId: initialQid });
+      return;
+    }
     if (filterType !== "user") return; // user is driving another scope — stay eligible
     didAutoRun.current = true;         // only consume the latch when we actually auto-run
     let cancelled = false;
@@ -344,7 +365,8 @@ export default function QueryHistoryModal({ onClose }: Props) {
     queryTypes.length > 0 ||
     (minDurationSec != null && minDurationSec > 0) ||
     databaseFilter.trim() !== "" ||
-    schemaFilter.trim() !== "";
+    schemaFilter.trim() !== "" ||
+    queryIdFilter.trim() !== "";
 
   const columns: ColumnsType<queryhistory.QueryHistoryRow> = [
     {
@@ -598,6 +620,19 @@ export default function QueryHistoryModal({ onClose }: Props) {
           />
         </div>
 
+        <div>
+          <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 2 }}>Query ID</div>
+          <Input
+            size="small"
+            allowClear
+            value={queryIdFilter}
+            onChange={(e) => setQueryIdFilter(e.target.value)}
+            onPressEnter={() => { if (!runDisabled && !loading) handleRun(); }}
+            style={{ width: 220 }}
+            placeholder="Any query ID"
+          />
+        </div>
+
         <div style={{ paddingBottom: 2 }}>
           <Checkbox
             checked={includeClientGen}
@@ -623,6 +658,26 @@ export default function QueryHistoryModal({ onClose }: Props) {
 
       {rows && (
         <>
+          {rows.length === 0 && queryIdFilter.trim() !== "" && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 8 }}
+              message={`Query ID "${queryIdFilter.trim()}" was not found in recent query history`}
+              description="Snowflake INFORMATION_SCHEMA.QUERY_HISTORY retains up to the last 7 days (max 10,000 queries) visible to your current role."
+              action={
+                queryProfileFlag && /^[0-9a-fA-F-]+$/.test(queryIdFilter.trim()) ? (
+                  <Button
+                    size="small"
+                    icon={<BarChartOutlined />}
+                    onClick={() => setProfileQueryId(queryIdFilter.trim())}
+                  >
+                    View Query Profile
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
           <Input
             size="small"
             placeholder="Filter by query text…"
@@ -640,6 +695,8 @@ export default function QueryHistoryModal({ onClose }: Props) {
             scroll={{ y: 420 }}
             pagination={{ pageSize: 50, showSizeChanger: false }}
             expandable={{
+              expandedRowKeys,
+              onExpandedRowsChange: (keys) => setExpandedRowKeys(keys.map(String)),
               expandedRowRender: (row) => {
                 const details: { label: string; value: string | number | null; mono?: boolean }[] = [
                   { label: "User",          value: row.userName      || null },
@@ -679,6 +736,25 @@ export default function QueryHistoryModal({ onClose }: Props) {
                       >
                         {copiedId === row.queryId ? "Copied!" : "Copy"}
                       </Button>
+                      {row.queryId && (
+                        <Button
+                          size="small"
+                          icon={<LinkOutlined />}
+                          onClick={() => {
+                            const link = buildQueryHistoryDeepLink({
+                              queryId: row.queryId,
+                              account: currentAccount,
+                            });
+                            if (!link) return;
+                            ClipboardSetText(link);
+                            if (copyLinkTimer.current) clearTimeout(copyLinkTimer.current);
+                            setCopiedLinkId(row.queryId);
+                            copyLinkTimer.current = setTimeout(() => setCopiedLinkId(null), 1500);
+                          }}
+                        >
+                          {copiedLinkId === row.queryId ? "Link Copied!" : "Copy Link"}
+                        </Button>
+                      )}
                       {row.queryId && (
                         <Button
                           size="small"

@@ -94,6 +94,62 @@ export interface DDLProgressPayload {
 }
 
 /**
+ * DeepLinkAction is the strictly validated, structured payload emitted on the
+ * "app:deep-link" Wails event and returned by ConsumePendingDeepLinks.
+ * 
+ * Security invariant: Deep links are strictly read-only UI navigation targets.
+ * They NEVER auto-execute SQL, NEVER run DDL/DML, NEVER auto-connect with
+ * embedded credentials, and NEVER open local filesystem paths.
+ */
+export interface DeepLinkAction {
+    /**
+     * Route is one of the allow-listed routes: "object" or "query-history".
+     */
+    "route": string;
+
+    /**
+     * Account is an optional Snowflake account identifier (?account=...). Used
+     * solely to warn the user on account mismatch or hint which account to
+     * connect to; it never initiates an automatic connection.
+     */
+    "account"?: string;
+
+    /**
+     * Kind is the canonical uppercase Snowflake object kind for Route=="object"
+     * ("DATABASE", "SCHEMA", or an entry in internal/objectkind.Kinds).
+     */
+    "kind"?: string;
+
+    /**
+     * Database is the database identifier for Route=="object".
+     */
+    "database"?: string;
+
+    /**
+     * Schema is the schema identifier for schema and schema-scoped objects.
+     */
+    "schema"?: string;
+
+    /**
+     * Name is the object identifier for Route=="object" (equal to Database for
+     * DATABASE links and equal to Schema for SCHEMA links).
+     */
+    "name"?: string;
+
+    /**
+     * Args is the optional validated parameter type list for routine kinds
+     * (e.g. "NUMBER, VARCHAR" or "TABLE(NUMBER)"). Empty for non-routine kinds.
+     */
+    "args"?: string;
+
+    /**
+     * QueryID is the optional validated Snowflake query ID for
+     * Route=="query-history".
+     */
+    "queryId"?: string;
+}
+
+/**
  * DetachRequest describes a tab, notebook, result grid, or ER diagram to open
  * in a dedicated native detached window.
  */

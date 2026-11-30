@@ -9,6 +9,6 @@ Icon=thaw
 Terminal=false
 Categories=Development;Database;
 Keywords=Snowflake;SQL;Database;IDE;
-MimeType=application/sql;text/x-sql;application/x-ipynb+json;
+MimeType=application/sql;text/x-sql;application/x-ipynb+json;x-scheme-handler/thaw;
 StartupNotify=true
 StartupWMClass=thaw

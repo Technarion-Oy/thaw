@@ -97,6 +97,15 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		}
 	})
 
+	// Receive OS custom-protocol (`thaw://`) launches (macOS kAEGetURL on cold
+	// or warm launch, and Windows/Linux single-arg cold launch — deduplicated
+	// against prepareColdLaunch in launchCoordinator).
+	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+		if rawURL := event.Context().URL(); rawURL != "" {
+			app.handleOSOpenURL(rawURL)
+		}
+	})
+
 	// Only executed in the primary instance (second instances already notified
 	// the primary and exited inside application.New above).
 	cwd, _ := os.Getwd()

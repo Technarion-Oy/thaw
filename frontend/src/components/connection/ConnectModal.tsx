@@ -24,6 +24,8 @@ import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models"
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";
 import { invalidateModelsCache } from "../model/ModelSourcePicker";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
+import { useDeepLinkStore } from "../../store/deepLinkStore";
+import { describeDeepLink } from "../../utils/deepLink";
 import { getPlatformOS, getCachedPlatformOS } from "../files/platformUtil";
 
 const { Title, Text } = Typography;
@@ -131,6 +133,7 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
   const [proxyOpen, setProxyOpen] = useState(false);
   const setConnected            = useConnectionStore((s) => s.setConnected);
   const profileManagerEnabled   = useFeatureFlagsStore((s) => s.flags.snowflakeCLIProfileManager);
+  const pendingDeepLink         = useDeepLinkStore((s) => s.pendingAfterConnect);
 
   const [cliConfig, setCliConfig] = useState<sfconfig.Config | null>(null);
   const [cliConfigPath, setCliConfigPath] = useState<string>("");
@@ -452,6 +455,28 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
               Connect to Snowflake
             </Title>
           </Space>
+
+          {pendingDeepLink && (
+            <Alert
+              type="info"
+              showIcon
+              message={`Connect to open ${describeDeepLink(pendingDeepLink)}`}
+              description={
+                pendingDeepLink.account
+                  ? `Requested account: ${pendingDeepLink.account}`
+                  : undefined
+              }
+              action={
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => useDeepLinkStore.getState().setPendingAfterConnect(null)}
+                >
+                  Dismiss
+                </Button>
+              }
+            />
+          )}
 
           {/* ── Snowflake CLI profiles ──────────────────────────────────── */}
           {profileManagerEnabled && <div>

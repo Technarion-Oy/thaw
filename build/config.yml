@@ -26,6 +26,10 @@ fileAssociations:
     role: Editor
     mimeType: application/x-ipynb+json
 
+protocols:
+  - scheme: thaw
+    description: Thaw Deep Link
+
 dev_mode:
   root_path: .
   log_level: warn

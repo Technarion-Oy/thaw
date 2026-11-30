@@ -64,6 +64,19 @@
                 <string>Alternate</string>
             </dict>
         </array>
+        <key>CFBundleURLTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleURLName</key>
+                <string>com.technarion.thaw</string>
+                <key>CFBundleTypeRole</key>
+                <string>Viewer</string>
+                <key>CFBundleURLSchemes</key>
+                <array>
+                    <string>thaw</string>
+                </array>
+            </dict>
+        </array>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsLocalNetworking</key>

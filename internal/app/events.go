@@ -80,8 +80,9 @@ func init() {
 	application.RegisterEvent[WindowReattachPayload]("window:reattach")
 	application.RegisterEvent[WindowOpenSQLPayload]("window:open-sql")
 
-	// ── OS file associations & single-instance forwarding (launch.go) ────────
+	// ── OS file associations, deep links & single-instance forwarding ────────
 	application.RegisterEvent[OpenFilePayload]("app:open-file")
+	application.RegisterEvent[DeepLinkAction]("app:deep-link")
 
 	// ── MFA interactive re-auth & hints (app.go, mfaprompt.go) ───────────────
 	application.RegisterEvent[application.Void]("mfa:enable-caching-hint")

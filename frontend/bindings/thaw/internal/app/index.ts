@@ -43,6 +43,7 @@ export type {
     ConnectionChangedPayload,
     DDLExportOptions,
     DDLProgressPayload,
+    DeepLinkAction,
     DetachRequest,
     DetachedHandoff,
     MFAPromptPayload,

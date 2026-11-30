@@ -43,6 +43,14 @@ export interface QueryHistoryFilters {
      * (case-insensitive equality). Empty adds no predicate.
      */
     "schema": string;
+
+    /**
+     * QueryID restricts to the row whose QUERY_ID matches this value
+     * (case-insensitive equality). Used by thaw://query-history/<queryId> deep
+     * links and the Query Activity modal's Query ID filter. Empty adds no
+     * predicate.
+     */
+    "queryId": string;
 }
 
 /**

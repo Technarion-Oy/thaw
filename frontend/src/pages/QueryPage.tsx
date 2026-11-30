@@ -7,7 +7,8 @@ import { App as AntApp, Button, Dropdown, Space, Typography, Alert, Spin, Tag, S
 import { CopyOutlined, FileTextOutlined, FileExcelOutlined, PushpinOutlined, PushpinFilled, CloseOutlined, LayoutOutlined, GlobalOutlined, BarChartOutlined, SearchOutlined, CloudUploadOutlined, ExportOutlined } from "@ant-design/icons";
 import { BrowserOpenURL, ClipboardSetText, EventsOn } from "../utils/wailsRuntime";
 import { getWindowId } from "../utils/windowContext";
-import { ConsumePendingOpenFiles, DetachWindow, SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
+import { ConsumePendingDeepLinks, ConsumePendingOpenFiles, DetachWindow, SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
+import type { DeepLinkAction } from "../../bindings/thaw/internal/app/models";
 import {
   clearTabTransferring,
   fetchDetachedHandoff,
@@ -91,6 +92,7 @@ const KeyboardShortcutsModal = lazy(() => import("../components/help/KeyboardSho
 const AboutModal             = lazy(() => import("../components/help/AboutModal"));
 const CrossTabSearch         = lazy(() => import("../components/editor/CrossTabSearch"));
 const QueryProfileModal      = lazy(() => import("../components/results/QueryProfileModal"));
+const QueryHistoryModal      = lazy(() => import("../components/account/QueryHistoryModal"));
 const TerminalPanel          = lazy(() => import("../components/terminal/TerminalPanel"));
 const NotebookTab            = lazy(() => import("../components/notebook/NotebookTab"));
 const ERDiagramModal         = lazy(() => import("../components/er/ERDiagramModal"));
@@ -104,6 +106,8 @@ import { useGitStore } from "../store/gitStore";
 import { useFeatureFlagsStore } from "../store/featureFlagsStore";
 import { useTagManagementStore } from "../store/tagManagementStore";
 import { useContainerServicesStore, toContainerTab } from "../store/containerServicesStore";
+import { useDeepLinkStore } from "../store/deepLinkStore";
+import { accountsMatch, describeDeepLink } from "../utils/deepLink";
 import { useNotebookToolbarStore } from "../store/notebookToolbarStore";
 import { useGridStore } from "../store/gridStore";
 import Toolbar from "../components/toolbar/Toolbar";
@@ -1245,6 +1249,154 @@ export default function QueryPage() {
     };
   }, []);
 
+  // `thaw://` deep-link router ("app:deep-link" + ConsumePendingDeepLinks):
+  // strictly read-only UI navigation (object properties / query-history lookup).
+  // Never auto-executes SQL or mutates Snowflake state. Prompts to connect when
+  // disconnected and asks explicit confirmation on Snowflake account mismatch.
+  const queryHistoryRequest = useDeepLinkStore((s) => s.queryHistoryRequest);
+  const closeQueryHistory = useDeepLinkStore((s) => s.closeQueryHistory);
+
+  const executeDeepLink = useCallback(async (action: DeepLinkAction) => {
+    if (action.route === "object") {
+      const kind = action.kind ?? "";
+      const db = action.database ?? "";
+      const schema = action.schema ?? "";
+      const name = action.name ?? "";
+      if (!kind || !db) return;
+
+      // If the Object Browser sits in the collapsed left sidebar, unhide it so
+      // Sidebar mounts and consumes the pending object-navigation target.
+      const layout = usePanelLayoutStore.getState();
+      if (layout.leftHidden && layout.left.includes("objects")) {
+        layout.toggleLeftHidden();
+      }
+      useDeepLinkStore.getState().requestObjectNavigation({
+        kind,
+        db,
+        schema,
+        name,
+        args: action.args || undefined,
+        readOnly: kind === "SCHEMA" && schema.toUpperCase() === "INFORMATION_SCHEMA",
+      });
+      return;
+    }
+
+    if (action.route === "query-history") {
+      // Confirm effective feature flags (including IT-admin locks) fail-closed
+      // before opening Query Activity or querying Snowflake.
+      let historyEnabled = false;
+      try {
+        const flags = await GetFeatureFlags();
+        historyEnabled = Boolean(flags?.queryActivityHistory);
+      } catch {
+        historyEnabled = false;
+      }
+      if (!historyEnabled) {
+        message.warning("Query Activity History is disabled in Enabled Features.");
+        return;
+      }
+      useDeepLinkStore.getState().openQueryHistory(action.queryId || undefined);
+    }
+  }, []);
+
+  const handleDeepLink = useCallback((action: DeepLinkAction) => {
+    if (!action || (action.route !== "object" && action.route !== "query-history")) return;
+
+    const conn = useConnectionStore.getState();
+    if (!conn.isConnected) {
+      useDeepLinkStore.getState().setPendingAfterConnect(action);
+      // When ConnectModal is already open (e.g. cold startup), it renders the
+      // pending deep-link info banner directly; otherwise prompt to connect.
+      if (!useDeepLinkStore.getState().connectModalOpen) {
+        const targetDesc = describeDeepLink(action);
+        modal.confirm({
+          title: "Connect to open Thaw link",
+          content: (
+            <div>
+              <div>{`Connect to Snowflake to open ${targetDesc}.`}</div>
+              {action.account && (
+                <div style={{ marginTop: 6, color: "var(--text-muted)", fontSize: 12 }}>
+                  {`Target account: ${action.account}`}
+                </div>
+              )}
+            </div>
+          ),
+          okText: "Connect…",
+          cancelText: "Cancel",
+          onOk: () => {
+            window.dispatchEvent(new Event("thaw:connect"));
+          },
+          onCancel: () => {
+            useDeepLinkStore.getState().setPendingAfterConnect(null);
+          },
+        });
+      }
+      return;
+    }
+
+    const connectedAccount = conn.params?.account ?? "";
+    if (action.account && !accountsMatch(action.account, connectedAccount)) {
+      const targetDesc = describeDeepLink(action);
+      modal.confirm({
+        title: "Different Snowflake account",
+        content: (
+          <div>
+            <div>
+              {`This link targets account "${action.account}", but Thaw is currently connected to "${connectedAccount || "another account"}".`}
+            </div>
+            <div style={{ marginTop: 6 }}>
+              {`Open ${targetDesc} in the current connection anyway?`}
+            </div>
+          </div>
+        ),
+        okText: "Open Anyway",
+        cancelText: "Cancel",
+        onOk: () => {
+          if (!useConnectionStore.getState().isConnected) {
+            handleDeepLinkRef.current(action);
+            return;
+          }
+          void executeDeepLink(action);
+        },
+      });
+      return;
+    }
+
+    void executeDeepLink(action);
+  }, [executeDeepLink, modal]);
+
+  const handleDeepLinkRef = useRef(handleDeepLink);
+  handleDeepLinkRef.current = handleDeepLink;
+
+  useEffect(() => {
+    const offDeepLink = EventsOn("app:deep-link", (action) => {
+      if (!action) return;
+      handleDeepLinkRef.current(action);
+    });
+
+    ConsumePendingDeepLinks(getWindowId())
+      .then((actions) => {
+        for (const action of actions ?? []) {
+          handleDeepLinkRef.current(action);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      offDeepLink();
+    };
+  }, []);
+
+  // Resume a deep link that arrived while disconnected as soon as a Snowflake
+  // connection is established (still enforcing the account-mismatch check).
+  useEffect(() => {
+    if (!isConnected) return;
+    const pending = useDeepLinkStore.getState().pendingAfterConnect;
+    if (!pending) return;
+    useDeepLinkStore.getState().setPendingAfterConnect(null);
+    handleDeepLinkRef.current(pending);
+  }, [isConnected]);
+
   // Wails events — dispatched by the native application menu.
   useEffect(() => {
     const offNewTab  = EventsOn("menu:new-tab",  () => openScratch());
@@ -2074,6 +2226,13 @@ export default function QueryPage() {
         {fnCatalogOpen && <FunctionCatalogModal onClose={() => setFnCatalogOpen(false)} />}
         {tagMgmtOpen && <TagManagementModal onClose={closeTagMgmt} />}
         {containerSvcOpen && <ContainerServicesModal onClose={closeContainerSvc} />}
+        {queryHistoryRequest?.open && (
+          <QueryHistoryModal
+            key={queryHistoryRequest.seq}
+            initialQueryId={queryHistoryRequest.queryId}
+            onClose={closeQueryHistory}
+          />
+        )}
         {kbShortcutsOpen && <KeyboardShortcutsModal onClose={() => setKbShortcutsOpen(false)} />}
         {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 

@@ -35,7 +35,7 @@ func TestLinuxDesktopAndIcons(t *testing.T) {
 		"Icon=thaw\n",
 		"Terminal=false\n",
 		"Categories=Development;Database;\n",
-		"MimeType=application/sql;text/x-sql;application/x-ipynb+json;\n",
+		"MimeType=application/sql;text/x-sql;application/x-ipynb+json;x-scheme-handler/thaw;\n",
 		"StartupWMClass=thaw\n",
 	} {
 		if !strings.Contains(desktop, want) {
@@ -80,6 +80,8 @@ func TestFileAssociationPackagingInvariants(t *testing.T) {
 		"ext: ipynb",
 		"name: Thaw.Notebook",
 		"mimeType: application/x-ipynb+json",
+		"protocols:",
+		"scheme: thaw",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("build/config.yml missing %q", want)
@@ -99,6 +101,9 @@ func TestFileAssociationPackagingInvariants(t *testing.T) {
 			"<string>ipynb</string>",
 			"<string>application/x-ipynb+json</string>",
 			"<key>LSHandlerRank</key>",
+			"<key>CFBundleURLTypes</key>",
+			"<key>CFBundleURLSchemes</key>",
+			"<string>thaw</string>",
 		} {
 			if !strings.Contains(plist, want) {
 				t.Errorf("build/darwin/%s missing %q", plistName, want)
@@ -114,12 +119,17 @@ func TestFileAssociationPackagingInvariants(t *testing.T) {
 	for _, want := range []string{
 		`!macro THAW_ASSOCIATE_FILE`,
 		`!macro THAW_UNASSOCIATE_FILE`,
+		`!macro THAW_ASSOCIATE_PROTOCOL`,
+		`!macro THAW_UNASSOCIATE_PROTOCOL`,
+		`"URL Protocol"`,
 		`'$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\"'`,
 		`OpenWithProgids`,
 		`!insertmacro THAW_ASSOCIATE_FILE "sql"   "Thaw.SQL"`,
 		`!insertmacro THAW_ASSOCIATE_FILE "ipynb" "Thaw.Notebook"`,
+		`!insertmacro THAW_ASSOCIATE_PROTOCOL "thaw" "Thaw Deep Link"`,
 		`!insertmacro THAW_UNASSOCIATE_FILE "sql"   "Thaw.SQL"`,
 		`!insertmacro THAW_UNASSOCIATE_FILE "ipynb" "Thaw.Notebook"`,
+		`!insertmacro THAW_UNASSOCIATE_PROTOCOL "thaw"`,
 		`SHChangeNotify`,
 	} {
 		if !strings.Contains(nsi, want) {

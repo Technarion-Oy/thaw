@@ -29,7 +29,7 @@ func (s *ObjectsService) GetPipeStatus(database, schema, name string) (string, e
 	// Build the FQN with double-quoted parts, then escape any embedded single
 	// quotes so the whole string is safe inside the outer SQL string literal.
 	pipeFqn := snowflake.QuoteIdent(database) + "." + snowflake.QuoteIdent(schema) + "." + snowflake.QuoteIdent(name)
-	sql := fmt.Sprintf("SELECT SYSTEM$PIPE_STATUS('%s')", snowflake.EscapeStringLit(pipeFqn))
+	sql := fmt.Sprintf("SELECT SYSTEM$PIPE_STATUS('%s')", snowflake.EscapeTextLit(pipeFqn))
 	result, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 	if err != nil {
 		return "", err

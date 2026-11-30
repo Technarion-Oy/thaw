@@ -23,10 +23,19 @@ export function AcceptLicense(): $CancellablePromise<void> {
 }
 
 /**
+ * ConsumePendingDeepLinks marks windowID as ready to receive live
+ * "app:deep-link" events and atomically drains any deep links queued before
+ * mount (cold-launch URLs or links opened while the license gate was shown).
+ * Always returns a non-nil slice.
+ */
+export function ConsumePendingDeepLinks(windowID: string): $CancellablePromise<$models.DeepLinkAction[] | null> {
+    return $Call.ByID(114141972, windowID);
+}
+
+/**
  * ConsumePendingOpenFiles marks windowID as ready to receive "app:open-file"
- * events and atomically drains any file paths queued before the workspace
- * mounted (cold CLI launch, Finder double-click, or launch behind the license
- * gate). Always returns a non-nil slice.
+ * events and atomically drains any file paths queued for windowID (plus any
+ * unassigned cold-launch files). Always returns a non-nil slice.
  */
 export function ConsumePendingOpenFiles(windowID: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(511296624, windowID);

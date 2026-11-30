@@ -284,3 +284,27 @@ func TestParseQueryHistoryNil(t *testing.T) {
 		t.Errorf("expected empty slice for nil result, got %d", len(rows))
 	}
 }
+
+func TestBuildQueryHistorySQLQueryIDFilter(t *testing.T) {
+	sql := buildQueryHistorySql("all", "", "", "", "", "", 100, true, QueryHistoryFilters{
+		QueryID: "01b8a1c2-0001-2345-0000-000123456789",
+	})
+	for _, want := range []string{
+		"RESULT_LIMIT => 10000",
+		"INCLUDE_CLIENT_GENERATED_STATEMENT => TRUE",
+		"WHERE UPPER(QUERY_ID) = UPPER('01b8a1c2-0001-2345-0000-000123456789')",
+		"LIMIT 100",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("expected %q in SQL:\n%s", want, sql)
+		}
+	}
+
+	// Verify both backslashes and single quotes are escaped in QueryID.
+	escaped := buildQueryHistorySql("all", "", "", "", "", "", 100, false, QueryHistoryFilters{
+		QueryID: `abc\' OR '1'='1`,
+	})
+	if !strings.Contains(escaped, `UPPER(QUERY_ID) = UPPER('abc\\'' OR ''1''=''1')`) {
+		t.Errorf("QueryID literal must escape backslashes and single quotes:\n%s", escaped)
+	}
+}
