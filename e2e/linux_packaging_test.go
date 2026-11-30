@@ -181,7 +181,7 @@ func TestLinuxNFPMConfigAndTaskfileInvariants(t *testing.T) {
 // TestLinuxPackageWorkflowInvariants verifies that both build.yml and
 // manual-release.yml build linux/amd64 and linux/arm64 packages, enforce
 // STRICT_VERSION on release/tag builds, and aggregate GPG-signed checksums in
-// a dedicated post-build job gated on !cancelled().
+// a dedicated post-build job that runs unless the workflow is canceled.
 func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 	root := repoRoot(t)
 	for _, rel := range []string{
@@ -200,7 +200,7 @@ func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 			"desktop-file-validate build/linux/thaw.desktop",
 			"linux-checksums-${{ matrix.arch }}",
 			"checksums:",
-			"!cancelled()",
+			"!cancelled()", //nolint:misspell // GitHub Actions status function uses British spelling
 			"checksums-linux-amd64.txt",
 			"checksums-linux-arm64.txt",
 			"gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt",
