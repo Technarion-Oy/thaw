@@ -124,7 +124,7 @@ The Thaw application icon was generated with AppLaunchFlow (https://applaunchflo
 | `modernc.org/libc` | v1.80.1 | BSD-3-Clause |
 | `modernc.org/mathutil` | v1.7.1 | BSD-3-Clause |
 | `modernc.org/memory` | v1.12.1 | BSD-3-Clause |
-| `modernc.org/sqlite` | v1.62.0 | BSD-3-Clause |
+| `modernc.org/sqlite` | v1.63.0 | BSD-3-Clause |
 
 ### dario.cat/mergo
 
@@ -9118,7 +9118,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### modernc.org/sqlite
 
-- **Version:** v1.62.0
+- **Version:** v1.63.0
 - **License:** BSD-3-Clause
 
 ```
