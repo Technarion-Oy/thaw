@@ -103,7 +103,7 @@ func buildOrLocateE2EBinary(t *testing.T) string {
 // isolatedEnv constructs an environment for the child Thaw process that redirects
 // all OS config, data, state, and cache paths under stateDir so E2E tests never
 // touch a developer's real Thaw config or session files.
-func isolatedEnv(stateDir, authToken string) []string {
+func isolatedEnv(stateDir, authToken, singleInstanceID string) []string {
 	overrides := map[string]string{
 		"HOME":                  stateDir,
 		"USERPROFILE":           stateDir,
@@ -118,6 +118,9 @@ func isolatedEnv(stateDir, authToken string) []string {
 		"WAILS_MCP_TOKEN":       authToken,
 		"WAILS_MCP_HIDE_CURSOR": "1",
 		"WAILS_MCP_TIMEOUT":     "15000",
+	}
+	if singleInstanceID != "" {
+		overrides["THAW_E2E_SINGLE_INSTANCE_ID"] = singleInstanceID
 	}
 
 	base := os.Environ()
@@ -176,23 +179,48 @@ func randomHexToken(t *testing.T) string {
 // wailsE2EInstance represents a single running Thaw process driven via Wails
 // v3's app-control HTTP JSON-RPC endpoint.
 type wailsE2EInstance struct {
-	t          *testing.T
-	cmd        *exec.Cmd
-	logs       *syncBuffer
-	endpoint   string
-	statusURL  string
-	authToken  string
-	httpClient *http.Client
-	reqID      atomic.Int64
+	t                *testing.T
+	cmd              *exec.Cmd
+	logs             *syncBuffer
+	endpoint         string
+	statusURL        string
+	authToken        string
+	singleInstanceID string
+	httpClient       *http.Client
+	reqID            atomic.Int64
 
 	waitOnce sync.Once
 	waitCh   chan error
+}
+
+// runSecondInstance launches binaryPath with the same isolated profile and
+// single-instance ID as this running instance, forwarding args via Wails v3's
+// SingleInstance lock, and waits for the second process to exit cleanly.
+func (i *wailsE2EInstance) runSecondInstance(binaryPath, stateDir string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binaryPath, args...)
+	cmd.Dir = stateDir
+	cmd.Env = isolatedEnv(stateDir, randomHexToken(i.t), i.singleInstanceID)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("second instance failed (%v): %s", err, string(out))
+	}
+	return nil
 }
 
 // launchThaw starts binaryPath using stateDir as its isolated profile root,
 // discovers its ephemeral Wails app-control endpoint, completes the protocol
 // handshake, and waits until the main window and React root have mounted.
 func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
+	t.Helper()
+	return launchThawWithArgs(t, binaryPath, stateDir)
+}
+
+// launchThawWithArgs starts binaryPath with extra CLI arguments (e.g. a cold-
+// launch .sql file path) under an isolated profile root and waits until the
+// main window and React root have mounted.
+func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...string) *wailsE2EInstance {
 	t.Helper()
 	for _, sub := range []string{"xdg-config", "xdg-data", "xdg-state", "xdg-cache", "appdata", "localappdata"} {
 		if err := os.MkdirAll(filepath.Join(stateDir, sub), 0o755); err != nil {
@@ -201,10 +229,11 @@ func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	}
 
 	token := randomHexToken(t)
+	instanceID := "com.technarion.thaw.e2e.t" + randomHexToken(t)[:12]
 	logs := &syncBuffer{}
-	cmd := exec.Command(binaryPath)
+	cmd := exec.Command(binaryPath, args...)
 	cmd.Dir = stateDir
-	cmd.Env = isolatedEnv(stateDir, token)
+	cmd.Env = isolatedEnv(stateDir, token, instanceID)
 	cmd.Stdout = logs
 	cmd.Stderr = logs
 
@@ -213,12 +242,13 @@ func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	}
 
 	inst := &wailsE2EInstance{
-		t:          t,
-		cmd:        cmd,
-		logs:       logs,
-		authToken:  token,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
-		waitCh:     make(chan error, 1),
+		t:                t,
+		cmd:              cmd,
+		logs:             logs,
+		authToken:        token,
+		singleInstanceID: instanceID,
+		httpClient:       &http.Client{Timeout: 30 * time.Second},
+		waitCh:           make(chan error, 1),
 	}
 	go func() {
 		inst.waitCh <- cmd.Wait()

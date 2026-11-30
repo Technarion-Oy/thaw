@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "app:open-file".
+ */
+export const AppOpenFile = "app:open-file";
+
+/**
  * Name of the custom event "connection:changed".
  */
 export const ConnectionChanged = "connection:changed";

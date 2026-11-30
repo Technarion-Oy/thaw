@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -79,6 +81,7 @@ type windowRecord struct {
 	sessionKey        string
 	native            nativeWindow
 	workdir           string
+	canonWorkdir      string // canonicalComparePath(workdir), computed strictly outside wm.mu
 	workdirOverridden bool
 	sourceWindowID    string
 	detachKind        DetachedKind
@@ -191,6 +194,10 @@ func (wm *WindowManager) resetLastFocusedLocked(removedID string) {
 // exists (e.g. MainWindowID pre-seeded by NewApp), its fields are updated in place.
 func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, title, workdir string, overridden bool) {
 	id = normalizeWindowID(id)
+	var canonDir string
+	if workdir != "" {
+		canonDir = canonicalComparePath(workdir)
+	}
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 	if rec, ok := wm.windows[id]; ok {
@@ -201,6 +208,7 @@ func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, 
 		}
 		if workdir != "" {
 			rec.workdir = workdir
+			rec.canonWorkdir = canonDir
 		}
 		rec.workdirOverridden = overridden
 		if rec.tabs == nil {
@@ -214,6 +222,7 @@ func (wm *WindowManager) registerWindow(id string, mode WindowMode, sessionKey, 
 		mode:              mode,
 		sessionKey:        sessionKey,
 		workdir:           workdir,
+		canonWorkdir:      canonDir,
 		workdirOverridden: overridden,
 		tabs:              make(map[string]struct{}),
 	}
@@ -298,6 +307,122 @@ func (wm *WindowManager) activeWorkspaceWindowID() string {
 	return wm.activeWindowID()
 }
 
+// canonicalComparePath resolves symlinks best-effort (falling back to
+// filepath.Clean) and lower-cases on case-insensitive OSes (macOS / Windows)
+// so workspace-window matching works across `/tmp` vs `/private/tmp` symlinks
+// and differing path casing.
+func canonicalComparePath(p string) string {
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = filepath.Clean(resolved)
+	}
+	if goruntime.GOOS == "darwin" || goruntime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	return clean
+}
+
+// canonPathWithinDir reports whether canonTarget lies inside canonDir (or
+// equals canonDir) on a clean path-component boundary. Both inputs must
+// already be normalized with canonicalComparePath (so this helper performs
+// zero filesystem I/O and is safe under wm.mu).
+func canonPathWithinDir(canonTarget, canonDir string) bool {
+	if canonTarget == "" || canonDir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(canonDir, canonTarget)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// pathWithinDir reports whether target lies inside dir (or equals dir) on a
+// clean path-component boundary.
+func pathWithinDir(target, dir string) bool {
+	if target == "" || dir == "" {
+		return false
+	}
+	return canonPathWithinDir(canonicalComparePath(target), canonicalComparePath(dir))
+}
+
+// hasWorkspaceWindow reports whether windowID is currently a live non-detached
+// workspace window.
+func (wm *WindowManager) hasWorkspaceWindow(windowID string) bool {
+	windowID = normalizeWindowID(windowID)
+	wm.mu.RLock()
+	defer wm.mu.RUnlock()
+	rec, ok := wm.windows[windowID]
+	return ok && rec.mode != WindowModeDetached
+}
+
+func (wm *WindowManager) setWorkdirOverridden(windowID string, overridden bool) {
+	windowID = normalizeWindowID(windowID)
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	if rec, ok := wm.windows[windowID]; ok {
+		rec.workdirOverridden = overridden
+	}
+}
+
+// workspaceWindowForPath picks the open workspace window (main or folder) that
+// best matches filePath: the workspace window whose workdir is the deepest
+// ancestor of filePath (tie-breaking on the active workspace window), falling
+// back to an open workspace window. Returns "" when zero workspace windows are
+// open — detached windows are NEVER selected.
+//
+// Canonicalizes filePath once strictly outside wm.mu and matches against each
+// window's cached canonWorkdir so no filesystem I/O occurs under the lock.
+func (wm *WindowManager) workspaceWindowForPath(filePath string) string {
+	activeWS := wm.activeWorkspaceWindowID()
+	if !wm.hasWorkspaceWindow(activeWS) {
+		activeWS = ""
+	}
+	canonFile := canonicalComparePath(filePath)
+
+	wm.mu.RLock()
+	bestID := ""
+	bestLen := -1
+	for id, rec := range wm.windows {
+		if rec.mode == WindowModeDetached || rec.canonWorkdir == "" {
+			continue
+		}
+		if !canonPathWithinDir(canonFile, rec.canonWorkdir) {
+			continue
+		}
+		if len(rec.canonWorkdir) > bestLen || (len(rec.canonWorkdir) == bestLen && id == activeWS) {
+			bestID = id
+			bestLen = len(rec.canonWorkdir)
+		}
+	}
+	wm.mu.RUnlock()
+
+	if bestID != "" {
+		return bestID
+	}
+	return activeWS
+}
+
+// focusWindow brings windowID to the foreground and updates focus tracking.
+// Native window calls happen strictly outside wm.mu.
+func (wm *WindowManager) focusWindow(windowID string) {
+	windowID = normalizeWindowID(windowID)
+	native := wm.nativeFor(windowID)
+	if native != nil {
+		native.Focus()
+	}
+	wm.setFocused(windowID)
+}
+
+// focusActiveWindow brings the currently active (or last-focused / main)
+// window to the foreground.
+func (wm *WindowManager) focusActiveWindow() {
+	wm.focusWindow(wm.activeWindowID())
+}
+
 // activeWindowID returns the currently focused window's ID, falling back to
 // lastFocused, then MainWindowID, then the first live window.
 func (wm *WindowManager) activeWindowID() string {
@@ -346,9 +471,14 @@ func (wm *WindowManager) nativeFor(windowID string) nativeWindow {
 
 func (wm *WindowManager) setWorkdir(windowID, dir string) {
 	windowID = normalizeWindowID(windowID)
+	var canonDir string
+	if dir != "" {
+		canonDir = canonicalComparePath(dir)
+	}
 	wm.mu.Lock()
 	if rec, ok := wm.windows[windowID]; ok {
 		rec.workdir = dir
+		rec.canonWorkdir = canonDir
 	}
 	wm.mu.Unlock()
 }
@@ -865,6 +995,9 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 	wm.mu.Unlock()
 
 	// All blocking / native / IPC teardown happens strictly outside wm.mu.
+	if wm.app != nil {
+		wm.app.onWindowClosed(windowID)
+	}
 	if wm.handoffs != nil {
 		wm.handoffs.deleteByWindow(windowID)
 	}
@@ -901,6 +1034,7 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 		return "", fmt.Errorf("folder is not available: %s", dir)
 	}
 	cleanDir := filepath.Clean(dir)
+	canonDir := canonicalComparePath(cleanDir)
 	sessionKey := folderSessionKey(cleanDir)
 
 	// Focus the existing window if one is already rooted at cleanDir OR owns
@@ -915,7 +1049,7 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 		if rec.mode == WindowModeDetached {
 			continue
 		}
-		if rec.workdir != "" && filepath.Clean(rec.workdir) == cleanDir {
+		if rec.canonWorkdir != "" && rec.canonWorkdir == canonDir {
 			existingID = id
 			existingNative = rec.native
 			break

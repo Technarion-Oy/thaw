@@ -23,6 +23,16 @@ export function AcceptLicense(): $CancellablePromise<void> {
 }
 
 /**
+ * ConsumePendingOpenFiles marks windowID as ready to receive "app:open-file"
+ * events and atomically drains any file paths queued before the workspace
+ * mounted (cold CLI launch, Finder double-click, or launch behind the license
+ * gate). Always returns a non-nil slice.
+ */
+export function ConsumePendingOpenFiles(windowID: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(511296624, windowID);
+}
+
+/**
  * DeclineLicense quits the application. Called when the user declines the
  * license agreement; the choice is intentionally not persisted, so relaunching
  * prompts again.

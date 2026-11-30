@@ -82,6 +82,9 @@ var registeredEventSamples = map[string]any{
 	"window:reattach": WindowReattachPayload{HandoffID: "abc", Kind: "tab", Title: "SQL 1", TabID: "t1"},
 	"window:open-sql": WindowOpenSQLPayload{SQL: "SELECT 1"},
 
+	// OS file associations & single-instance forwarding
+	"app:open-file": OpenFilePayload{Path: "/tmp/query.sql"},
+
 	// MFA events
 	"mfa:enable-caching-hint": nil,
 	"mfa:prompt-code":         MFAPromptPayload{RequestID: "1", User: "alice", Account: "acme"},

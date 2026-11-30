@@ -36,7 +36,15 @@ func (a *wailsWindowAdapter) Size() (int, int)      { return a.w.Size() }
 func (a *wailsWindowAdapter) Position() (int, int)  { return a.w.Position() }
 func (a *wailsWindowAdapter) IsMaximised() bool     { return a.w.IsMaximised() }
 func (a *wailsWindowAdapter) IsFocused() bool       { return a.w.IsFocused() }
-func (a *wailsWindowAdapter) Focus()                { a.w.Focus() }
+func (a *wailsWindowAdapter) Focus() {
+	if a.w.IsMinimised() { //nolint:misspell // upstream Wails v3 API spelling
+		a.w.UnMinimise() //nolint:misspell // upstream Wails v3 API spelling
+	}
+	if !a.w.IsVisible() {
+		a.w.Show()
+	}
+	a.w.Focus()
+}
 func (a *wailsWindowAdapter) Close()                { a.w.Close() }
 
 func (a *wailsWindowAdapter) dispatchEvent(name string, data any) {
@@ -160,18 +168,20 @@ func (a *App) emit(eventName string, data ...any) {
 	a.wailsApp.Event.Emit(eventName, data...)
 }
 
-// emitToWindow dispatches a Wails custom event exclusively to windowID. If
-// windowID is no longer open or has no attached native window, the event is
-// silently dropped rather than broadcast to another window.
-func (a *App) emitToWindow(windowID, eventName string, data ...any) {
+// emitToWindow dispatches a Wails custom event exclusively to windowID and
+// reports whether a live native window received it. If windowID is no longer
+// open or has no attached native window, it returns false rather than
+// broadcasting to another window.
+func (a *App) emitToWindow(windowID, eventName string, data ...any) bool {
 	if a.windowMgr == nil {
-		return
+		return false
 	}
 	native := a.windowMgr.nativeFor(windowID)
 	if native == nil {
-		return
+		return false
 	}
 	native.dispatchEvent(eventName, packEventData(data))
+	return true
 }
 
 // emitToActiveWindow dispatches a Wails custom event to the currently focused
@@ -299,6 +309,9 @@ func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
 			}
 			win.Show()
 			win.Focus()
+			if opts.id == MainWindowID {
+				go a.onMainWindowRuntimeReady()
+			}
 		})
 	})
 
@@ -492,6 +505,27 @@ func (a *App) setWindowTitle(title string) {
 		return
 	}
 	a.windowMgr.setTitle(MainWindowID, title)
+}
+
+// showApp unhides the application on macOS (e.g. after Cmd+H) on the AppKit
+// main thread before focusing a window on second-instance launch or OS
+// open-file delivery. On Windows and Linux, nativeWindow.Focus() already
+// unminimizes, shows, and focuses via Wails's InvokeSync — avoiding Wails
+// v3.1.0's Linux wailsApp.Show() which runs off the GTK main thread and
+// dereferences a nil GList when no GTK windows exist.
+func (a *App) showApp() {
+	if a.wailsApp == nil || goruntime.GOOS != "darwin" {
+		return
+	}
+	if a.launch != nil && !a.launch.isRuntimeReady() {
+		return
+	}
+	if a.windowMgr == nil || len(a.windowMgr.listWindows()) == 0 {
+		return
+	}
+	application.InvokeSync(func() {
+		a.wailsApp.Show()
+	})
 }
 
 // quit terminates the Wails application.

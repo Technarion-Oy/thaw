@@ -7,6 +7,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -301,6 +302,30 @@ func TestWailsE2ESmoke(t *testing.T) {
 				return false, err
 			}
 			return len(list) == 1 && list[0].Name == "main", nil
+		})
+	})
+
+	// ── 2e. Single-instance file handoff ─────────────────────────────────────
+	// Must run before LiveIPCRoundTrip so the bundled Wails event dispatcher
+	// remains intact. Launches a second Thaw process with a .sql file path
+	// sharing app1's isolated single-instance ID and verifies the second
+	// process exits cleanly while app1 opens the file in a tab.
+	t.Run("SingleInstanceFileHandoff", func(t *testing.T) {
+		sqlFile := filepath.Join(t.TempDir(), "handoff_smoke.sql")
+		if err := os.WriteFile(sqlFile, []byte("-- single-instance smoke\nSELECT 42;\n"), 0o600); err != nil {
+			t.Fatalf("writing temp sql file: %v", err)
+		}
+		if err := app1.runSecondInstance(binaryPath, stateDir, sqlFile); err != nil {
+			t.Fatalf("second instance handoff failed: %v", err)
+		}
+		pollUntil(t, 15*time.Second, "main window opened handoff_smoke.sql tab", func() (bool, error) {
+			var found bool
+			err := app1.evalJS(`
+				return Array.from(document.querySelectorAll('[role="tab"]')).some(
+					(el) => (el.textContent || '').includes('handoff_smoke.sql')
+				);
+			`, &found)
+			return found, err
 		})
 	})
 
@@ -641,4 +666,58 @@ func TestWailsE2ESmoke(t *testing.T) {
 			t.Fatalf("app2 did not close cleanly: %v", err)
 		}
 	})
+}
+
+// TestWailsE2EColdLaunchFileArg verifies that launching Thaw cold with a .sql
+// file argument (as OS file associations do when Thaw is not yet running)
+// starts cleanly on GTK4/AppKit/WebView2 without hanging during ServiceStartup,
+// preserves the queued file across the first-launch license gate, and opens it
+// in an editor tab once the workspace mounts.
+func TestWailsE2EColdLaunchFileArg(t *testing.T) {
+	binaryPath := buildOrLocateE2EBinary(t)
+	stateDir := t.TempDir()
+	sqlFile := filepath.Join(t.TempDir(), "cold_launch_smoke.sql")
+	if err := os.WriteFile(sqlFile, []byte("-- cold-launch smoke\nSELECT 7;\n"), 0o600); err != nil {
+		t.Fatalf("writing temp sql file: %v", err)
+	}
+
+	inst := launchThawWithArgs(t, binaryPath, stateDir, sqlFile)
+
+	// Wait for the first-launch License Agreement gate and accept it.
+	pollUntil(t, 15*time.Second, "License Agreement Accept button enabled", func() (bool, error) {
+		var ready bool
+		err := inst.evalJS(`
+			const btn = Array.from(document.querySelectorAll('button')).find(
+				(b) => (b.textContent || '').trim() === 'Accept'
+			);
+			return Boolean(btn && !btn.disabled);
+		`, &ready)
+		return ready, err
+	})
+
+	var clicked bool
+	if err := inst.evalJS(`
+		const btn = Array.from(document.querySelectorAll('button')).find(
+			(b) => (b.textContent || '').trim() === 'Accept'
+		);
+		if (!btn) return false;
+		btn.click();
+		return true;
+	`, &clicked); err != nil || !clicked {
+		t.Fatalf("failed to click License Agreement Accept button: clicked=%v err=%v", clicked, err)
+	}
+
+	pollUntil(t, 15*time.Second, "cold-launched cold_launch_smoke.sql tab opened", func() (bool, error) {
+		var found bool
+		err := inst.evalJS(`
+			return Array.from(document.querySelectorAll('[role="tab"]')).some(
+				(el) => (el.textContent || '').includes('cold_launch_smoke.sql')
+			);
+		`, &found)
+		return found, err
+	})
+
+	if err := inst.closeAndWait(15 * time.Second); err != nil {
+		t.Fatalf("cold-launch instance did not close cleanly: %v", err)
+	}
 }

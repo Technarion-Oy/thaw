@@ -131,6 +131,15 @@ export interface MFAPromptPayload {
 }
 
 /**
+ * OpenFilePayload is emitted on the "app:open-file" Wails event to open a
+ * validated local file path in a workspace editor or notebook tab. Files
+ * opened this way are NEVER auto-executed.
+ */
+export interface OpenFilePayload {
+    "path": string;
+}
+
+/**
  * QueryStatementQIDPayload is the Wails event payload for "query:statement-qid",
  * emitted once Snowflake assigns a query ID to a statement in a multi-statement script.
  */
