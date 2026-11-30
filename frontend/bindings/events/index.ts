@@ -378,3 +378,13 @@ export const TerminalExit = "terminal:exit";
  */
 export const UpdateAvailable = "update:available";
 
+/**
+ * Name of the custom event "window:open-sql".
+ */
+export const WindowOpenSql = "window:open-sql";
+
+/**
+ * Name of the custom event "window:reattach".
+ */
+export const WindowReattach = "window:reattach";
+

@@ -30,14 +30,17 @@ func GetCodebaseSemanticMap() string {
         "frontend/bindings/",
         "frontend/src/components/connection/ConnectModal.tsx",
         "frontend/src/components/help/UpdateNotification.tsx",
+        "frontend/src/components/layout/DetachedWindowBar.tsx",
         "frontend/src/components/settings/FileWatchingModal.tsx",
         "frontend/src/components/settings/LoggingPreferencesModal.tsx",
         "frontend/src/components/settings/SecretStorageIndicator.tsx",
         "frontend/src/components/settings/SessionManagementModal.tsx",
         "frontend/src/components/setup/LicenseAgreement.tsx",
         "frontend/src/components/toolbar/Toolbar.tsx",
+        "frontend/src/pages/DetachedWindowPage.tsx",
         "frontend/src/store/connectionStore.ts",
         "frontend/src/store/logPrefsStore.ts",
+        "frontend/src/utils/detachedHandoff.ts",
         "frontend/src/utils/wailsRuntime.ts",
         "frontend/src/utils/windowContext.ts"
       ],
@@ -55,6 +58,7 @@ func GetCodebaseSemanticMap() string {
       ],
       "frontend_paths": [
         "frontend/src/components/editor/CrossTabSearch.tsx",
+        "frontend/src/components/editor/DetachedTabView.tsx",
         "frontend/src/components/editor/SqlEditor.tsx",
         "frontend/src/components/editor/sqlEditorUtils.ts",
         "frontend/src/components/editor/tabTitle.ts",
@@ -63,6 +67,7 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/components/results/ColumnFilterDropdown.tsx",
         "frontend/src/components/results/ConditionalFormattingModal.tsx",
         "frontend/src/components/results/DataTypeFormatModal.tsx",
+        "frontend/src/components/results/DetachedResultView.tsx",
         "frontend/src/components/results/GeoMapView.tsx",
         "frontend/src/components/results/GridSearch.tsx",
         "frontend/src/components/results/QueryLogPane.tsx",
@@ -76,7 +81,8 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/store/gridStore.ts",
         "frontend/src/store/queryStore.ts",
         "frontend/src/utils/excelSheetName.ts",
-        "frontend/src/utils/openFileInTab.ts"
+        "frontend/src/utils/openFileInTab.ts",
+        "frontend/src/utils/resultExport.ts"
       ],
       "description": "Proprietary SQL tokenizer, syntax validation, and Monaco editor UI components."
     },
@@ -392,6 +398,7 @@ func GetCodebaseSemanticMap() string {
       "frontend_paths": [
         "frontend/src/components/er/ERCanvas.tsx",
         "frontend/src/components/er/ERDesigner.tsx",
+        "frontend/src/components/er/ERDiagramContent.tsx",
         "frontend/src/components/er/ERDiagramModal.tsx",
         "frontend/src/components/er/ERTableNode.tsx",
         "frontend/src/components/er/JoinQueryPanel.tsx",

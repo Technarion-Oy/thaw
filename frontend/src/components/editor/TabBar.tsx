@@ -7,6 +7,7 @@ import {
   FileOutlined, PlusOutlined, CloseOutlined, DiffOutlined, ExperimentOutlined,
   RobotOutlined, CaretDownOutlined, SearchOutlined, EditOutlined, CloseSquareOutlined,
   DoubleRightOutlined, SaveOutlined, ClearOutlined, SplitCellsOutlined, MergeCellsOutlined,
+  ExportOutlined,
 } from "@ant-design/icons";
 import type { Tab } from "../../store/queryStore";
 import { useQueryStore } from "../../store/queryStore";
@@ -431,6 +432,15 @@ export default function TabBar() {
         children: splitCandidates.map((t) => ({ key: `split-${t.id}`, label: tabDisplayTitle(t), onClick: () => setSplitTab(t.id) })),
       });
     }
+
+    items.push({ type: "divider" });
+    items.push({
+      key: "detach",
+      icon: <ExportOutlined />,
+      label: "Detach to New Window",
+      disabled: tab.isRunning === true,
+      onClick: () => window.dispatchEvent(new CustomEvent("thaw:detach-tab", { detail: { tabId: tab.id } })),
+    });
 
     return items;
   };

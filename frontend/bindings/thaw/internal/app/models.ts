@@ -94,6 +94,32 @@ export interface DDLProgressPayload {
 }
 
 /**
+ * DetachRequest describes a tab, notebook, result grid, or ER diagram to open
+ * in a dedicated native detached window.
+ */
+export interface DetachRequest {
+    "kind": string;
+    "title": string;
+    "sourceWindowId": string;
+    "tabId": string;
+    "dirty": boolean;
+    "payload": string;
+}
+
+/**
+ * DetachedHandoff is the short-lived one-shot payload retrieved by a detached
+ * window on mount (or by a workspace window when a detached window re-attaches).
+ */
+export interface DetachedHandoff {
+    "id": string;
+    "kind": string;
+    "title": string;
+    "sourceWindowId": string;
+    "tabId": string;
+    "payload": string;
+}
+
+/**
  * MFAPromptPayload is the Wails event payload for "mfa:prompt-code", emitted
  * when a passcode-authenticated MFA session must re-login and needs a fresh
  * one-time passcode from the user.
@@ -123,6 +149,20 @@ export interface QueryStatementStartPayload {
 }
 
 /**
+ * ReattachRequest carries the latest state of a detached window back to its
+ * source workspace window (or another open workspace window if the source
+ * closed) before closing the detached window.
+ */
+export interface ReattachRequest {
+    "windowId": string;
+    "targetWindowId": string;
+    "kind": string;
+    "title": string;
+    "tabId": string;
+    "payload": string;
+}
+
+/**
  * WindowInfo is the IPC-safe summary of a managed native window.
  */
 export interface WindowInfo {
@@ -132,4 +172,25 @@ export interface WindowInfo {
     "workdir": string;
     "workdirOverridden": boolean;
     "isMain": boolean;
+}
+
+/**
+ * WindowOpenSQLPayload is the Wails event payload for "window:open-sql",
+ * asking a workspace window to open generated SQL in a new scratch tab (e.g.
+ * "Open in Editor" from a detached ER diagram or detached result window).
+ */
+export interface WindowOpenSQLPayload {
+    "sql": string;
+}
+
+/**
+ * WindowReattachPayload is the Wails event payload for "window:reattach",
+ * notifying a workspace window to retrieve the re-attached handoff and restore
+ * the tab, notebook, result grid, or ER diagram.
+ */
+export interface WindowReattachPayload {
+    "handoffId": string;
+    "kind": string;
+    "title": string;
+    "tabId": string;
 }

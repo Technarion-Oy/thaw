@@ -3,8 +3,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   MAIN_WINDOW_ID,
+  getDetachedHandoffId,
   getWindowId,
   getWindowStorageNamespace,
+  isDetachedWindow,
   isMainWindow,
   windowStorageKey,
 } from "./windowContext";
@@ -51,6 +53,16 @@ describe("windowContext", () => {
     installLocationStub("?windowId=main");
     expect(getWindowId()).toBe("main");
     expect(isMainWindow()).toBe(true);
+    expect(isDetachedWindow()).toBe(false);
+    expect(getDetachedHandoffId()).toBeNull();
     expect(windowStorageKey("thaw-query-store")).toBe("thaw-query-store");
+  });
+
+  it("parses detached mode and handoff query parameters", () => {
+    installLocationStub("?windowId=win-9&mode=detached&handoff=abc123def");
+    expect(getWindowId()).toBe("win-9");
+    expect(isMainWindow()).toBe(false);
+    expect(isDetachedWindow()).toBe(true);
+    expect(getDetachedHandoffId()).toBe("abc123def");
   });
 });

@@ -60,6 +60,8 @@ export interface ToolbarProps {
    * primary action (e.g. SQL tabs) and the row stays single-row.
    */
   primaryAction?: ReactNode;
+  /** Hide New SQL / New notebook buttons in single-tab detached windows. */
+  hideNewTabButtons?: boolean;
 }
 
 export default function Toolbar({
@@ -79,6 +81,7 @@ export default function Toolbar({
   onSave,
   contextSlot,
   primaryAction,
+  hideNewTabButtons = false,
 }: ToolbarProps) {
   const params = useConnectionStore((s) => s.params);
   const isConnected = useConnectionStore((s) => s.isConnected);
@@ -154,14 +157,18 @@ export default function Toolbar({
           <div className="thaw-tb-vstack">
             {primaryAction}
             <div className="thaw-tb-vstack-row">
-              <Tooltip title="New SQL query">
-                <Button className="thaw-tb-vstack-icon" aria-label="New SQL query"
-                  icon={<FileAddOutlined />} onClick={onNewSql} />
-              </Tooltip>
-              <Tooltip title="New notebook">
-                <Button className="thaw-tb-vstack-icon" aria-label="New notebook"
-                  icon={<BookOutlined />} onClick={onNewNotebook} />
-              </Tooltip>
+              {!hideNewTabButtons && (
+                <>
+                  <Tooltip title="New SQL query">
+                    <Button className="thaw-tb-vstack-icon" aria-label="New SQL query"
+                      icon={<FileAddOutlined />} onClick={onNewSql} />
+                  </Tooltip>
+                  <Tooltip title="New notebook">
+                    <Button className="thaw-tb-vstack-icon" aria-label="New notebook"
+                      icon={<BookOutlined />} onClick={onNewNotebook} />
+                  </Tooltip>
+                </>
+              )}
               <Tooltip title="Save (⌘S)">
                 <Button className="thaw-tb-vstack-icon" aria-label="Save"
                   icon={<SaveOutlined />} onClick={onSave} />
@@ -170,14 +177,18 @@ export default function Toolbar({
           </div>
         ) : (
           <div className="thaw-tb-group">
-            <Tooltip title="New SQL query">
-              <Button className="thaw-tb-icon-btn" aria-label="New SQL query"
-                icon={<FileAddOutlined />} onClick={onNewSql} />
-            </Tooltip>
-            <Tooltip title="New notebook">
-              <Button className="thaw-tb-icon-btn" aria-label="New notebook"
-                icon={<BookOutlined />} onClick={onNewNotebook} />
-            </Tooltip>
+            {!hideNewTabButtons && (
+              <>
+                <Tooltip title="New SQL query">
+                  <Button className="thaw-tb-icon-btn" aria-label="New SQL query"
+                    icon={<FileAddOutlined />} onClick={onNewSql} />
+                </Tooltip>
+                <Tooltip title="New notebook">
+                  <Button className="thaw-tb-icon-btn" aria-label="New notebook"
+                    icon={<BookOutlined />} onClick={onNewNotebook} />
+                </Tooltip>
+              </>
+            )}
             <Tooltip title="Save (⌘S)">
               <Button className="thaw-tb-icon-btn" aria-label="Save"
                 icon={<SaveOutlined />} onClick={onSave} />

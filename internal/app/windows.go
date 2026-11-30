@@ -29,6 +29,9 @@ const (
 	// WindowModeFolder is a secondary in-process workspace window opened via
 	// "Open Folder in New Window…".
 	WindowModeFolder WindowMode = "folder"
+	// WindowModeDetached is a lightweight native window hosting a single
+	// detached SQL/code tab, notebook, result grid, or ER diagram.
+	WindowModeDetached WindowMode = "detached"
 )
 
 // WindowInfo is the IPC-safe summary of a managed native window.
@@ -77,6 +80,13 @@ type windowRecord struct {
 	native            nativeWindow
 	workdir           string
 	workdirOverridden bool
+	sourceWindowID    string
+	detachKind        DetachedKind
+	latestTabID       string
+	latestTitle       string
+	latestPayload     string
+	dirty             bool
+	reattached        bool
 	fsWatcher         *filesystem.Watcher
 	tabs              map[string]struct{}
 	stateSaved        bool
@@ -92,19 +102,22 @@ type windowRecord struct {
 // dispatchEvent), fsWatcher.Close(), session.SaveWindowStateFor(), and
 // confirmDialog() MUST NEVER be called while holding mu.
 type WindowManager struct {
-	app         *App
-	watcherOpMu sync.Mutex
-	mu          sync.RWMutex
-	windows     map[string]*windowRecord
-	tabOwner    map[string]string // tabID -> windowID
-	lastFocused string
-	nextID      atomic.Uint64
-	quitting    atomic.Bool
+	app                  *App
+	handoffs             *handoffStore
+	watcherOpMu          sync.Mutex
+	mu                   sync.RWMutex
+	windows              map[string]*windowRecord
+	tabOwner             map[string]string // tabID -> windowID
+	lastFocused          string
+	lastWorkspaceFocused string
+	nextID               atomic.Uint64
+	quitting             atomic.Bool
 }
 
 func newWindowManager(app *App, mainOverridden bool) *WindowManager {
 	wm := &WindowManager{
 		app:      app,
+		handoffs: newHandoffStore(defaultHandoffTTL),
 		windows:  make(map[string]*windowRecord),
 		tabOwner: make(map[string]string),
 	}
@@ -117,6 +130,7 @@ func newWindowManager(app *App, mainOverridden bool) *WindowManager {
 		tabs:              make(map[string]struct{}),
 	}
 	wm.lastFocused = MainWindowID
+	wm.lastWorkspaceFocused = MainWindowID
 	return wm
 }
 
@@ -141,23 +155,36 @@ func buildFolderWindowURL(winID, sessionKey string) string {
 // resetLastFocusedLocked picks a deterministic fallback focus target after
 // removedID is deleted from wm.windows. Caller must hold wm.mu.Lock().
 func (wm *WindowManager) resetLastFocusedLocked(removedID string) {
-	if wm.lastFocused != removedID {
-		return
+	if wm.lastFocused == removedID {
+		wm.lastFocused = ""
+		if _, hasMain := wm.windows[MainWindowID]; hasMain {
+			wm.lastFocused = MainWindowID
+		} else if len(wm.windows) > 0 {
+			ids := make([]string, 0, len(wm.windows))
+			for id := range wm.windows {
+				ids = append(ids, id)
+			}
+			slices.Sort(ids)
+			wm.lastFocused = ids[0]
+		}
 	}
-	wm.lastFocused = ""
-	if _, hasMain := wm.windows[MainWindowID]; hasMain {
-		wm.lastFocused = MainWindowID
-		return
+	if wm.lastWorkspaceFocused == removedID {
+		wm.lastWorkspaceFocused = ""
+		if rec, hasMain := wm.windows[MainWindowID]; hasMain && rec.mode != WindowModeDetached {
+			wm.lastWorkspaceFocused = MainWindowID
+		} else {
+			ids := make([]string, 0, len(wm.windows))
+			for id, rec := range wm.windows {
+				if rec.mode != WindowModeDetached {
+					ids = append(ids, id)
+				}
+			}
+			if len(ids) > 0 {
+				slices.Sort(ids)
+				wm.lastWorkspaceFocused = ids[0]
+			}
+		}
 	}
-	if len(wm.windows) == 0 {
-		return
-	}
-	ids := make([]string, 0, len(wm.windows))
-	for id := range wm.windows {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	wm.lastFocused = ids[0]
 }
 
 // registerWindow records a managed window. If a record with the same ID already
@@ -220,9 +247,55 @@ func (wm *WindowManager) setFocused(windowID string) {
 	windowID = normalizeWindowID(windowID)
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
-	if _, ok := wm.windows[windowID]; ok {
+	if rec, ok := wm.windows[windowID]; ok {
 		wm.lastFocused = windowID
+		if rec.mode != WindowModeDetached {
+			wm.lastWorkspaceFocused = windowID
+		}
 	}
+}
+
+// activeWorkspaceWindowID returns the currently focused workspace window (main
+// or folder), falling back to lastWorkspaceFocused, MainWindowID, any live
+// workspace window, and finally activeWindowID. Used for MCP UI actions and
+// workspace-only menu items so they are never swallowed by a detached window.
+func (wm *WindowManager) activeWorkspaceWindowID() string {
+	if wm.app != nil {
+		if focused := wm.app.focusedNativeWindowID(); focused != "" {
+			wm.mu.RLock()
+			rec, exists := wm.windows[focused]
+			isWorkspace := exists && rec.mode != WindowModeDetached
+			wm.mu.RUnlock()
+			if isWorkspace {
+				return focused
+			}
+		}
+	}
+
+	wm.mu.RLock()
+	if wm.lastWorkspaceFocused != "" {
+		if rec, ok := wm.windows[wm.lastWorkspaceFocused]; ok && rec.mode != WindowModeDetached {
+			id := wm.lastWorkspaceFocused
+			wm.mu.RUnlock()
+			return id
+		}
+	}
+	if rec, ok := wm.windows[MainWindowID]; ok && rec.mode != WindowModeDetached {
+		wm.mu.RUnlock()
+		return MainWindowID
+	}
+	ids := make([]string, 0, len(wm.windows))
+	for id, rec := range wm.windows {
+		if rec.mode != WindowModeDetached {
+			ids = append(ids, id)
+		}
+	}
+	wm.mu.RUnlock()
+	if len(ids) > 0 {
+		slices.Sort(ids)
+		return ids[0]
+	}
+	return wm.activeWindowID()
 }
 
 // activeWindowID returns the currently focused window's ID, falling back to
@@ -662,11 +735,14 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 
 	if !wm.quitting.Load() {
 		wm.mu.RLock()
-		_, exists := wm.windows[windowID]
+		rec, exists := wm.windows[windowID]
 		multi := len(wm.windows) > 1
+		isDetachedTab := exists && rec.mode == WindowModeDetached && kindOwnsTabSession(rec.detachKind) && !rec.reattached
+		isDirtyDetached := isDetachedTab && rec.dirty
 		wm.mu.RUnlock()
 
-		if exists && wm.isQueryRunningForWindow(windowID) {
+		running := exists && wm.isQueryRunningForWindow(windowID)
+		if running {
 			msg := "A query is currently running. Close anyway?"
 			if multi {
 				msg = "A query is currently running in this window. Close anyway?"
@@ -681,12 +757,47 @@ func (wm *WindowManager) handleWindowClosing(windowID string) bool {
 			if err != nil || result != "Close anyway" {
 				return false
 			}
+		} else if isDetachedTab {
+			// Closing a detached SQL/code tab or notebook window via the OS close
+			// button hands its latest state and live session/kernel back to a
+			// workspace window instead of silently discarding edits.
+			if wm.tryAutoReattachDetachedTab(windowID) {
+				wm.cleanupWindow(windowID)
+				return true
+			}
+			// No workspace window is open to receive the tab: prompt before
+			// discarding unsaved changes or non-empty scratch work.
+			if isDirtyDetached {
+				result, err := wm.app.confirmDialog(confirmDialogOpts{
+					title:         "Unsaved changes",
+					message:       "This detached tab has unsaved changes and no workspace window is open to re-attach into. Close anyway?",
+					buttons:       []string{"Close anyway", "Cancel"},
+					defaultButton: "Cancel",
+					cancelButton:  "Cancel",
+				})
+				if err != nil || result != "Close anyway" {
+					return false
+				}
+			}
 		}
 	}
 
 	wm.saveWindowStateOnce(windowID)
 	wm.cleanupWindow(windowID)
 	return true
+}
+
+// hasDirtyDetachedTab reports whether any open detached tab/notebook window has
+// unsaved edits or scratch work that would be lost on app quit.
+func (wm *WindowManager) hasDirtyDetachedTab() bool {
+	wm.mu.RLock()
+	defer wm.mu.RUnlock()
+	for _, rec := range wm.windows {
+		if rec.mode == WindowModeDetached && kindOwnsTabSession(rec.detachKind) && !rec.reattached && rec.dirty {
+			return true
+		}
+	}
+	return false
 }
 
 // handleShouldQuit runs inside Wails's app-level ShouldQuit hook (e.g. Cmd+Q or
@@ -707,6 +818,18 @@ func (wm *WindowManager) handleShouldQuit() bool {
 			cancelButton:  "Cancel",
 		})
 		if err != nil || result != "Close anyway" {
+			return false
+		}
+	}
+	if wm.hasDirtyDetachedTab() {
+		result, err := wm.app.confirmDialog(confirmDialogOpts{
+			title:         "Unsaved changes",
+			message:       "One or more detached tab windows have unsaved changes that will not be restored after quitting. Quit anyway?",
+			buttons:       []string{"Quit anyway", "Cancel"},
+			defaultButton: "Cancel",
+			cancelButton:  "Cancel",
+		})
+		if err != nil || result != "Quit anyway" {
 			return false
 		}
 	}
@@ -742,6 +865,9 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 	wm.mu.Unlock()
 
 	// All blocking / native / IPC teardown happens strictly outside wm.mu.
+	if wm.handoffs != nil {
+		wm.handoffs.deleteByWindow(windowID)
+	}
 	if watcher != nil {
 		watcher.Close()
 	}
@@ -753,6 +879,9 @@ func (wm *WindowManager) cleanupWindow(windowID string) {
 			}
 			if wm.app.connectionSvc != nil {
 				wm.app.connectionSvc.CloseTabSession(tid)
+			}
+			if wm.app.snowparkSvc != nil {
+				_ = wm.app.snowparkSvc.StopNotebookSession(tid)
 			}
 		}
 	}
@@ -783,6 +912,9 @@ func (wm *WindowManager) openFolderInNewWindow(dir string) (string, error) {
 	var existingID string
 	var existingNative nativeWindow
 	for id, rec := range wm.windows {
+		if rec.mode == WindowModeDetached {
+			continue
+		}
 		if rec.workdir != "" && filepath.Clean(rec.workdir) == cleanDir {
 			existingID = id
 			existingNative = rec.native

@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
 import { ExecuteQuery } from "../../bindings/thaw/internal/app/queryservice";
-import { windowStorageKey } from "../utils/windowContext";
+import { isDetachedWindow, windowStorageKey } from "../utils/windowContext";
 
 // Wraps localStorage to swallow QuotaExceededError on setItem.
 // Persistence is best-effort — the in-memory store remains authoritative.
@@ -49,17 +49,22 @@ if (typeof window !== "undefined") {
 
 const safeLocalStorage: StateStorage = {
   getItem: (name) => {
+    // Ephemeral detached windows keep their single tab in memory only so they
+    // never read stale tabs or pollute localStorage with per-window keys.
+    if (isDetachedWindow()) return null;
     // A read must see the newest value even if its write is still pending —
     // otherwise a rehydrate racing an in-flight debounce would read stale data.
     const pending = pendingWrites.get(name);
     return pending !== undefined ? pending : localStorage.getItem(name);
   },
   setItem: (name, value) => {
+    if (isDetachedWindow()) return;
     pendingWrites.set(name, value);
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = setTimeout(flushPendingWrites, PERSIST_DEBOUNCE_MS);
   },
   removeItem: (name) => {
+    if (isDetachedWindow()) return;
     pendingWrites.delete(name);
     localStorage.removeItem(name);
   },
@@ -265,6 +270,11 @@ interface QueryState {
   loadInNewTab: (sql: string) => void;
   openMcpTab: (title: string, sql: string) => string;
   openMcpNotebookTab: (title: string, content: string) => string;
+  // Re-attach a detached tab into this workspace window, preserving its id so
+  // its Snowflake tabSession and/or Python notebook kernel stay alive.
+  restoreTab: (tab: Tab) => void;
+  // Seed a detached single-tab window's in-memory store with one tab.
+  replaceSingleTab: (tab: Tab) => void;
 }
 
 // ── store ─────────────────────────────────────────────────────────────────────
@@ -791,6 +801,49 @@ export const useQueryStore = create<QueryState>()(
     }));
     return newTab.id;
   },
+
+  restoreTab: (tab) =>
+    set((state) => {
+      const normalized: Tab = {
+        ...tab,
+        preview: false,
+        isRunning: false,
+      };
+      const exists = state.tabs.some((t) => t.id === normalized.id);
+      const nextTabs = exists
+        ? state.tabs.map((t) => (t.id === normalized.id ? normalized : t))
+        : [...state.tabs, normalized];
+      return dropStalePreview(state, {
+        tabs: nextTabs,
+        activeTabId: normalized.id,
+        sql: normalized.sql,
+        selectedSql: "",
+        currentFile: normalized.path,
+        result: normalized.result,
+        error: normalized.error,
+        isRunning: false,
+      });
+    }),
+
+  replaceSingleTab: (tab) =>
+    set(() => {
+      const normalized: Tab = {
+        ...tab,
+        preview: false,
+        isRunning: false,
+      };
+      return {
+        tabs: [normalized],
+        activeTabId: normalized.id,
+        splitTabId: null,
+        sql: normalized.sql,
+        selectedSql: "",
+        currentFile: normalized.path,
+        result: normalized.result,
+        error: normalized.error,
+        isRunning: false,
+      };
+    }),
 }),
 {
   name: windowStorageKey("thaw-query-store"),

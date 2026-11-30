@@ -4,14 +4,24 @@ import { useEffect, useRef, useState, useCallback, lazy, Suspense } from "react"
 import { flushSync } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { App as AntApp, Button, Dropdown, Space, Typography, Alert, Spin, Tag, Select, Tooltip, message, Modal, type MenuProps } from "antd";
-import { CopyOutlined, FileTextOutlined, FileExcelOutlined, PushpinOutlined, PushpinFilled, CloseOutlined, LayoutOutlined, GlobalOutlined, BarChartOutlined, SearchOutlined, CloudUploadOutlined } from "@ant-design/icons";
+import { CopyOutlined, FileTextOutlined, FileExcelOutlined, PushpinOutlined, PushpinFilled, CloseOutlined, LayoutOutlined, GlobalOutlined, BarChartOutlined, SearchOutlined, CloudUploadOutlined, ExportOutlined } from "@ant-design/icons";
 import { BrowserOpenURL, ClipboardSetText, EventsOn } from "../utils/wailsRuntime";
 import { getWindowId } from "../utils/windowContext";
-import { SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
+import { DetachWindow, SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
+import {
+  clearTabTransferring,
+  fetchDetachedHandoff,
+  isTabTransferring,
+  markTabTransferring,
+  type DetachedERDiagramPayload,
+  type DetachedResultPayload,
+  type DetachedTabPayload,
+} from "../utils/detachedHandoff";
+import { tabDisplayTitle } from "../components/editor/tabTitle";
 import { Disconnect, GetSessionParameters, GetSessionVariables, GetAccountParameters, GetCurrentUser, GetCurrentRegion, GetSnowsightURL, CloseTabSession, InitTabSession } from "../../bindings/thaw/internal/app/connectionservice";
 import { StartQuery, WaitForQueryResult, CancelQuery, SetQueryLogEnabled } from "../../bindings/thaw/internal/app/queryservice";
 import { PickNotebookFile, ReadNotebook, NotebookUseContext, SaveNotebook } from "../../bindings/thaw/internal/app/snowparkservice";
-import { SaveFile, PickSaveFile, PickSaveExportFile, SaveBinaryFile, PickOpenFile, PickAnyFile, ReadFile, StartFileWatcherForWindow, StopFileWatcherForWindow } from "../../bindings/thaw/internal/app/filesystemservice";
+import { SaveFile, PickSaveFile, PickOpenFile, PickAnyFile, ReadFile, StartFileWatcherForWindow, StopFileWatcherForWindow } from "../../bindings/thaw/internal/app/filesystemservice";
 import { GetSessionInitMode, GetFeatureFlags, SaveFeatureFlags } from "../../bindings/thaw/internal/app/settingsservice";
 import { GetSqlStatementRanges } from "../../bindings/thaw/internal/sqleditor/service";
 import type * as snowflake from "../../bindings/thaw/internal/snowflake/models";
@@ -83,9 +93,10 @@ const CrossTabSearch         = lazy(() => import("../components/editor/CrossTabS
 const QueryProfileModal      = lazy(() => import("../components/results/QueryProfileModal"));
 const TerminalPanel          = lazy(() => import("../components/terminal/TerminalPanel"));
 const NotebookTab            = lazy(() => import("../components/notebook/NotebookTab"));
+const ERDiagramModal         = lazy(() => import("../components/er/ERDiagramModal"));
 import { useQueryStore, type QueryResult, type Tab, EXECUTE_IN_TAB_EVENT } from "../store/queryStore";
 import { openFileInTab } from "../utils/openFileInTab";
-import { deriveSheetName } from "../utils/excelSheetName";
+import { exportResultToCsv, writeExcelWorkbook } from "../utils/resultExport";
 import type { ExcelExportEntry } from "../components/export/ExcelExportModal";
 import { useConnectionStore } from "../store/connectionStore";
 import { useSessionStore } from "../store/sessionStore";
@@ -189,6 +200,8 @@ export default function QueryPage() {
   // ── Result history — per tab (last 10 unpinned + all pinned, most-recent-first) ────
   interface HistoryEntry { id: string; queryID: string; sql: string; result: QueryResult; pinned: boolean; }
   const [tabHistories,  setTabHistories]  = useState<Map<string, HistoryEntry[]>>(() => new Map());
+  const tabHistoriesRef = useRef(tabHistories);
+  tabHistoriesRef.current = tabHistories;
   const [tabHistoryIds, setTabHistoryIds] = useState<Map<string, string | null>>(() => new Map());
   const [tabCompareIds, setTabCompareIds] = useState<Map<string, string | null>>(() => new Map());
 
@@ -217,6 +230,7 @@ export default function QueryPage() {
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [exportPathFormatOpen, setExportPathFormatOpen] = useState(false);
   const [excelExportOpen, setExcelExportOpen] = useState(false);
+  const [reattachedER, setReattachedER] = useState<DetachedERDiagramPayload | null>(null);
   // null = closed; an array (possibly empty) = open with those databases
   // pre-selected. Empty means the dialog's "all databases" default.
   const [exportDdlDbs, setExportDdlDbs] = useState<string[] | null>(null);
@@ -314,9 +328,10 @@ export default function QueryPage() {
         }
       });
     }
-    // Removed tabs.
+    // Removed tabs — skip closing the backend tabSession when the tab is being
+    // transferred to a detached window (WindowManager already moved ownership).
     prevTabIdsRef.current.forEach((id) => {
-      if (!currentIds.has(id)) {
+      if (!currentIds.has(id) && !isTabTransferring(id)) {
         CloseTabSession(id).catch(() => {});
       }
     });
@@ -723,24 +738,7 @@ export default function QueryPage() {
 
   const exportCSV = async () => {
     if (!displayedResult) return;
-    const escape = (v: unknown) => {
-      const s = v === null || v === undefined ? "" : String(v);
-      return s.includes(",") || s.includes('"') || s.includes("\n")
-        ? `"${s.replace(/"/g, '""')}"`
-        : s;
-    };
-    const csv =
-      displayedResult.columns.map(escape).join(",") +
-      "\n" +
-      displayedResult.rows.map((r) => r.map(escape).join(",")).join("\n");
-    const path = await PickSaveExportFile("results.csv", "csv");
-    if (!path) return;
-    try {
-      await SaveFile(path, csv);
-      message.success("Exported to CSV");
-    } catch (e) {
-      message.error(String(e));
-    }
+    await exportResultToCsv(displayedResult);
   };
 
   // Excel export button. With more than one resultset in history, open the
@@ -754,31 +752,6 @@ export default function QueryPage() {
     if (!displayedResult) return;
     const entry = resultHistory.find((e) => e.id === historyId);
     await writeExcelWorkbook([{ sql: entry?.sql ?? "", index: 1, result: displayedResult }]);
-  };
-
-  // Build a single .xlsx workbook with one sheet per resultset and save it via a
-  // native dialog. Sheet names are derived from each query (31-char capped,
-  // invalid chars stripped, de-duplicated).
-  const writeExcelWorkbook = async (sheets: Array<{ sql: string; index: number; result: QueryResult }>) => {
-    if (sheets.length === 0) return;
-    // Load the ~17 MB xlsx library on demand — Excel export is rarely the first
-    // thing a user does, so it must not sit in the eager boot bundle.
-    const XLSX = await import("xlsx");
-    const wb = XLSX.utils.book_new();
-    const used = new Set<string>();
-    for (const s of sheets) {
-      const ws = XLSX.utils.aoa_to_sheet([s.result.columns, ...s.result.rows]);
-      XLSX.utils.book_append_sheet(wb, ws, deriveSheetName(s.sql, s.index, used));
-    }
-    const b64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" });
-    const path = await PickSaveExportFile("results.xlsx", "excel");
-    if (!path) return;
-    try {
-      await SaveBinaryFile(path, b64);
-      message.success(sheets.length > 1 ? `Exported ${sheets.length} resultsets to Excel` : "Exported to Excel");
-    } catch (e) {
-      message.error(String(e));
-    }
   };
 
   // Export the resultsets selected in the modal, in the given order (one sheet
@@ -1088,6 +1061,158 @@ export default function QueryPage() {
     window.addEventListener("thaw:request-close-tab", handler);
     return () => window.removeEventListener("thaw:request-close-tab", handler);
   });
+
+  // Detach a SQL, code, diff, or notebook tab into a dedicated native window
+  // while preserving its tabSession and (for notebooks) live Python kernel.
+  const detachTab = async (tabId: string) => {
+    const { tabs } = useQueryStore.getState();
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    if (tab.isRunning) {
+      message.warning("Wait for the running query to finish before detaching");
+      return;
+    }
+    const kind = tab.kind === "notebook" ? "notebook" : "tab";
+    const history = tabHistories.get(tabId) ?? [];
+    const activeHistId = tabHistoryIds.get(tabId) ?? null;
+    const payload: DetachedTabPayload = {
+      tab: { ...tab, preview: false, isRunning: false },
+      resultHistory: history,
+      activeHistoryId: activeHistId,
+    };
+    const dirty = Boolean(!tab.diff && (tab.path ? tab.sql !== tab.savedSql : tab.sql.trim() !== ""));
+    try {
+      await DetachWindow({
+        kind,
+        title: tabDisplayTitle(tab),
+        sourceWindowId: getWindowId(),
+        tabId: tab.id,
+        dirty,
+        payload: JSON.stringify(payload),
+      });
+      // Suppress CloseTabSession and StopNotebookSession during tab removal so
+      // the detached window reuses the existing Snowflake session and kernel.
+      markTabTransferring(tab.id);
+      pendingMcpMarkers.delete(tab.id);
+      setTabHistories((prev) => { const m = new Map(prev); m.delete(tab.id); return m; });
+      setTabHistoryIds((prev) => { const m = new Map(prev); m.delete(tab.id); return m; });
+      setTabCompareIds((prev) => { const m = new Map(prev); m.delete(tab.id); return m; });
+      useQueryStore.getState().closeTab(tab.id);
+    } catch (e) {
+      message.error(`Failed to detach tab: ${String(e)}`);
+    }
+  };
+
+  const detachResult = async (result: QueryResult, sql: string, titlePrefix?: string) => {
+    const activeTab = useQueryStore.getState().tabs.find((t) => t.id === activeTabId);
+    const label = titlePrefix || (activeTab ? `Results — ${tabDisplayTitle(activeTab)}` : "Results");
+    const payload: DetachedResultPayload = {
+      title: label,
+      sql,
+      sourceTabId: activeTabId,
+      result,
+    };
+    try {
+      await DetachWindow({
+        kind: "result",
+        title: label,
+        sourceWindowId: getWindowId(),
+        tabId: "",
+        dirty: false,
+        payload: JSON.stringify(payload),
+      });
+    } catch (e) {
+      message.error(`Failed to detach results: ${String(e)}`);
+    }
+  };
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { tabId } = (e as CustomEvent<{ tabId: string }>).detail;
+      void detachTab(tabId);
+    };
+    window.addEventListener("thaw:detach-tab", handler);
+    return () => window.removeEventListener("thaw:detach-tab", handler);
+  });
+
+  // Re-attach handler: receives detached tabs, notebooks, results, and ER
+  // diagrams back from a detached window via the short-lived Go handoff store.
+  useEffect(() => {
+    const offReattach = EventsOn("window:reattach", (ev) => {
+      if (!ev?.handoffId) return;
+      void fetchDetachedHandoff(ev.handoffId)
+        .then((handoff) => {
+          if (handoff.kind === "tab" || handoff.kind === "notebook") {
+            const parsed = JSON.parse(handoff.payload) as DetachedTabPayload;
+            clearTabTransferring(parsed.tab.id);
+            useQueryStore.getState().restoreTab(parsed.tab);
+            if (parsed.resultHistory && parsed.resultHistory.length > 0) {
+              setTabHistories((prev) => {
+                const m = new Map(prev);
+                m.set(parsed.tab.id, parsed.resultHistory!);
+                return m;
+              });
+              setTabHistoryIds((prev) => {
+                const m = new Map(prev);
+                m.set(parsed.tab.id, parsed.activeHistoryId ?? parsed.resultHistory![0].id);
+                return m;
+              });
+            }
+          } else if (handoff.kind === "result") {
+            const parsed = JSON.parse(handoff.payload) as DetachedResultPayload;
+            const store = useQueryStore.getState();
+            let targetTabId = parsed.sourceTabId;
+            if (targetTabId && store.tabs.some((t) => t.id === targetTabId)) {
+              store.activateTab(targetTabId);
+            } else {
+              store.loadInNewTab(parsed.sql || "");
+              targetTabId = useQueryStore.getState().activeTabId;
+            }
+            const existing = tabHistoriesRef.current.get(targetTabId!) ?? [];
+            const match = parsed.result.queryID
+              ? existing.find((e) => e.queryID && e.queryID === parsed.result.queryID)
+              : undefined;
+            if (match) {
+              setTabHistoryIds((ids) => { const n = new Map(ids); n.set(targetTabId!, match.id); return n; });
+            } else {
+              const entryId = crypto.randomUUID();
+              const entry: HistoryEntry = {
+                id: entryId,
+                queryID: parsed.result.queryID ?? "",
+                sql: parsed.sql ?? "",
+                result: parsed.result,
+                pinned: false,
+              };
+              setTabHistories((prev) => {
+                const m = new Map(prev);
+                const cur = m.get(targetTabId!) ?? [];
+                m.set(targetTabId!, [entry, ...cur]);
+                return m;
+              });
+              setTabHistoryIds((ids) => { const n = new Map(ids); n.set(targetTabId!, entryId); return n; });
+            }
+            useQueryStore.getState().setResult(parsed.result);
+            setResultPane("results");
+          } else if (handoff.kind === "er-diagram") {
+            const parsed = JSON.parse(handoff.payload) as DetachedERDiagramPayload;
+            setReattachedER(parsed);
+          }
+        })
+        .catch((e) => {
+          message.error(`Failed to re-attach window: ${String(e)}`);
+        });
+    });
+
+    const offOpenSql = EventsOn("window:open-sql", (ev) => {
+      if (!ev?.sql) return;
+      useQueryStore.getState().loadInNewTab(ev.sql);
+    });
+
+    return () => {
+      offReattach();
+      offOpenSql();
+    };
+  }, []);
 
   // Wails events — dispatched by the native application menu.
   useEffect(() => {
@@ -1640,13 +1765,24 @@ export default function QueryPage() {
                         optionRender={(option) => {
                           const entry = resultHistory.find((e) => e.id === option.value);
                           if (!entry) return option.label;
-                          const ctxMenu: MenuProps = { items: [{
-                            key: "side-by-side",
-                            icon: <LayoutOutlined />,
-                            label: "View side by side",
-                            disabled: entry.id === historyId || compareHistoryId !== null,
-                            onClick: ({ domEvent }) => { domEvent.stopPropagation(); setCompareHistoryId(entry.id); },
-                          }]};
+                          const ctxMenu: MenuProps = { items: [
+                            {
+                              key: "side-by-side",
+                              icon: <LayoutOutlined />,
+                              label: "View side by side",
+                              disabled: entry.id === historyId || compareHistoryId !== null,
+                              onClick: ({ domEvent }) => { domEvent.stopPropagation(); setCompareHistoryId(entry.id); },
+                            },
+                            {
+                              key: "detach-result",
+                              icon: <ExportOutlined />,
+                              label: "Detach to new window",
+                              onClick: ({ domEvent }) => {
+                                domEvent.stopPropagation();
+                                void detachResult(entry.result, entry.sql);
+                              },
+                            },
+                          ]};
                           return (
                             <Dropdown trigger={["contextMenu"]} menu={ctxMenu}>
                               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
@@ -1692,6 +1828,18 @@ export default function QueryPage() {
                       </Space>
                     )}
                     <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+                      <Tooltip title="Detach results to new window">
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<ExportOutlined style={{ fontSize: 11, color: "var(--text-muted)" }} />}
+                          style={{ height: 18, padding: "0 4px", minWidth: 0 }}
+                          onClick={() => {
+                            const activeEntry = historyId !== null ? resultHistory.find((e) => e.id === historyId) : null;
+                            void detachResult(displayedResult, activeEntry?.sql ?? useQueryStore.getState().sql);
+                          }}
+                        />
+                      </Tooltip>
                       <Tooltip title="Search Results (⌘G)">
                         <Button
                           type="text"
@@ -1948,6 +2096,17 @@ export default function QueryPage() {
             queryId={profileQueryId}
             onClose={() => setProfileQueryId(null)}
             liveRefresh={profileIsLive && isRunning}
+          />
+        </Suspense>
+      )}
+
+      {reattachedER && (
+        <Suspense fallback={null}>
+          <ERDiagramModal
+            database={reattachedER.database}
+            data={reattachedER.data}
+            initialVisibleSchemas={reattachedER.visibleSchemas}
+            onClose={() => setReattachedER(null)}
           />
         </Suspense>
       )}

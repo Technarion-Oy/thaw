@@ -43,8 +43,13 @@ export type {
     ConnectionChangedPayload,
     DDLExportOptions,
     DDLProgressPayload,
+    DetachRequest,
+    DetachedHandoff,
     MFAPromptPayload,
     QueryStatementQIDPayload,
     QueryStatementStartPayload,
-    WindowInfo
+    ReattachRequest,
+    WindowInfo,
+    WindowOpenSQLPayload,
+    WindowReattachPayload
 } from "./models.js";

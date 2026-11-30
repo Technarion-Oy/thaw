@@ -50,6 +50,8 @@ import {
 import { DapClient, type CellBreakpoints, type DebugVariable } from "./debugClient";
 import type * as snowpark from "../../../bindings/thaw/internal/snowpark/models";
 import { ClipboardSetText, EventsOn } from "../../utils/wailsRuntime";
+import { isTabTransferring } from "../../utils/detachedHandoff";
+import { isDetachedWindow } from "../../utils/windowContext";
 import { useNotebookPrefsStore } from "../../store/notebookPrefsStore";
 
 // Install a document-level capture-phase Cmd+C handler that routes clipboard
@@ -471,9 +473,16 @@ export default function NotebookTab({ tabId }: Props) {
   }, [tabId]);
 
   // ── start kernel on mount, stop on unmount ────────────────────────────────
+  // In detached windows Go's WindowManager owns kernel teardown on real window
+  // close (so both explicit Re-attach and OS-close auto-reattach keep the live
+  // Python kernel running without racing React unmount).
   useEffect(() => {
     startKernel();
-    return () => { StopNotebookSession(tabId).catch(() => {}); };
+    return () => {
+      if (!isDetachedWindow() && !isTabTransferring(tabId)) {
+        StopNotebookSession(tabId).catch(() => {});
+      }
+    };
   }, [tabId, startKernel]);
 
   // ── sync session context changes from Python cells back to the toolbar ────

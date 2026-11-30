@@ -66,7 +66,7 @@ func buildMenu(app *App) *application.Menu {
 	// tell six otherwise identical Container Services items apart).
 	addConnectionItem := func(m *application.Menu, label, accelerator, event string, data ...any) *application.MenuItem {
 		item := addItem(m, label, accelerator, func(_ *application.Context) {
-			app.emitToActiveWindow(event, data...)
+			app.emitToWorkspaceWindow(event, data...)
 		})
 		item.SetEnabled(false)
 		connectionItems = append(connectionItems, item)
@@ -94,25 +94,25 @@ func buildMenu(app *App) *application.Menu {
 	fileMenu := appMenu.AddSubmenu("File")
 
 	addItem(fileMenu, "New Tab", "CmdOrCtrl+t", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:new-tab")
+		app.emitToWorkspaceWindow("menu:new-tab")
 	})
 
 	fileMenu.AddSeparator()
 
 	addItem(fileMenu, "Open File…", "CmdOrCtrl+o", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:open")
+		app.emitToWorkspaceWindow("menu:open")
 	})
 
 	addItem(fileMenu, "Open Any File…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:open-any")
+		app.emitToWorkspaceWindow("menu:open-any")
 	})
 
 	addItem(fileMenu, "Open Folder…", "CmdOrCtrl+Shift+o", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:open-folder")
+		app.emitToWorkspaceWindow("menu:open-folder")
 	})
 
 	addItem(fileMenu, "Open Folder in New Window…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:open-folder-new-window")
+		app.emitToWorkspaceWindow("menu:open-folder-new-window")
 	})
 
 	fileMenu.AddSeparator()
@@ -176,29 +176,29 @@ func buildMenu(app *App) *application.Menu {
 	// to live under View (MCP Sessions, Query Log, Session Management).
 	toolsMenu := appMenu.AddSubmenu("Tools")
 	addItem(toolsMenu, "Code Snippets…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:code-snippets")
+		app.emitToWorkspaceWindow("menu:code-snippets")
 	})
 	toolsMenu.AddSeparator()
 	addConnectionItem(toolsMenu, "Tag Management…", "", "menu:tag-management")
 	toolsMenu.AddSeparator()
 	addConnectionItem(toolsMenu, "Export Database DDL…", "", "menu:export-ddl")
 	addItem(toolsMenu, "Export Path Format…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:export-path-format")
+		app.emitToWorkspaceWindow("menu:export-path-format")
 	})
 	toolsMenu.AddSeparator()
 	addConnectionItem(toolsMenu, "Schema Migration…", "", "menu:migration")
 	addConnectionItem(toolsMenu, "Create dbt Project…", "", "menu:dbt-create")
 	// Scaffolding a template is a purely local workflow — no connection needed.
 	addItem(toolsMenu, "New Streamlit App from Template…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:streamlit-template")
+		app.emitToWorkspaceWindow("menu:streamlit-template")
 	})
 	toolsMenu.AddSeparator()
 	addItem(toolsMenu, "Git Operations…", "CmdOrCtrl+g", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:git-operations")
+		app.emitToWorkspaceWindow("menu:git-operations")
 	})
 	toolsMenu.AddSeparator()
 	addItem(toolsMenu, "New Terminal", "CmdOrCtrl+`", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:open-terminal")
+		app.emitToWorkspaceWindow("menu:open-terminal")
 	})
 	toolsMenu.AddSeparator()
 	addItem(toolsMenu, "Configure AI Inline Completions…", "", func(_ *application.Context) {
@@ -213,7 +213,7 @@ func buildMenu(app *App) *application.Menu {
 
 	var queryLogEnabled *application.MenuItem
 	queryLogEnabled = addCheckbox(queryLogMenu, "Enable Query Log", false, func(_ *application.Context) {
-		app.emitToActiveWindow("menu:query-log-toggle", queryLogEnabled.Checked())
+		app.emitToWorkspaceWindow("menu:query-log-toggle", queryLogEnabled.Checked())
 	})
 	app.setQueryLogMenuCheck = func(checked bool) {
 		queryLogEnabled.SetChecked(checked)
@@ -284,11 +284,11 @@ func buildMenu(app *App) *application.Menu {
 	})
 	helpMenu.AddSeparator()
 	addItem(helpMenu, "Function Catalog…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:function-catalog")
+		app.emitToWorkspaceWindow("menu:function-catalog")
 	})
 	helpMenu.AddSeparator()
 	addItem(helpMenu, "Keyboard Shortcuts…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:keyboard-shortcuts")
+		app.emitToWorkspaceWindow("menu:keyboard-shortcuts")
 	})
 	helpMenu.AddSeparator()
 	addItem(helpMenu, "Reveal Log File", "", func(_ *application.Context) {

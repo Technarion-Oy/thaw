@@ -76,6 +76,10 @@ func init() {
 	// ── Connection lifecycle (connection.go) ─────────────────────────────────
 	application.RegisterEvent[ConnectionChangedPayload]("connection:changed")
 
+	// ── Multi-window detach / re-attach (detached.go) ────────────────────────
+	application.RegisterEvent[WindowReattachPayload]("window:reattach")
+	application.RegisterEvent[WindowOpenSQLPayload]("window:open-sql")
+
 	// ── MFA interactive re-auth & hints (app.go, mfaprompt.go) ───────────────
 	application.RegisterEvent[application.Void]("mfa:enable-caching-hint")
 	application.RegisterEvent[MFAPromptPayload]("mfa:prompt-code")

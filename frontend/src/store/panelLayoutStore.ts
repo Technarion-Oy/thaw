@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
-import { windowStorageKey } from "../utils/windowContext";
+import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+import { isDetachedWindow, windowStorageKey } from "../utils/windowContext";
+
+const safePanelStorage: StateStorage = {
+  getItem: (name) => (isDetachedWindow() ? null : localStorage.getItem(name)),
+  setItem: (name, value) => {
+    if (isDetachedWindow()) return;
+    try {
+      localStorage.setItem(name, value);
+    } catch {
+      // ignore quota errors
+    }
+  },
+  removeItem: (name) => {
+    if (isDetachedWindow()) return;
+    localStorage.removeItem(name);
+  },
+};
 
 export type PanelId   = "files" | "objects" | "account";
 export type SidebarId = "left" | "right";
@@ -86,6 +102,7 @@ export const usePanelLayoutStore = create<PanelLayoutState>()(
     }),
     {
       name: windowStorageKey("thaw-panel-layout"),
+      storage: createJSONStorage(() => safePanelStorage),
       version: 2,
       // v1 folded the standalone "git" panel into the Files panel; v2 moved
       // DDL export from a sidebar panel to Tools → Export Database DDL….
