@@ -57,6 +57,13 @@ type App struct {
 	ctx       context.Context
 	wailsApp  *application.App
 	windowMgr *WindowManager
+	launch    *launchCoordinator
+
+	// coldLaunchDir, coldLaunchExtraDirs, and coldLaunchFiles capture validated
+	// CLI arguments parsed from os.Args on cold launch.
+	coldLaunchDir       string
+	coldLaunchExtraDirs []string
+	coldLaunchFiles     []string
 
 	// Optional test hooks (nil in production).
 	windowFactory   func(windowCreateOpts) (nativeWindow, error)
@@ -166,6 +173,7 @@ type App struct {
 // license agreement.
 func NewApp(thirdPartyNotices, licenseText string) *App {
 	a := &App{
+		launch:            newLaunchCoordinator(),
 		workdirOverridden: workdirOverrideArg() != "",
 		thirdPartyNotices: thirdPartyNotices,
 		licenseText:       licenseText,
@@ -220,6 +228,9 @@ func (a *App) currentConnectParams() *snowflake.ConnectParams {
 // indicator.
 func workdirOverrideArg() string {
 	for _, arg := range os.Args[1:] {
+		if arg == "--" {
+			return ""
+		}
 		if dir, ok := strings.CutPrefix(arg, "--workdir="); ok && dir != "" {
 			return dir
 		}
@@ -255,15 +266,34 @@ func (a *App) startup(ctx context.Context) {
 	logger.L.Info("application started")
 
 	// Cache the export directory so file management IPC methods don't re-read config.
-	// A --workdir override (this window was opened via "Open Folder in New Window")
-	// wins over the persisted dir and retitles the window so the two are tellable apart.
-	if dir := workdirOverrideArg(); dir != "" {
-		logger.L.Info("launched with working-directory override", "dir", dir)
-		a.setExportDir(dir)
-		a.setWindowTitle("Thaw — " + filepath.Base(dir))
+	// A validated cold-launch directory (--workdir= / --workdir / positional dir)
+	// wins over the persisted dir and retitles the window so the two are tellable
+	// apart. Raw --workdir= values (when startup is invoked directly without
+	// prepareColdLaunch, e.g. in tests) are still validated via validateBaseDir.
+	if a.coldLaunchDir != "" {
+		logger.L.Info("launched with working-directory override", "dir", a.coldLaunchDir)
+		a.setExportDir(a.coldLaunchDir)
+		a.setWindowTitle("Thaw — " + filepath.Base(a.coldLaunchDir))
+	} else if dir := workdirOverrideArg(); dir != "" {
+		if clean, ok := validateBaseDir(dir); ok {
+			logger.L.Info("launched with working-directory override", "dir", clean)
+			a.setExportDir(clean)
+			a.setWindowTitle("Thaw — " + filepath.Base(clean))
+		} else {
+			logger.L.Warn("ignoring invalid --workdir argument")
+			a.workdirOverridden = false
+			if a.windowMgr != nil {
+				a.windowMgr.setWorkdirOverridden(MainWindowID, false)
+			}
+			if cfg, err := config.Load(); err == nil {
+				a.setExportDir(cfg.Git.ExportDir)
+			}
+		}
 	} else if cfg, err := config.Load(); err == nil {
 		a.setExportDir(cfg.Git.ExportDir)
 	}
+	a.finishColdLaunch()
+	a.markRuntimeInitialized()
 
 	emitIfPresent := func(eventName string, data any) {
 		if data == nil {

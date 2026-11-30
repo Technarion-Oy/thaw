@@ -29,6 +29,41 @@
         <string>Thaw needs access to your Desktop folder to read a private key file you select for Snowflake key-pair authentication.</string>
         <key>NSDownloadsFolderUsageDescription</key>
         <string>Thaw needs access to your Downloads folder to read a private key file you select for Snowflake key-pair authentication.</string>
+        <key>CFBundleDocumentTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleTypeExtensions</key>
+                <array>
+                    <string>sql</string>
+                </array>
+                <key>CFBundleTypeName</key>
+                <string>SQL Query File</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>CFBundleTypeIconFile</key>
+                <string>icons</string>
+                <key>CFBundleTypeMimeType</key>
+                <string>application/sql</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+            </dict>
+            <dict>
+                <key>CFBundleTypeExtensions</key>
+                <array>
+                    <string>ipynb</string>
+                </array>
+                <key>CFBundleTypeName</key>
+                <string>Jupyter Notebook</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>CFBundleTypeIconFile</key>
+                <string>icons</string>
+                <key>CFBundleTypeMimeType</key>
+                <string>application/x-ipynb+json</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+            </dict>
+        </array>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsLocalNetworking</key>

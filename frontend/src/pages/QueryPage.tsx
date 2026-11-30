@@ -7,7 +7,7 @@ import { App as AntApp, Button, Dropdown, Space, Typography, Alert, Spin, Tag, S
 import { CopyOutlined, FileTextOutlined, FileExcelOutlined, PushpinOutlined, PushpinFilled, CloseOutlined, LayoutOutlined, GlobalOutlined, BarChartOutlined, SearchOutlined, CloudUploadOutlined, ExportOutlined } from "@ant-design/icons";
 import { BrowserOpenURL, ClipboardSetText, EventsOn } from "../utils/wailsRuntime";
 import { getWindowId } from "../utils/windowContext";
-import { DetachWindow, SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
+import { ConsumePendingOpenFiles, DetachWindow, SyncWindowTabs } from "../../bindings/thaw/internal/app/app";
 import {
   clearTabTransferring,
   fetchDetachedHandoff,
@@ -95,7 +95,7 @@ const TerminalPanel          = lazy(() => import("../components/terminal/Termina
 const NotebookTab            = lazy(() => import("../components/notebook/NotebookTab"));
 const ERDiagramModal         = lazy(() => import("../components/er/ERDiagramModal"));
 import { useQueryStore, type QueryResult, type Tab, EXECUTE_IN_TAB_EVENT } from "../store/queryStore";
-import { openFileInTab } from "../utils/openFileInTab";
+import { openExternalFileInTab, openFileInTab } from "../utils/openFileInTab";
 import { exportResultToCsv, writeExcelWorkbook } from "../utils/resultExport";
 import type { ExcelExportEntry } from "../components/export/ExcelExportModal";
 import { useConnectionStore } from "../store/connectionStore";
@@ -1211,6 +1211,37 @@ export default function QueryPage() {
     return () => {
       offReattach();
       offOpenSql();
+    };
+  }, []);
+
+  // OS file associations & single-instance forwarding ("app:open-file"):
+  // subscribe before draining any cold-launch / pre-license queued files so no
+  // file-open request is dropped between mount and IPC completion. Because
+  // ConsumePendingOpenFiles destructively drains Go's queue, already-returned
+  // paths are always opened into the store even if React StrictMode runs a
+  // synthetic unmount/remount while the IPC call is in flight.
+  useEffect(() => {
+    const openAndReport = async (filePath: string) => {
+      if (!filePath) return;
+      const err = await openExternalFileInTab(filePath);
+      if (err) message.error(`Open failed: ${err}`);
+    };
+
+    const offOpenFile = EventsOn("app:open-file", (ev) => {
+      if (!ev?.path) return;
+      void openAndReport(ev.path);
+    });
+
+    ConsumePendingOpenFiles(getWindowId())
+      .then(async (paths) => {
+        for (const p of paths ?? []) {
+          await openAndReport(p);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      offOpenFile();
     };
   }, []);
 

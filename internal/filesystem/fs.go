@@ -28,17 +28,44 @@ type FileEntry struct {
 	Size  int64  `json:"size"`
 }
 
-// ReadFile returns the full text content of the file at path. It refuses files
-// that look binary (a NUL byte in the first 8 KB, the same heuristic git uses)
-// so the editor never dumps garbage from a non-text file.
+// MaxReadFileBytes caps the maximum size of a text file loaded into an editor
+// or notebook tab so giant files or swapped FIFOs/devices cannot exhaust memory.
+const MaxReadFileBytes = 64 * 1024 * 1024 // 64 MiB
+
+// ReadFile returns the full text content of the file at path. It validates on
+// the opened file descriptor that the target is a regular file within
+// MaxReadFileBytes (eliminating stat-then-read TOCTOU against FIFOs/devices)
+// and refuses files that look binary (a NUL byte in the first 8 KB, the same
+// heuristic git uses) so the editor never dumps garbage from a non-text file.
 func ReadFile(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%s: %s", NotFoundMarker, path)
 		}
 		return "", err
 	}
+	defer f.Close() //nolint:errcheck
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if info.Size() > MaxReadFileBytes {
+		return "", fmt.Errorf("%s exceeds the %d MiB file size limit", filepath.Base(path), MaxReadFileBytes/(1024*1024))
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, MaxReadFileBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) > MaxReadFileBytes {
+		return "", fmt.Errorf("%s exceeds the %d MiB file size limit", filepath.Base(path), MaxReadFileBytes/(1024*1024))
+	}
+
 	head := data
 	if len(head) > 8000 {
 		head = head[:8000]

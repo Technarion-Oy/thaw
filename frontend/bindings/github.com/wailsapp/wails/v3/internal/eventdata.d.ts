@@ -30,6 +30,7 @@ import type * as updater$0 from "../../../../../thaw/internal/updater/models.js"
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "app:open-file": app$0.OpenFilePayload;
             "connection:changed": app$0.ConnectionChangedPayload;
             "dap:backend-to-client": string;
             "dap:client-to-backend": string;

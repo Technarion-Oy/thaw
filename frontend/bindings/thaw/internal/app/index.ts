@@ -46,6 +46,7 @@ export type {
     DetachRequest,
     DetachedHandoff,
     MFAPromptPayload,
+    OpenFilePayload,
     QueryStatementQIDPayload,
     QueryStatementStartPayload,
     ReattachRequest,

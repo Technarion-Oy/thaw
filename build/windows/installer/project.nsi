@@ -97,6 +97,40 @@ Function .onInit
     !insertmacro wails.checkArchitecture
 FunctionEnd
 
+####
+## Per-user HKCU file associations (.sql, .ipynb).
+## Written explicitly instead of `wails.associateFiles` because upstream
+## `wails_tools.nsh` leaves `$INSTDIR\${PRODUCT_EXECUTABLE}` unquoted (which
+## breaks when %LOCALAPPDATA% contains spaces) and unconditionally overwrites
+## existing default file handlers.
+####
+!macro THAW_ASSOCIATE_FILE EXT PROGID DESCRIPTION
+    WriteRegStr HKCU "Software\Classes\${PROGID}" "" "${DESCRIPTION}"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\${PRODUCT_EXECUTABLE},0"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\shell" "" "open"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\shell\open" "" "Open with ${INFO_PRODUCTNAME}"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\shell\open\command" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\"'
+
+    ; Always register under OpenWithProgids so Thaw appears in Windows'
+    ; "Open with" menu without overriding another editor's default handler.
+    WriteRegStr HKCU "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}" ""
+
+    ; Claim the default per-user handler only when no handler is set yet.
+    ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" ""
+    ${If} $R0 == ""
+        WriteRegStr HKCU "Software\Classes\.${EXT}" "" "${PROGID}"
+    ${EndIf}
+!macroend
+
+!macro THAW_UNASSOCIATE_FILE EXT PROGID
+    DeleteRegValue HKCU "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}"
+    ReadRegStr $R0 HKCU "Software\Classes\.${EXT}" ""
+    ${If} $R0 == "${PROGID}"
+        DeleteRegValue HKCU "Software\Classes\.${EXT}" ""
+    ${EndIf}
+    DeleteRegKey HKCU "Software\Classes\${PROGID}"
+!macroend
+
 Section
     # Per-user shell context (Start Menu / Desktop under the current user).
     !insertmacro wails.setShellContext
@@ -132,6 +166,11 @@ Section
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
 
+    # ── Per-user file associations (.sql and .ipynb) ───────────────────────
+    !insertmacro THAW_ASSOCIATE_FILE "sql"   "Thaw.SQL"      "SQL Query File"
+    !insertmacro THAW_ASSOCIATE_FILE "ipynb" "Thaw.Notebook" "Jupyter Notebook"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+
     # One-click finish: close the progress window and launch Thaw.
     SetAutoClose true
     Exec '"$INSTDIR\${PRODUCT_EXECUTABLE}"'
@@ -148,5 +187,8 @@ Section "uninstall"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
 
     SetRegView 64
+    !insertmacro THAW_UNASSOCIATE_FILE "sql"   "Thaw.SQL"
+    !insertmacro THAW_UNASSOCIATE_FILE "ipynb" "Thaw.Notebook"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
     DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

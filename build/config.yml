@@ -12,6 +12,20 @@ info:
   comments: "Snowflake Manager — Free Software (GNU GPL v3)"
   version: "0.10.0"
 
+fileAssociations:
+  - ext: sql
+    name: Thaw.SQL
+    description: SQL Query File
+    iconName: icon
+    role: Editor
+    mimeType: application/sql
+  - ext: ipynb
+    name: Thaw.Notebook
+    description: Jupyter Notebook
+    iconName: icon
+    role: Editor
+    mimeType: application/x-ipynb+json
+
 dev_mode:
   root_path: .
   log_level: warn

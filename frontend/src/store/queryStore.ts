@@ -348,7 +348,7 @@ export const useQueryStore = create<QueryState>()(
       }
 
       const kind  = kindFromPath(path);
-      const title = path.split("/").pop() ?? path;
+      const title = path.split(/[\\/]/).pop() ?? path;
 
       // Preview open: reuse the one existing preview tab when it's clean AND idle, so
       // browsing files doesn't accumulate tabs. A dirty preview is never silently
@@ -465,8 +465,14 @@ export const useQueryStore = create<QueryState>()(
     set((state) => {
       const existing = state.tabs.find((t) => t.path === path);
       if (existing) {
-        if (existing.id === state.activeTabId) return {};
+        const tabs = existing.preview
+          ? patchTab(state.tabs, existing.id, { preview: false })
+          : state.tabs;
+        if (existing.id === state.activeTabId) {
+          return tabs === state.tabs ? {} : { tabs };
+        }
         return dropStalePreview(state, {
+          tabs,
           activeTabId: existing.id,
           sql: existing.sql,
           selectedSql: "",
@@ -478,7 +484,7 @@ export const useQueryStore = create<QueryState>()(
       const newTab = makeTab({
         kind: "notebook",
         path,
-        title: path.split("/").pop() ?? path,
+        title: path.split(/[\\/]/).pop() ?? path,
         sql: content,
         savedSql: content,
       });

@@ -2154,18 +2154,11 @@ func (s *Service) PickNotebookFile() (string, error) {
 	})
 }
 
-// ReadNotebook reads an .ipynb file and returns its raw JSON content.
+// ReadNotebook reads an .ipynb file and returns its raw JSON content. Delegates
+// to filesystem.ReadFile so regular-file, size-limit, NUL-byte, and locale-
+// independent NotFoundMarker checks are enforced atomically on the open FD.
 func (s *Service) ReadNotebook(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			// Locale-independent marker so the frontend can detect a deleted file
-			// reliably (the raw OS message is localized).
-			return "", fmt.Errorf("%s: %s", filesystem.NotFoundMarker, path)
-		}
-		return "", err
-	}
-	return string(data), nil
+	return filesystem.ReadFile(path)
 }
 
 // SaveNotebook writes notebook JSON to the given path.

@@ -22,6 +22,11 @@ wizard, `project.nsi` is a modern **one-click** installer:
   `%LOCALAPPDATA%\Programs\Thaw` (the Electron convention). The uninstall entry
   is registered under `HKCU` (Add/Remove Programs still lists it).
 - **WebView2 bootstrap** — silently installs the runtime if it is missing.
+- **File associations (`.sql`, `.ipynb`)** — registers `Thaw.SQL` and
+  `Thaw.Notebook` ProgIDs under `HKCU\Software\Classes` (with quoted executable
+  paths safe for `%LOCALAPPDATA%` usernames containing spaces) and
+  `OpenWithProgids`, claiming the default handler only when none is set and
+  cleaning up on uninstall.
 - **Auto-launch** — Thaw starts as soon as the copy finishes and the window
   closes itself.
 

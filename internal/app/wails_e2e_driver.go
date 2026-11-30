@@ -4,7 +4,22 @@
 
 package app
 
-import "sync"
+import (
+	"os"
+	"strings"
+	"sync"
+)
+
+// e2eSingleInstanceID allows the Wails E2E suite (compiled only with
+// `-tags mcp` and never with `production`) to isolate its single-instance lock
+// from any desktop Thaw instance running on the developer's machine.
+func e2eSingleInstanceID() string {
+	id := strings.TrimSpace(os.Getenv("THAW_E2E_SINGLE_INSTANCE_ID"))
+	if isValidSingleInstanceID(id) {
+		return id
+	}
+	return ""
+}
 
 // wailsE2EMenuActions stores native menu OnClick closures per App instance
 // solely for the Wails v3 end-to-end smoke suite (compiled only with

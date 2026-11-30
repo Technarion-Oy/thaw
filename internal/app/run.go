@@ -5,9 +5,12 @@ package app
 import (
 	"embed"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"thaw/internal/crashreport"
 	"thaw/internal/session"
@@ -32,9 +35,20 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		app.savedWindowState = &saved
 	}
 
+	var singleInstance *application.SingleInstanceOptions
+	if singleInstanceSupported() {
+		singleInstance = &application.SingleInstanceOptions{
+			UniqueID: singleInstanceUniqueID(),
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				app.handleSecondInstance(data.Args, data.WorkingDir)
+			},
+		}
+	}
+
 	wailsApp := application.New(application.Options{
-		Name:        "Thaw",
-		Description: "Thaw — Snowflake Manager",
+		Name:           "Thaw",
+		Description:    "Thaw — Snowflake Manager",
+		SingleInstance: singleInstance,
 		Services: []application.Service{
 			application.NewService(app),
 			application.NewService(app.filesystemSvc),
@@ -75,6 +89,19 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 	})
 	app.wailsApp = wailsApp
 
+	// Receive macOS Finder / LaunchServices open-file and Dock-drop events
+	// (including cold-launch deliveries that arrive before React mounts).
+	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
+		if filename := event.Context().Filename(); filename != "" {
+			app.handleOSOpenPath(filename)
+		}
+	})
+
+	// Only executed in the primary instance (second instances already notified
+	// the primary and exited inside application.New above).
+	cwd, _ := os.Getwd()
+	app.prepareColdLaunch(os.Args, cwd)
+
 	appMenu := buildMenu(app)
 	wailsApp.Menu.Set(appMenu)
 	app.registerWailsE2EMenuDriver(func(label string) (found, enabled bool) {
@@ -89,9 +116,13 @@ func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
 		return true, item.Enabled()
 	})
 
+	mainTitle := "Thaw — Snowflake Manager"
+	if app.coldLaunchDir != "" {
+		mainTitle = "Thaw — " + filepath.Base(app.coldLaunchDir)
+	}
 	mainOpts := windowCreateOpts{
 		id:     MainWindowID,
-		title:  "Thaw — Snowflake Manager",
+		title:  mainTitle,
 		url:    "/?windowId=" + MainWindowID,
 		width:  winW,
 		height: winH,

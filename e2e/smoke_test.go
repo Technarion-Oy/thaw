@@ -7,6 +7,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -301,6 +302,30 @@ func TestWailsE2ESmoke(t *testing.T) {
 				return false, err
 			}
 			return len(list) == 1 && list[0].Name == "main", nil
+		})
+	})
+
+	// ── 2e. Single-instance file handoff ─────────────────────────────────────
+	// Must run before LiveIPCRoundTrip so the bundled Wails event dispatcher
+	// remains intact. Launches a second Thaw process with a .sql file path
+	// sharing app1's isolated single-instance ID and verifies the second
+	// process exits cleanly while app1 opens the file in a tab.
+	t.Run("SingleInstanceFileHandoff", func(t *testing.T) {
+		sqlFile := filepath.Join(t.TempDir(), "handoff_smoke.sql")
+		if err := os.WriteFile(sqlFile, []byte("-- single-instance smoke\nSELECT 42;\n"), 0o600); err != nil {
+			t.Fatalf("writing temp sql file: %v", err)
+		}
+		if err := app1.runSecondInstance(binaryPath, stateDir, sqlFile); err != nil {
+			t.Fatalf("second instance handoff failed: %v", err)
+		}
+		pollUntil(t, 15*time.Second, "main window opened handoff_smoke.sql tab", func() (bool, error) {
+			var found bool
+			err := app1.evalJS(`
+				return Array.from(document.querySelectorAll('[role="tab"]')).some(
+					(el) => (el.textContent || '').includes('handoff_smoke.sql')
+				);
+			`, &found)
+			return found, err
 		})
 	})
 

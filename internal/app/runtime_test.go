@@ -145,6 +145,7 @@ func TestRuntimeHelpersSafeWithNilApp(t *testing.T) {
 	a.emitToActiveWindow("test:event", "payload")
 	a.onEvent("test:event", func(any) {})
 	a.setWindowTitle("Thaw")
+	a.showApp()
 	a.quit()
 	a.logErrorf("msg: %s", "test")
 

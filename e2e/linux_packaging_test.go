@@ -35,6 +35,7 @@ func TestLinuxDesktopAndIcons(t *testing.T) {
 		"Icon=thaw\n",
 		"Terminal=false\n",
 		"Categories=Development;Database;\n",
+		"MimeType=application/sql;text/x-sql;application/x-ipynb+json;\n",
 		"StartupWMClass=thaw\n",
 	} {
 		if !strings.Contains(desktop, want) {
@@ -55,6 +56,74 @@ func TestLinuxDesktopAndIcons(t *testing.T) {
 		}
 		if cfg.Width != size || cfg.Height != size {
 			t.Errorf("%s dimensions = %dx%d, want %dx%d", iconPath, cfg.Width, cfg.Height, size, size)
+		}
+	}
+}
+
+// TestFileAssociationPackagingInvariants ensures .sql and .ipynb file
+// associations remain consistently registered across build/config.yml, macOS
+// Info plists, and the Windows NSIS installer script (including quoted
+// executable paths safe for %LOCALAPPDATA% paths containing spaces).
+func TestFileAssociationPackagingInvariants(t *testing.T) {
+	root := repoRoot(t)
+
+	cfgBytes, err := os.ReadFile(filepath.Join(root, "build", "config.yml"))
+	if err != nil {
+		t.Fatalf("reading build/config.yml: %v", err)
+	}
+	cfg := stripYAMLComments(string(cfgBytes))
+	for _, want := range []string{
+		"fileAssociations:",
+		"ext: sql",
+		"name: Thaw.SQL",
+		"mimeType: application/sql",
+		"ext: ipynb",
+		"name: Thaw.Notebook",
+		"mimeType: application/x-ipynb+json",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("build/config.yml missing %q", want)
+		}
+	}
+
+	for _, plistName := range []string{"Info.plist", "Info.dev.plist"} {
+		plistBytes, err := os.ReadFile(filepath.Join(root, "build", "darwin", plistName))
+		if err != nil {
+			t.Fatalf("reading build/darwin/%s: %v", plistName, err)
+		}
+		plist := string(plistBytes)
+		for _, want := range []string{
+			"<key>CFBundleDocumentTypes</key>",
+			"<string>sql</string>",
+			"<string>application/sql</string>",
+			"<string>ipynb</string>",
+			"<string>application/x-ipynb+json</string>",
+			"<key>LSHandlerRank</key>",
+		} {
+			if !strings.Contains(plist, want) {
+				t.Errorf("build/darwin/%s missing %q", plistName, want)
+			}
+		}
+	}
+
+	nsiBytes, err := os.ReadFile(filepath.Join(root, "build", "windows", "installer", "project.nsi"))
+	if err != nil {
+		t.Fatalf("reading build/windows/installer/project.nsi: %v", err)
+	}
+	nsi := string(nsiBytes)
+	for _, want := range []string{
+		`!macro THAW_ASSOCIATE_FILE`,
+		`!macro THAW_UNASSOCIATE_FILE`,
+		`'$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\"'`,
+		`OpenWithProgids`,
+		`!insertmacro THAW_ASSOCIATE_FILE "sql"   "Thaw.SQL"`,
+		`!insertmacro THAW_ASSOCIATE_FILE "ipynb" "Thaw.Notebook"`,
+		`!insertmacro THAW_UNASSOCIATE_FILE "sql"   "Thaw.SQL"`,
+		`!insertmacro THAW_UNASSOCIATE_FILE "ipynb" "Thaw.Notebook"`,
+		`SHChangeNotify`,
+	} {
+		if !strings.Contains(nsi, want) {
+			t.Errorf("build/windows/installer/project.nsi missing %q", want)
 		}
 	}
 }

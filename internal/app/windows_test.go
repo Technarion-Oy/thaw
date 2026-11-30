@@ -27,10 +27,11 @@ type fakeNativeWindow struct {
 	title     string
 	x, y      int
 	w, h      int
-	maximized bool
-	focused   bool
-	closed    bool
-	events    []dispatchedEvent
+	maximized  bool
+	focused    bool
+	focusCalls int
+	closed     bool
+	events     []dispatchedEvent
 }
 
 func newFakeWindow(opts windowCreateOpts) *fakeNativeWindow {
@@ -78,7 +79,14 @@ func (f *fakeNativeWindow) IsFocused() bool {
 func (f *fakeNativeWindow) Focus() {
 	f.mu.Lock()
 	f.focused = true
+	f.focusCalls++
 	f.mu.Unlock()
+}
+
+func (f *fakeNativeWindow) focusCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.focusCalls
 }
 
 func (f *fakeNativeWindow) Close() {
