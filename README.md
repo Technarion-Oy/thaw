@@ -46,7 +46,27 @@ Snowflake account. **Outbound HTTPS** access to your Snowflake account is requir
 |----|---------------|---------------|
 | **macOS** | `arm64` (Apple Silicon), `amd64` (Intel) | Minimum **macOS 12 Monterey**. Builds are code-signed & notarized. |
 | **Windows** | `amd64`, `arm64` | Requires the **[Microsoft Edge WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/)** (present on up-to-date Windows 10/11; installed automatically by the signed NSIS installer if missing). |
-| **Linux** | `amd64` | Requires **GTK4** and **WebKitGTK 6.0** runtime libraries — e.g. on Debian/Ubuntu `sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4`. |
+| **Linux** | `amd64`, `arm64` | Ships as **AppImage**, **`.deb`**, **`.rpm`**, and a standalone binary (all covered by GPG-signed `checksums.txt`). The **AppImage** bundles GTK4 and WebKitGTK 6.0 for portability across older distributions; **`.deb`**, **`.rpm`**, and the standalone binary use system **GTK4 + WebKitGTK 6.0** (Ubuntu 24.04+ / Debian 13+: `libgtk-4-1`, `libwebkitgtk-6.0-4`, `libx11-6`; Fedora/RHEL: `gtk4`, `webkitgtk6.0`, `libX11`). |
+
+### Installing on Linux
+
+All Linux release artifacts (`amd64` and `arm64`) are listed in `checksums.txt` with a detached GPG signature (`checksums.txt.sig`, signed by `releases@technarion.com`):
+
+```bash
+# Verify integrity and signature (optional but recommended)
+gpg --verify checksums.txt.sig checksums.txt
+sha256sum --ignore-missing -c checksums.txt
+
+# AppImage (self-contained — bundles GTK4 + WebKitGTK 6.0; works on older distros)
+chmod +x thaw-<version>-linux-<arch>.AppImage
+./thaw-<version>-linux-<arch>.AppImage
+
+# Debian / Ubuntu 24.04+ (.deb — installs /usr/bin/thaw, desktop entry, and icons)
+sudo apt install ./thaw-<version>-linux-<arch>.deb
+
+# Fedora / RHEL (.rpm — installs /usr/bin/thaw, desktop entry, and icons)
+sudo dnf install ./thaw-<version>-linux-<arch>.rpm
+```
 
 ### Optional runtime dependencies (feature-specific)
 
@@ -129,6 +149,8 @@ Verify your toolchain with `wails3 doctor`.
 
 > **Linux** also needs CGO + GTK4/WebKitGTK 6.0 + X11 headers:
 > `sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libx11-dev`
+> Packaging AppImages locally (`wails3 task linux:package`) additionally needs:
+> `sudo apt-get install -y dpkg-dev libglib2.0-bin libgirepository1.0-dev librsvg2-dev librsvg2-common file desktop-file-utils`
 
 ### Getting started
 

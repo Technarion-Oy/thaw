@@ -9,9 +9,9 @@ change the icon, replace `appicon.png` and rebuild.
 |---|---|---|
 | macOS | `build/darwin/icons.icns`, copied into `build/bin/thaw.app/Contents/Resources/` | Automatically by `common:generate:icons` whenever `appicon.png` changes (git-ignored) |
 | Windows | `build/windows/icon.ico`, compiled into `thaw.exe` via `wails3 generate syso` | Automatically by `common:generate:icons` whenever `appicon.png` changes (git-ignored) |
-| Linux | Nothing — Thaw ships a standalone Linux binary | n/a |
+| Linux | `build/linux/icons/{128x128,256x256,512x512}/thaw.png` installed into `hicolor` (`.deb`/`.rpm`) and AppImage `.DirIcon` | Committed; re-export from `appicon.png` if the icon artwork is replaced |
 
-Neither `build/darwin/icons.icns` nor `build/windows/icon.ico` is committed to git.
+Neither `build/darwin/icons.icns` nor `build/windows/icon.ico` is committed to git; the resized Linux `hicolor` PNGs are committed under `build/linux/icons/`.
 
 ## Credit
 

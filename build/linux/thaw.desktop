@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Thaw
+GenericName=Snowflake Manager
+Comment=Snowflake Manager — Free Software (GNU GPL v3)
+Exec=thaw %u
+Icon=thaw
+Terminal=false
+Categories=Development;Database;
+Keywords=Snowflake;SQL;Database;IDE;
+StartupNotify=true
+StartupWMClass=thaw

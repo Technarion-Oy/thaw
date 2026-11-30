@@ -95,6 +95,9 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: amd64
+          - os: ubuntu-24.04-arm # native ARM64 runner with GTK4 + WebKitGTK 6.0
+            platform: linux
+            arch: arm64
 
     runs-on: ${{ matrix.os }}
     permissions:
@@ -121,7 +124,18 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libx11-dev
+          sudo apt-get install -y \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
+            libx11-dev \
+            pkg-config \
+            dpkg-dev \
+            libglib2.0-bin \
+            libgirepository1.0-dev \
+            librsvg2-dev \
+            librsvg2-common \
+            file \
+            desktop-file-utils
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -148,9 +162,9 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
-      - name: Build (Linux)
+      - name: Build & Package (Linux)
         if: matrix.platform == 'linux'
-        run: wails3 task linux:build ARCH=${{ matrix.arch }} VERSION=${{ needs.release.outputs.version }}
+        run: wails3 task linux:package ARCH=${{ matrix.arch }} VERSION=${{ needs.release.outputs.version }} STRICT_VERSION=true
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
@@ -346,26 +360,50 @@ jobs:
           Move-Item build/bin/thaw.exe "build/bin/thaw-${{ needs.release.outputs.version }}-windows-${{ matrix.arch }}-portable.exe"
           Move-Item "build/bin/thaw-${{ matrix.arch }}-installer.exe" "build/bin/thaw-${{ needs.release.outputs.version }}-windows-${{ matrix.arch }}-installer.exe"
 
-      - name: Rename Linux binary
+      - name: Validate & rename Linux artifacts
         if: matrix.platform == 'linux'
-        run: mv build/bin/thaw "build/bin/thaw-${{ needs.release.outputs.version }}-linux-amd64"
+        run: |
+          set -euo pipefail
+          desktop-file-validate build/linux/thaw.desktop
+          APPIMAGE_ARCH=$([ "${{ matrix.arch }}" = "arm64" ] && echo "aarch64" || echo "x86_64")
+          VER="${{ needs.release.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
 
-      # ── Linux binary verification (checksums + GPG signing) ───────────────
+          mv build/bin/thaw "build/bin/thaw-${VER}-linux-${ARCH}"
+          mv "build/bin/thaw-${APPIMAGE_ARCH}.AppImage" "build/bin/thaw-${VER}-linux-${ARCH}.AppImage"
+          mv "build/bin/thaw-${ARCH}.deb" "build/bin/thaw-${VER}-linux-${ARCH}.deb"
+          mv "build/bin/thaw-${ARCH}.rpm" "build/bin/thaw-${VER}-linux-${ARCH}.rpm"
+          chmod 0755 "build/bin/thaw-${VER}-linux-${ARCH}" "build/bin/thaw-${VER}-linux-${ARCH}.AppImage"
 
-      - name: Generate checksums (Linux)
+          dpkg-deb -I "build/bin/thaw-${VER}-linux-${ARCH}.deb"
+          dpkg-deb -c "build/bin/thaw-${VER}-linux-${ARCH}.deb"
+
+      # ── Per-arch Linux checksum fragment ───────────────────────────────────
+      # Aggregated and GPG-signed across all Linux architectures in the
+      # follow-up `checksums` job so amd64 and arm64 never overwrite each other.
+      - name: Generate per-arch checksums (Linux)
         if: matrix.platform == 'linux'
-        run: cd build/bin && sha256sum thaw-*-linux-amd64 > checksums.txt
+        run: |
+          set -euo pipefail
+          cd build/bin
+          VER="${{ needs.release.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
+          sha256sum \
+            "thaw-${VER}-linux-${ARCH}" \
+            "thaw-${VER}-linux-${ARCH}.AppImage" \
+            "thaw-${VER}-linux-${ARCH}.deb" \
+            "thaw-${VER}-linux-${ARCH}.rpm" \
+            > "checksums-linux-${ARCH}.txt"
+          cat "checksums-linux-${ARCH}.txt"
 
-      - name: Import GPG key (Linux)
+      - name: Upload per-arch checksums (Linux)
         if: matrix.platform == 'linux'
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.GPG_PASSPHRASE }}
-
-      - name: Sign checksums (Linux)
-        if: matrix.platform == 'linux'
-        run: cd build/bin && gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt
+          name: linux-checksums-${{ matrix.arch }}
+          path: build/bin/checksums-linux-${{ matrix.arch }}.txt
+          retention-days: 1
+          if-no-files-found: error
 
       # ── Attach binaries to GitHub Release ──────────────────────────────────
 
@@ -376,17 +414,6 @@ jobs:
           append_body: false
           fail_on_unmatched_files: true
           files: build/bin/thaw-${{ needs.release.outputs.version }}-*
-
-      - name: Upload checksums to GitHub Release (Linux)
-        if: matrix.platform == 'linux'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
-        with:
-          tag_name: v${{ needs.release.outputs.version }}
-          append_body: false
-          fail_on_unmatched_files: true
-          files: |
-            build/bin/checksums.txt
-            build/bin/checksums.txt.sig
 
       # ── Post-release checklist reminder (issue #820) ───────────────────────
       # SmartScreen scores download reputation per file hash, so every new
@@ -407,3 +434,66 @@ jobs:
             echo "2. Submit it at <https://www.microsoft.com/en-us/wdsi/filesubmission> → **Software developer** → report as incorrectly detected."
             echo "3. Publisher reputation under Azure Trusted Signing keeps accruing across releases, so this should stop being needed over time."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  checksums:
+    name: Sign Linux checksums
+    needs: [release, build]
+    # Run even if a macOS/Windows leg fails so Linux artifacts still receive
+    # signed checksums; missing Linux fragments still fail the check below.
+    if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download per-arch Linux checksums
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: linux-checksums-*
+          path: linux-checksums
+          merge-multiple: true
+
+      - name: Combine & verify Linux checksums
+        run: |
+          set -euo pipefail
+          VER="${{ needs.release.outputs.version }}"
+          test -s linux-checksums/checksums-linux-amd64.txt
+          test -s linux-checksums/checksums-linux-arm64.txt
+          LC_ALL=C sort -k2 \
+            linux-checksums/checksums-linux-amd64.txt \
+            linux-checksums/checksums-linux-arm64.txt \
+            > checksums.txt
+          for ARCH in amd64 arm64; do
+            for SUFFIX in "" ".AppImage" ".deb" ".rpm"; do
+              EXPECTED="thaw-${VER}-linux-${ARCH}${SUFFIX}"
+              awk -v f="${EXPECTED}" '$1 ~ /^[0-9a-f]{64}$/ && $2 == f { found = 1 } END { exit !found }' checksums.txt || {
+                echo "::error::Missing checksum entry for ${EXPECTED}"
+                cat checksums.txt
+                exit 1
+              }
+            done
+          done
+          test "$(wc -l < checksums.txt)" -eq 8
+          cat checksums.txt
+
+      - name: Import GPG key
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Sign & verify checksums
+        run: |
+          set -euo pipefail
+          gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt
+          gpg --verify checksums.txt.sig checksums.txt
+
+      - name: Upload checksums to GitHub Release (Linux)
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        with:
+          tag_name: v${{ needs.release.outputs.version }}
+          append_body: false
+          fail_on_unmatched_files: true
+          files: |
+            checksums.txt
+            checksums.txt.sig
