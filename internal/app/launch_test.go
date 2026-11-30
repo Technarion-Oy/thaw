@@ -486,16 +486,36 @@ func TestHandleOSOpenPathAndColdLaunch(t *testing.T) {
 
 	// Cold launch with 2 dirs + 2 files: dir1 roots main, dir2 opens as extra
 	// folder window, sqlPath1 routes to main, sqlPath2 routes to folder window
-	// (main does NOT steal dir2's file).
+	// (main does NOT steal dir2's file). Before markRuntimeInitialized,
+	// enqueueing cold-launch files must NEVER call Focus() on MainWindowID (on
+	// Linux GTK4, calling Show()/Focus() inside ServiceStartup deadlocks before
+	// gtk_application's activate callback runs).
 	a.prepareColdLaunch([]string{"thaw", dir1, dir2, sqlPath1, sqlPath2}, "")
 	if a.coldLaunchDir != filepath.Clean(dir1) || !a.workdirOverridden {
 		t.Fatalf("coldLaunchDir=%q overridden=%v, want %q true", a.coldLaunchDir, a.workdirOverridden, filepath.Clean(dir1))
 	}
 	a.finishColdLaunch()
+	if mainMock.focusCount() != 0 {
+		t.Fatalf("mainMock.focusCount() = %d during pre-runtime finishColdLaunch, want 0", mainMock.focusCount())
+	}
 	a.markRuntimeInitialized()
 	a.launch.waitIdle()
 	if len(created) != 1 {
 		t.Fatalf("expected 1 extra folder window for dir2, got %d", len(created))
+	}
+
+	// Single-window cold launch (no extra dirs): enqueueColdLaunchMainFiles
+	// queues directly for MainWindowID with zero Focus() calls.
+	coldApp := NewApp("", "")
+	coldMain := newFakeWindow(windowCreateOpts{id: MainWindowID, title: "Thaw"})
+	coldApp.windowMgr.attachNative(MainWindowID, coldMain)
+	coldApp.prepareColdLaunch([]string{"thaw", sqlPath1}, "")
+	coldApp.enqueueColdLaunchMainFiles()
+	if coldMain.focusCount() != 0 {
+		t.Fatalf("coldMain.focusCount() = %d after enqueueColdLaunchMainFiles, want 0", coldMain.focusCount())
+	}
+	if got := coldApp.ConsumePendingOpenFiles(MainWindowID); !reflect.DeepEqual(got, []string{filepath.Clean(sqlPath1)}) {
+		t.Fatalf("cold single-window pending files = %v, want [%s]", got, filepath.Clean(sqlPath1))
 	}
 	folderWinID := created[0].opts.id
 

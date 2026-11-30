@@ -309,6 +309,9 @@ func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
 			}
 			win.Show()
 			win.Focus()
+			if opts.id == MainWindowID {
+				go a.onMainWindowRuntimeReady()
+			}
 		})
 	})
 
@@ -512,6 +515,9 @@ func (a *App) setWindowTitle(title string) {
 // dereferences a nil GList when no GTK windows exist.
 func (a *App) showApp() {
 	if a.wailsApp == nil || goruntime.GOOS != "darwin" {
+		return
+	}
+	if a.launch != nil && !a.launch.isRuntimeReady() {
 		return
 	}
 	if a.windowMgr == nil || len(a.windowMgr.listWindows()) == 0 {

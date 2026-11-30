@@ -214,6 +214,14 @@ func (i *wailsE2EInstance) runSecondInstance(binaryPath, stateDir string, args .
 // handshake, and waits until the main window and React root have mounted.
 func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	t.Helper()
+	return launchThawWithArgs(t, binaryPath, stateDir)
+}
+
+// launchThawWithArgs starts binaryPath with extra CLI arguments (e.g. a cold-
+// launch .sql file path) under an isolated profile root and waits until the
+// main window and React root have mounted.
+func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...string) *wailsE2EInstance {
+	t.Helper()
 	for _, sub := range []string{"xdg-config", "xdg-data", "xdg-state", "xdg-cache", "appdata", "localappdata"} {
 		if err := os.MkdirAll(filepath.Join(stateDir, sub), 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", sub, err)
@@ -223,7 +231,7 @@ func launchThaw(t *testing.T, binaryPath, stateDir string) *wailsE2EInstance {
 	token := randomHexToken(t)
 	instanceID := "com.technarion.thaw.e2e.t" + randomHexToken(t)[:12]
 	logs := &syncBuffer{}
-	cmd := exec.Command(binaryPath)
+	cmd := exec.Command(binaryPath, args...)
 	cmd.Dir = stateDir
 	cmd.Env = isolatedEnv(stateDir, token, instanceID)
 	cmd.Stdout = logs

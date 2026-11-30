@@ -292,8 +292,12 @@ func (a *App) startup(ctx context.Context) {
 	} else if cfg, err := config.Load(); err == nil {
 		a.setExportDir(cfg.Git.ExportDir)
 	}
-	a.finishColdLaunch()
-	a.markRuntimeInitialized()
+	// Queue single-window cold-launch files in memory without calling Show() or
+	// Focus() inside ServiceStartup (on Linux GTK4, calling Show() before the
+	// GTK activate callback runs blocks forever in waitForActivation). Extra
+	// cold-launch directories and buffered second-instance launches are drained
+	// once MainWindowID fires WindowRuntimeReady in runtime.go.
+	a.enqueueColdLaunchMainFiles()
 
 	emitIfPresent := func(eventName string, data any) {
 		if data == nil {

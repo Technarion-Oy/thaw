@@ -126,6 +126,14 @@ func (c *launchCoordinator) enqueueSecondLaunch(args []string, workingDir string
 	return false
 }
 
+// isRuntimeReady reports whether the Wails run loop and main window are live
+// (safe to call Show/Focus/InvokeSync).
+func (c *launchCoordinator) isRuntimeReady() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.runtimeReady
+}
+
 // markRuntimeReady marks the primary Wails runtime & main window as attached
 // and reports whether a drain goroutine should be started for any launches
 // buffered during startup.
@@ -662,9 +670,27 @@ func (a *App) prepareColdLaunch(args []string, workingDir string) {
 	}
 }
 
+// enqueueColdLaunchMainFiles queues cold-launch regular files directly for
+// MainWindowID during startup() when no extra cold-launch folder windows need
+// to be opened. Performs zero native window / Focus / Show calls so Linux GTK4
+// cannot deadlock before gtk_application's activate callback runs.
+func (a *App) enqueueColdLaunchMainFiles() {
+	if a.launch == nil || len(a.coldLaunchExtraDirs) > 0 || len(a.coldLaunchFiles) == 0 {
+		return
+	}
+	files := a.coldLaunchFiles
+	a.coldLaunchFiles = nil
+	for _, f := range files {
+		a.launch.enqueueForWindow(MainWindowID, f)
+	}
+}
+
 // finishColdLaunch opens any secondary directories passed on cold launch and
-// then routes any cold-launch regular files to their matching workspace window
-// (so `thaw /dir1 /dir2 /dir2/b.sql` places b.sql into dir2's window, not main).
+// then routes any remaining cold-launch regular files to their matching
+// workspace window (so `thaw /dir1 /dir2 /dir2/b.sql` places b.sql into dir2's
+// window, not main) without prematurely calling Focus() on booting windows.
+// Must run only after the native UI loop is active (MainWindowID
+// WindowRuntimeReady) or in unit tests with a mock windowFactory.
 func (a *App) finishColdLaunch() {
 	if a.windowMgr != nil && len(a.coldLaunchExtraDirs) > 0 {
 		dirs := a.coldLaunchExtraDirs
@@ -682,6 +708,15 @@ func (a *App) finishColdLaunch() {
 			a.openExternalFile(f)
 		}
 	}
+}
+
+// onMainWindowRuntimeReady runs once after MainWindowID's WindowRuntimeReady
+// event (when the OS run loop — including GTK4 activate — is guaranteed live).
+// It opens any secondary cold-launch folder windows, routes remaining
+// cold-launch files, and starts draining any buffered second-instance launches.
+func (a *App) onMainWindowRuntimeReady() {
+	a.finishColdLaunch()
+	a.markRuntimeInitialized()
 }
 
 // markRuntimeInitialized starts draining any second-instance launches buffered
@@ -818,7 +853,7 @@ func (a *App) openExternalFile(cleanPath string) {
 			continue
 		}
 
-		if a.windowMgr != nil && targetID != "" {
+		if a.windowMgr != nil && targetID != "" && a.launch.isRuntimeReady() {
 			a.windowMgr.focusWindow(targetID)
 		}
 		return

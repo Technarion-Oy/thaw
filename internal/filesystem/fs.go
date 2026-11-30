@@ -32,13 +32,14 @@ type FileEntry struct {
 // or notebook tab so giant files or swapped FIFOs/devices cannot exhaust memory.
 const MaxReadFileBytes = 64 * 1024 * 1024 // 64 MiB
 
-// ReadFile returns the full text content of the file at path. It validates on
-// the opened file descriptor that the target is a regular file within
-// MaxReadFileBytes (eliminating stat-then-read TOCTOU against FIFOs/devices)
+// ReadFile returns the full text content of the file at path. It opens with
+// O_NONBLOCK on Unix (so a FIFO with no writer cannot block open), validates
+// on the opened file descriptor that the target is a regular file within
+// MaxReadFileBytes (eliminating stat-to-read TOCTOU against FIFOs/devices),
 // and refuses files that look binary (a NUL byte in the first 8 KB, the same
 // heuristic git uses) so the editor never dumps garbage from a non-text file.
 func ReadFile(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := openFileNoBlock(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", fmt.Errorf("%s: %s", NotFoundMarker, path)
