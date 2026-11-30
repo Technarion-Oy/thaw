@@ -1,0 +1,67 @@
+# nFPM package definition for Thaw (.deb and .rpm).
+# Consumed by `wails3 tool package` via `build/linux/Taskfile.yml`.
+# Environment variables expanded by nFPM at package time:
+#   GOARCH      — target architecture (amd64 → deb amd64 / rpm x86_64;
+#                 arm64 → deb arm64 / rpm aarch64)
+#   PKG_VERSION — semantic version X.Y.Z (from VERSION or build/config.yml)
+
+name: "thaw"
+arch: "${GOARCH}"
+platform: "linux"
+version: "${PKG_VERSION}"
+release: "1"
+section: "devel"
+priority: "optional"
+maintainer: "Technarion Oy <releases@technarion.com>"
+description: |
+  Snowflake Manager — Free Software (GNU GPL v3)
+   Thaw is a native desktop Snowflake manager for browsing objects,
+   running SQL queries, exporting DDL to git, and managing Snowflake accounts.
+vendor: "Technarion Oy"
+homepage: "https://github.com/Technarion-Oy/thaw"
+license: "GPL-3.0-or-later"
+
+contents:
+  - src: "./build/bin/thaw"
+    dst: "/usr/bin/thaw"
+    file_info:
+      mode: 0755
+  - src: "./build/linux/thaw.desktop"
+    dst: "/usr/share/applications/thaw.desktop"
+    file_info:
+      mode: 0644
+  - src: "./build/linux/icons/128x128/thaw.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/thaw.png"
+    file_info:
+      mode: 0644
+  - src: "./build/linux/icons/256x256/thaw.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/thaw.png"
+    file_info:
+      mode: 0644
+  - src: "./build/linux/icons/512x512/thaw.png"
+    dst: "/usr/share/icons/hicolor/512x512/apps/thaw.png"
+    file_info:
+      mode: 0644
+  - src: "./LICENSE"
+    dst: "/usr/share/doc/thaw/LICENSE"
+    file_info:
+      mode: 0644
+
+# Default dependencies (Debian / Ubuntu .deb) for the Wails v3 GTK4 + WebKitGTK 6.0 stack
+# (Ubuntu 24.04+ / Debian 13+). Older distros should use the bundled AppImage instead.
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+  - libx11-6
+
+overrides:
+  # Fedora / RHEL / AlmaLinux / Rocky Linux (.rpm)
+  rpm:
+    depends:
+      - gtk4
+      - webkitgtk6.0
+      - libX11
+
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
+  postremove: "./build/linux/nfpm/scripts/postremove.sh"

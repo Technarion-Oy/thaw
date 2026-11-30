@@ -30,7 +30,7 @@ Both the Go backend and the Vite/React frontend hot-reload. Run `wails3 generate
 ## 4. Build a production binary
 
 ```bash
-wails3 task package   # full OS package (.app / NSIS / binary) in build/bin/
+wails3 task package   # full OS package (.app / NSIS / AppImage + deb + rpm) in build/bin/
 wails3 task build     # binary only in build/bin/
 ```
 

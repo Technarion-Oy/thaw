@@ -78,7 +78,7 @@ cd frontend && npm run build         # full production build
 # Wails bindings & app build
 wails3 generate bindings -ts -i -clean=true   # regenerate frontend/bindings/ after changing internal/app/ or bound Service signatures
 wails3 task build                             # frontend + Go binary → build/bin/
-wails3 task package                           # full OS package (.app / NSIS / binary) → build/bin/
+wails3 task package                           # full OS package (.app / NSIS / AppImage + deb + rpm) → build/bin/
 go mod tidy
 
 # Go tests

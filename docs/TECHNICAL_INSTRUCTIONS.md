@@ -24,7 +24,7 @@ detailed material and links out to the canonical docs rather than duplicating th
 ### Production binary
 
 ```bash
-wails3 task package   # full OS package (.app / NSIS / binary) → build/bin/
+wails3 task package   # full OS package (.app / NSIS / AppImage + deb + rpm) → build/bin/
 wails3 task build     # binary only → build/bin/
 ```
 
@@ -40,8 +40,9 @@ The build script allocates 6 GB of Node heap (`--max-old-space-size=6144`) to ac
 the obfuscator's memory usage.
 
 **CI release builds** are triggered by running the release pipeline, which automatically
-creates and pushes the version tag. Artifacts for macOS (arm64/amd64), Windows (amd64/arm64), and
-Linux (amd64) are produced and named after the tag.
+creates and pushes the version tag. Artifacts for macOS (`arm64`/`amd64`), Windows
+(`amd64`/`arm64`), and Linux (`amd64`/`arm64`: AppImage, `.deb`, `.rpm`, and standalone
+binary with unified GPG-signed `checksums.txt`) are produced and named after the tag.
 
 ### Regenerating the Wails bindings
 
@@ -65,7 +66,7 @@ thaw/
 │   ├── config.yml                 # Wails v3 project metadata & dev_mode config
 │   ├── Taskfile.yml               # Shared frontend/icon/binding tasks
 │   ├── darwin/                    # macOS Info.plist, entitlements, Taskfile
-│   ├── linux/                     # Linux Taskfile
+│   ├── linux/                     # Linux Taskfile, nFPM (.deb/.rpm) config & lifecycle scripts
 │   └── windows/                   # Windows NSIS installer & Taskfile
 ├── internal/
 │   ├── ai/ai.go                   # AI provider HTTP clients (OpenAI, Google AI Studios, Ollama); inline completions; model listing and testing

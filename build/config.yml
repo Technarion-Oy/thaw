@@ -12,6 +12,14 @@ info:
   comments: "Snowflake Manager — Free Software (GNU GPL v3)"
   version: "0.10.0"
 
+# Desktop & OS integration hooks (consumed by platform packaging tasks —
+# build/windows/Taskfile.yml and build/linux/Taskfile.yml).
+# File associations (e.g. .sql) and custom URL protocols (thaw://) are wired
+# here in #1050 and flow into .desktop MimeType=, macOS Info.plist, and
+# Windows installer metadata.
+fileAssociations: []
+protocols: []
+
 dev_mode:
   root_path: .
   log_level: warn

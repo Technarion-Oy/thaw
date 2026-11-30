@@ -14,6 +14,7 @@ on:
       - "frontend/**"
       - "Taskfile.yml"
       - "build/**"
+      - "scripts/gen_linux_assets.go"
       - ".github/workflows/build-check.yml"
   pull_request:
     branches: [main]
@@ -24,6 +25,7 @@ on:
       - "frontend/**"
       - "Taskfile.yml"
       - "build/**"
+      - "scripts/gen_linux_assets.go"
       - ".github/workflows/build-check.yml"
   workflow_dispatch:
 
@@ -98,6 +100,14 @@ jobs:
         env:
           THAW_FAST_BUILD: "1"
           NODE_OPTIONS: --max-old-space-size=6144
+
+      - name: Verify Linux .deb and .rpm packaging
+        run: |
+          set -euo pipefail
+          wails3 task linux:create:deb ARCH=amd64
+          wails3 task linux:create:rpm ARCH=amd64
+          dpkg-deb -I build/bin/thaw-amd64.deb
+          dpkg-deb -c build/bin/thaw-amd64.deb
 
       # Runs here rather than in unit-tests.yml because this test needs the full
       # frontend toolchain: go + npm + an installed frontend/node_modules (all

@@ -78,6 +78,7 @@ THAW_E2E_BINARY=$PWD/build/bin/thaw-wails-e2e go test -tags wails_e2e -v -count=
   1. `internal/app/wails_e2e_guard.go` (`//go:build production && mcp`) fails compilation if both tags are ever combined.
   2. All platform Taskfiles (`build/*/Taskfile.yml`) compile non-dev builds with `-tags production`.
   3. `e2e/release_guard_test.go` (no build tag — runs in `go test ./...` and `e2e-smoke.yml`) scans every `.github/workflows/*.yml` (allowlisting only `e2e-smoke.yml`), asserts `build.yml`, `manual-release.yml`, and `macos-sign-test.yml` never pass `EXTRA_TAGS` or `DEV=true`, proves `go build -tags production,mcp ./internal/app` fails to compile, and enforces zero overlap between `e2e/` and `internal/mcp/`.
+  4. `e2e/linux_packaging_test.go` (no build tag — runs in `go test ./...`) verifies `scripts/gen_linux_assets.go` (`.desktop` entry, MIME-type wiring, resized hicolor PNGs, semver fallback), `build/linux/nfpm/nfpm.yaml` dependencies and lifecycle scripts, `build.yml` / `manual-release.yml` dual-arch (`amd64` + `arm64`) + unified GPG checksum invariants, and end-to-end `wails3 tool package` `.deb`/`.rpm` generation for both architectures.
 
 ## Generated-artifact guards
 
