@@ -16,32 +16,14 @@ import (
 	"testing"
 )
 
-// TestGenLinuxAssetsDefaultAndMimeTypes verifies that scripts/gen_linux_assets.go
-// produces a valid Desktop Entry Spec 1.0 file, resized hicolor PNG icons,
-// automatic MimeType entries for #1050 file associations / URL protocols, and
-// safe semver fallback for package versions.
-func TestGenLinuxAssetsDefaultAndMimeTypes(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go binary not found on PATH")
-	}
+// TestLinuxDesktopAndIcons validates the committed build/linux/thaw.desktop
+// entry and hicolor PNG icons.
+func TestLinuxDesktopAndIcons(t *testing.T) {
 	root := repoRoot(t)
-	outDir := t.TempDir()
 
-	cmd := exec.Command(
-		"go", "run", filepath.Join(root, "scripts", "gen_linux_assets.go"),
-		"-config", filepath.Join(root, "build", "config.yml"),
-		"-icon", filepath.Join(root, "build", "appicon.png"),
-		"-out-dir", outDir,
-		"-binary", "thaw",
-	)
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("gen_linux_assets failed: %v\n%s", err, out)
-	}
-
-	desktopBytes, err := os.ReadFile(filepath.Join(outDir, "thaw.desktop"))
+	desktopBytes, err := os.ReadFile(filepath.Join(root, "build", "linux", "thaw.desktop"))
 	if err != nil {
-		t.Fatalf("reading generated thaw.desktop: %v", err)
+		t.Fatalf("reading build/linux/thaw.desktop: %v", err)
 	}
 	desktop := string(desktopBytes)
 	for _, want := range []string{
@@ -56,18 +38,15 @@ func TestGenLinuxAssetsDefaultAndMimeTypes(t *testing.T) {
 		"StartupWMClass=thaw\n",
 	} {
 		if !strings.Contains(desktop, want) {
-			t.Errorf("thaw.desktop missing %q:\n%s", want, desktop)
+			t.Errorf("build/linux/thaw.desktop missing %q:\n%s", want, desktop)
 		}
-	}
-	if strings.Contains(desktop, "MimeType=") {
-		t.Errorf("thaw.desktop should omit MimeType= when fileAssociations and protocols are empty:\n%s", desktop)
 	}
 
 	for _, size := range []int{128, 256, 512} {
-		iconPath := filepath.Join(outDir, "icons", strconv.Itoa(size)+"x"+strconv.Itoa(size), "thaw.png")
+		iconPath := filepath.Join(root, "build", "linux", "icons", strconv.Itoa(size)+"x"+strconv.Itoa(size), "thaw.png")
 		f, err := os.Open(iconPath)
 		if err != nil {
-			t.Fatalf("opening generated %dx%d icon: %v", size, size, err)
+			t.Fatalf("opening %dx%d icon: %v", size, size, err)
 		}
 		cfg, err := png.DecodeConfig(f)
 		_ = f.Close()
@@ -78,81 +57,59 @@ func TestGenLinuxAssetsDefaultAndMimeTypes(t *testing.T) {
 			t.Errorf("%s dimensions = %dx%d, want %dx%d", iconPath, cfg.Width, cfg.Height, size, size)
 		}
 	}
+}
 
-	// Verify #1050 readiness: fileAssociations + protocols flow into MimeType=.
-	customDir := t.TempDir()
-	customConfig := filepath.Join(customDir, "config.yml")
-	customYAML := `version: '3'
-info:
-  productName: "Thaw"
-  description: "Snowflake Manager"
-  version: "1.4.2"
-fileAssociations:
-  - ext: sql
-    name: SQL File
-    mimeType: application/sql
-  - ext: ipynb
-    name: Notebook
-    mimeType: application/x-ipynb+json
-protocols:
-  - scheme: thaw
-    description: Thaw Deep Link
-`
-	if err := os.WriteFile(customConfig, []byte(customYAML), 0o600); err != nil {
-		t.Fatalf("writing custom config.yml: %v", err)
+// TestResolveLinuxVersion verifies scripts/resolve-linux-version.sh handles
+// semver values, branch fallbacks when non-strict, and fail-closed errors on
+// non-X.Y.Z tags when strict=true.
+func TestResolveLinuxVersion(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not found on PATH")
 	}
-	mimeOut := filepath.Join(customDir, "out")
-	cmd = exec.Command(
-		"go", "run", filepath.Join(root, "scripts", "gen_linux_assets.go"),
-		"-config", customConfig,
-		"-icon", filepath.Join(root, "build", "appicon.png"),
-		"-out-dir", mimeOut,
-		"-binary", "thaw",
-	)
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("gen_linux_assets (custom config) failed: %v\n%s", err, out)
-	}
-	mimeDesktop, err := os.ReadFile(filepath.Join(mimeOut, "thaw.desktop"))
-	if err != nil {
-		t.Fatalf("reading custom thaw.desktop: %v", err)
-	}
-	wantMime := "MimeType=application/sql;application/x-ipynb+json;x-scheme-handler/thaw;\n"
-	if !strings.Contains(string(mimeDesktop), wantMime) {
-		t.Errorf("custom thaw.desktop missing %q:\n%s", wantMime, mimeDesktop)
+	root := repoRoot(t)
+	script := filepath.Join(root, "scripts", "resolve-linux-version.sh")
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(cfgPath, []byte("version: '3'\ninfo:\n  version: \"1.4.2\"\n"), 0o600); err != nil {
+		t.Fatalf("writing temp config.yml: %v", err)
 	}
 
-	// Verify -print-version resolution (semver override vs branch-name fallback).
 	for _, tc := range []struct {
-		arg  string
-		want string
+		ver     string
+		strict  string
+		want    string
+		wantErr bool
 	}{
-		{arg: "2.3.4", want: "2.3.4"},
-		{arg: "v2.3.4", want: "2.3.4"},
-		{arg: "feat-linux-packages-arm64", want: "1.4.2"},
-		{arg: "", want: "1.4.2"},
+		{ver: "2.3.4", strict: "false", want: "2.3.4"},
+		{ver: "v2.3.4", strict: "true", want: "2.3.4"},
+		{ver: "feat-linux-packages-arm64", strict: "false", want: "1.4.2"},
+		{ver: "", strict: "false", want: "1.4.2"},
+		{ver: "1.2.0-rc.1", strict: "true", wantErr: true},
+		{ver: "feat-linux-packages-arm64", strict: "true", wantErr: true},
+		{ver: "", strict: "true", wantErr: true},
 	} {
-		vCmd := exec.Command(
-			"go", "run", filepath.Join(root, "scripts", "gen_linux_assets.go"),
-			"-config", customConfig,
-			"-print-version",
-			"-version", tc.arg,
-		)
-		vCmd.Dir = root
-		out, err := vCmd.CombinedOutput()
+		cmd := exec.Command("sh", script, tc.ver, tc.strict, cfgPath)
+		out, err := cmd.CombinedOutput()
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("resolve-linux-version(%q, strict=%s) succeeded with %q, want error", tc.ver, tc.strict, strings.TrimSpace(string(out)))
+			}
+			continue
+		}
 		if err != nil {
-			t.Fatalf("gen_linux_assets -print-version -version %q failed: %v\n%s", tc.arg, err, out)
+			t.Errorf("resolve-linux-version(%q, strict=%s) failed: %v\n%s", tc.ver, tc.strict, err, out)
+			continue
 		}
 		if got := strings.TrimSpace(string(out)); got != tc.want {
-			t.Errorf("-print-version -version %q = %q, want %q", tc.arg, got, tc.want)
+			t.Errorf("resolve-linux-version(%q, strict=%s) = %q, want %q", tc.ver, tc.strict, got, tc.want)
 		}
 	}
 }
 
-// TestLinuxNFPMConfigAndScripts validates build/linux/nfpm/nfpm.yaml and its
-// lifecycle scripts so package dependencies, license, and install paths cannot
-// silently regress.
-func TestLinuxNFPMConfigAndScripts(t *testing.T) {
+// TestLinuxNFPMConfigAndTaskfileInvariants validates build/linux/nfpm/nfpm.yaml,
+// its lifecycle scripts, and pinned SHA-256 linuxdeploy usage in
+// build/linux/Taskfile.yml.
+func TestLinuxNFPMConfigAndTaskfileInvariants(t *testing.T) {
 	root := repoRoot(t)
 	nfpmBytes, err := os.ReadFile(filepath.Join(root, "build", "linux", "nfpm", "nfpm.yaml"))
 	if err != nil {
@@ -183,6 +140,25 @@ func TestLinuxNFPMConfigAndScripts(t *testing.T) {
 		}
 	}
 
+	taskBytes, err := os.ReadFile(filepath.Join(root, "build", "linux", "Taskfile.yml"))
+	if err != nil {
+		t.Fatalf("reading build/linux/Taskfile.yml: %v", err)
+	}
+	task := stripYAMLComments(string(taskBytes))
+	for _, want := range []string{
+		"LINUXDEPLOY_VERSION:",
+		"LINUXDEPLOY_SHA256_X86_64:",
+		"LINUXDEPLOY_SHA256_AARCH64:",
+		"sha256sum -c -",
+	} {
+		if !strings.Contains(task, want) {
+			t.Errorf("build/linux/Taskfile.yml missing pinned linuxdeploy verification %q", want)
+		}
+	}
+	if strings.Contains(task, "/download/continuous/") {
+		t.Errorf("build/linux/Taskfile.yml must not download unpinned continuous linuxdeploy")
+	}
+
 	for _, script := range []string{"postinstall.sh", "postremove.sh"} {
 		path := filepath.Join(root, "build", "linux", "nfpm", "scripts", script)
 		info, err := os.Stat(path)
@@ -203,9 +179,9 @@ func TestLinuxNFPMConfigAndScripts(t *testing.T) {
 }
 
 // TestLinuxPackageWorkflowInvariants verifies that both build.yml and
-// manual-release.yml build linux/amd64 and linux/arm64 packages and aggregate
-// GPG-signed checksums in a single post-build job (preventing amd64/arm64 races
-// on checksums.txt).
+// manual-release.yml build linux/amd64 and linux/arm64 packages, enforce
+// STRICT_VERSION on release/tag builds, and aggregate GPG-signed checksums in
+// a dedicated post-build job gated on !cancelled().
 func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 	root := repoRoot(t)
 	for _, rel := range []string{
@@ -220,9 +196,11 @@ func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 		for _, want := range []string{
 			"ubuntu-24.04-arm",
 			"wails3 task linux:package",
+			"STRICT_VERSION=",
 			"desktop-file-validate build/linux/thaw.desktop",
 			"linux-checksums-${{ matrix.arch }}",
 			"checksums:",
+			"!cancelled()",
 			"checksums-linux-amd64.txt",
 			"checksums-linux-arm64.txt",
 			"gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt",
@@ -246,9 +224,6 @@ func TestLinuxDebAndRpmPackaging(t *testing.T) {
 	if _, err := exec.LookPath("wails3"); err != nil {
 		t.Skip("wails3 CLI not found on PATH")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go binary not found on PATH")
-	}
 
 	root := repoRoot(t)
 	work := t.TempDir()
@@ -258,29 +233,29 @@ func TestLinuxDebAndRpmPackaging(t *testing.T) {
 	for _, dir := range []string{
 		filepath.Join(work, "build", "bin"),
 		filepath.Join(work, "build", "linux", "nfpm", "scripts"),
+		filepath.Join(work, "build", "linux", "icons", "128x128"),
+		filepath.Join(work, "build", "linux", "icons", "256x256"),
+		filepath.Join(work, "build", "linux", "icons", "512x512"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
 	copyTestFile(t, filepath.Join(root, "LICENSE"), filepath.Join(work, "LICENSE"), 0o644)
+	copyTestFile(t, filepath.Join(root, "build", "linux", "thaw.desktop"), filepath.Join(work, "build", "linux", "thaw.desktop"), 0o644)
 	copyTestFile(t, filepath.Join(root, "build", "linux", "nfpm", "nfpm.yaml"), filepath.Join(work, "build", "linux", "nfpm", "nfpm.yaml"), 0o644)
 	copyTestFile(t, filepath.Join(root, "build", "linux", "nfpm", "scripts", "postinstall.sh"), filepath.Join(work, "build", "linux", "nfpm", "scripts", "postinstall.sh"), 0o755)
 	copyTestFile(t, filepath.Join(root, "build", "linux", "nfpm", "scripts", "postremove.sh"), filepath.Join(work, "build", "linux", "nfpm", "scripts", "postremove.sh"), 0o755)
+	for _, size := range []string{"128x128", "256x256", "512x512"} {
+		copyTestFile(
+			t,
+			filepath.Join(root, "build", "linux", "icons", size, "thaw.png"),
+			filepath.Join(work, "build", "linux", "icons", size, "thaw.png"),
+			0o644,
+		)
+	}
 	if err := os.WriteFile(filepath.Join(work, "build", "bin", "thaw"), []byte("#!/bin/sh\necho thaw\n"), 0o755); err != nil {
 		t.Fatalf("writing dummy binary: %v", err)
-	}
-
-	genCmd := exec.Command(
-		"go", "run", filepath.Join(root, "scripts", "gen_linux_assets.go"),
-		"-config", filepath.Join(root, "build", "config.yml"),
-		"-icon", filepath.Join(root, "build", "appicon.png"),
-		"-out-dir", filepath.Join(work, "build", "linux"),
-		"-binary", "thaw",
-	)
-	genCmd.Dir = root
-	if out, err := genCmd.CombinedOutput(); err != nil {
-		t.Fatalf("gen_linux_assets failed: %v\n%s", err, out)
 	}
 
 	for _, arch := range []string{"amd64", "arm64"} {

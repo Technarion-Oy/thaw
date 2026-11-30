@@ -3,12 +3,15 @@ version: '3'
 includes:
   common: ../Taskfile.yml
 
-tasks:
-  generate:assets:
-    summary: Generates build/linux/thaw.desktop and hicolor PNG icons from build/config.yml and build/appicon.png
-    cmds:
-      - go run scripts/gen_linux_assets.go -config build/config.yml -icon build/appicon.png -out-dir build/linux -binary "{{.APP_NAME}}"
+vars:
+  # Pinned linuxdeploy release so `wails3 generate appimage` never downloads the
+  # rolling `continuous` binary. Update version and both SHA-256 hashes together
+  # from https://github.com/linuxdeploy/linuxdeploy/releases.
+  LINUXDEPLOY_VERSION: "1-alpha-20251107-1"
+  LINUXDEPLOY_SHA256_X86_64: "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d"
+  LINUXDEPLOY_SHA256_AARCH64: "620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff"
 
+tasks:
   build:
     summary: Builds the Linux binary (GTK4 + WebKitGTK 6.0)
     deps:
@@ -30,26 +33,43 @@ tasks:
 
   create:appimage:
     summary: Packages an existing build/bin/thaw into a self-contained AppImage bundling GTK4 and WebKitGTK 6.0
-    deps:
-      - task: generate:assets
     preconditions:
       - sh: 'test -f "{{.BIN_DIR}}/{{.APP_NAME}}"'
         msg: 'Linux binary not found at {{.BIN_DIR}}/{{.APP_NAME}}. Run `wails3 task linux:build` first.'
     cmds:
-      - rm -rf build/linux/appimage/build
-      - mkdir -p build/linux/appimage/build
+      - |
+        set -eu
+        APPIMAGE_ARCH="{{.APPIMAGE_ARCH}}"
+        EXPECTED_SHA="{{.LINUXDEPLOY_SHA256}}"
+        CACHE_DIR="build/linux/appimage/cache"
+        BUILD_DIR="build/linux/appimage/build"
+        BIN_NAME="linuxdeploy-${APPIMAGE_ARCH}.AppImage"
+        CACHED="${CACHE_DIR}/${BIN_NAME}"
+        URL="https://github.com/linuxdeploy/linuxdeploy/releases/download/{{.LINUXDEPLOY_VERSION}}/${BIN_NAME}"
+
+        mkdir -p "${CACHE_DIR}"
+        if [ ! -f "${CACHED}" ] || ! printf '%s  %s\n' "${EXPECTED_SHA}" "${CACHED}" | sha256sum -c - >/dev/null 2>&1; then
+          curl -fsSL -o "${CACHED}.tmp" "${URL}"
+          printf '%s  %s\n' "${EXPECTED_SHA}" "${CACHED}.tmp" | sha256sum -c -
+          mv -f "${CACHED}.tmp" "${CACHED}"
+        fi
+        chmod 0755 "${CACHED}"
+
+        rm -rf "${BUILD_DIR}"
+        mkdir -p "${BUILD_DIR}"
+        cp "${CACHED}" "${BUILD_DIR}/${BIN_NAME}"
+        chmod 0755 "${BUILD_DIR}/${BIN_NAME}"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "build/linux/appimage/{{.APP_NAME}}"
       - chmod 0755 "build/linux/appimage/{{.APP_NAME}}"
       - cp "build/linux/icons/512x512/{{.APP_NAME}}.png" "build/linux/appimage/{{.APP_NAME}}.png"
       - wails3 generate appimage -binary "build/linux/appimage/{{.APP_NAME}}" -icon "build/linux/appimage/{{.APP_NAME}}.png" -desktopfile "build/linux/{{.APP_NAME}}.desktop" -outputdir "{{.BIN_DIR}}" -builddir "build/linux/appimage/build"
-    env:
-      # Ensure linuxdeploy discovers linuxdeploy-plugin-gtk.sh written into builddir.
-      PATH: '{{.ROOT_DIR}}/build/linux/appimage/build:{{env "PATH"}}'
+    vars:
+      TARGET_ARCH: '{{.ARCH | default ARCH}}'
+      APPIMAGE_ARCH: '{{if eq .TARGET_ARCH "arm64"}}aarch64{{else}}x86_64{{end}}'
+      LINUXDEPLOY_SHA256: '{{if eq .TARGET_ARCH "arm64"}}{{.LINUXDEPLOY_SHA256_AARCH64}}{{else}}{{.LINUXDEPLOY_SHA256_X86_64}}{{end}}'
 
   create:deb:
     summary: Packages an existing build/bin/thaw into a Debian/Ubuntu .deb package
-    deps:
-      - task: generate:assets
     preconditions:
       - sh: 'test -f "{{.BIN_DIR}}/{{.APP_NAME}}"'
         msg: 'Linux binary not found at {{.BIN_DIR}}/{{.APP_NAME}}. Run `wails3 task linux:build` first.'
@@ -58,15 +78,13 @@ tasks:
     vars:
       TARGET_ARCH: '{{.ARCH | default ARCH}}'
       PKG_VERSION:
-        sh: go run scripts/gen_linux_assets.go -config build/config.yml -print-version -version "{{.VERSION}}"
+        sh: sh scripts/resolve-linux-version.sh "{{.VERSION}}" "{{.STRICT_VERSION | default "false"}}" build/config.yml
     env:
       GOARCH: '{{.TARGET_ARCH}}'
       PKG_VERSION: '{{.PKG_VERSION}}'
 
   create:rpm:
     summary: Packages an existing build/bin/thaw into a Fedora/RHEL .rpm package
-    deps:
-      - task: generate:assets
     preconditions:
       - sh: 'test -f "{{.BIN_DIR}}/{{.APP_NAME}}"'
         msg: 'Linux binary not found at {{.BIN_DIR}}/{{.APP_NAME}}. Run `wails3 task linux:build` first.'
@@ -75,7 +93,7 @@ tasks:
     vars:
       TARGET_ARCH: '{{.ARCH | default ARCH}}'
       PKG_VERSION:
-        sh: go run scripts/gen_linux_assets.go -config build/config.yml -print-version -version "{{.VERSION}}"
+        sh: sh scripts/resolve-linux-version.sh "{{.VERSION}}" "{{.STRICT_VERSION | default "false"}}" build/config.yml
     env:
       GOARCH: '{{.TARGET_ARCH}}'
       PKG_VERSION: '{{.PKG_VERSION}}'
@@ -90,14 +108,18 @@ tasks:
           VERSION: '{{.VERSION}}'
           EXTRA_TAGS: '{{.EXTRA_TAGS}}'
       - task: create:appimage
+        vars:
+          ARCH: '{{.ARCH}}'
       - task: create:deb
         vars:
           ARCH: '{{.ARCH}}'
           VERSION: '{{.VERSION}}'
+          STRICT_VERSION: '{{.STRICT_VERSION}}'
       - task: create:rpm
         vars:
           ARCH: '{{.ARCH}}'
           VERSION: '{{.VERSION}}'
+          STRICT_VERSION: '{{.STRICT_VERSION}}'
 
   run:
     summary: Launches the built Linux binary

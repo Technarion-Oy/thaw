@@ -14,7 +14,7 @@ on:
       - "frontend/**"
       - "Taskfile.yml"
       - "build/**"
-      - "scripts/gen_linux_assets.go"
+      - "scripts/resolve-linux-version.sh"
       - ".github/workflows/build-check.yml"
   pull_request:
     branches: [main]
@@ -25,7 +25,7 @@ on:
       - "frontend/**"
       - "Taskfile.yml"
       - "build/**"
-      - "scripts/gen_linux_assets.go"
+      - "scripts/resolve-linux-version.sh"
       - ".github/workflows/build-check.yml"
   workflow_dispatch:
 

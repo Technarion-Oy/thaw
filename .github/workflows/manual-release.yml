@@ -164,7 +164,7 @@ jobs:
 
       - name: Build & Package (Linux)
         if: matrix.platform == 'linux'
-        run: wails3 task linux:package ARCH=${{ matrix.arch }} VERSION=${{ needs.release.outputs.version }}
+        run: wails3 task linux:package ARCH=${{ matrix.arch }} VERSION=${{ needs.release.outputs.version }} STRICT_VERSION=true
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
@@ -438,7 +438,9 @@ jobs:
   checksums:
     name: Sign Linux checksums
     needs: [release, build]
-    if: ${{ needs.release.outputs.published == 'true' }}
+    # Run even if a macOS/Windows leg fails so Linux artifacts still receive
+    # signed checksums; missing Linux fragments still fail the check below.
+    if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
