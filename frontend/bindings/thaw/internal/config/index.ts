@@ -13,5 +13,6 @@ export type {
     NotificationConfig,
     PipRegistryConfig,
     PipRegistryCredential,
-    SessionConfig
+    SessionConfig,
+    SystemTrayConfig
 } from "./models.js";

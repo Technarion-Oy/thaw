@@ -42,6 +42,7 @@ var registeredEventSamples = map[string]any{
 	"menu:logging-preferences":     nil,
 	"menu:file-watching":           nil,
 	"menu:notifications":           nil,
+	"menu:system-tray":             nil,
 	"menu:feature-flags":           nil,
 	"menu:code-snippets":           nil,
 	"menu:tag-management":          nil,
@@ -87,6 +88,7 @@ var registeredEventSamples = map[string]any{
 	"app:open-file":         OpenFilePayload{Path: "/tmp/query.sql"},
 	"app:deep-link":         DeepLinkAction{Route: DeepLinkRouteObject, Kind: "TABLE", Database: "DB", Schema: "PUBLIC", Name: "ORDERS"},
 	"notification:activate": NotificationActivatePayload{Kind: string(WorkKindQuery), TabID: "tab-1"},
+	"tray:open-connect":     TrayOpenConnectPayload{ProfileName: "dev"},
 
 	// MFA events
 	"mfa:enable-caching-hint": nil,

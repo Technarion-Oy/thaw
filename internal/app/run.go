@@ -21,13 +21,14 @@ import (
 // Run is the application entry point. It initializes crash reporting, restores
 // the persisted window state, builds the native menu, and hands control to the
 // Wails v3 runtime. The embedded frontend assets, third-party license notices,
-// and license text are passed in from the root package because //go:embed paths
-// cannot reference parent directories.
-func Run(assets embed.FS, thirdPartyNotices, licenseText string) error {
+// license text, and system tray icons are passed in from the root package
+// because //go:embed paths cannot reference parent directories.
+func Run(assets embed.FS, thirdPartyNotices, licenseText string, trayIcons TrayIcons) error {
 	crashreport.Init(version.Version)
 	defer crashreport.Recover()
 
 	app := NewApp(thirdPartyNotices, licenseText)
+	app.trayIcons = trayIcons
 
 	winW, winH := 1400, 900
 	if saved, ok := session.LoadWindowStateFor(MainWindowID); ok {

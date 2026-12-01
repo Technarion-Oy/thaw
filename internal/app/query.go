@@ -331,6 +331,7 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		ts.queryErr = err
 		ts.queryMu.Unlock()
 		close(done)
+		s.app.notifyTrayStateChanged()
 
 		canceled := ctx.Err() != nil || errors.Is(err, context.Canceled)
 		work.Finish(WorkOutcome{
@@ -370,6 +371,7 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 	}
 	ts.queryDone = done
 	ts.queryMu.Unlock()
+	s.app.notifyTrayStateChanged()
 
 	logger.L.Info("query started", "queryID", queryID)
 	return queryID, nil
@@ -402,6 +404,7 @@ func (s *QueryService) CancelQuery(tabId string) {
 			}
 		}()
 	}
+	s.app.notifyTrayStateChanged()
 }
 
 // WaitForQueryResult blocks until the query submitted by StartQuery for tabId
@@ -462,6 +465,7 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 			if stuckWork != nil {
 				stuckWork.Finish(WorkOutcome{Canceled: true})
 			}
+			s.app.notifyTrayStateChanged()
 			// Update log entry for the stuck-canceled query.
 			if stuckLogID > 0 {
 				durationMs := time.Since(stuckLogStart).Milliseconds()
@@ -504,6 +508,7 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 	ts.queryLogEntryID = 0
 	ts.queryWorkHandle = nil
 	ts.queryMu.Unlock()
+	s.app.notifyTrayStateChanged()
 
 	if result != nil && queryID != "" {
 		result.QueryID = queryID

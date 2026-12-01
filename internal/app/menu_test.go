@@ -126,7 +126,7 @@ func TestOfflineItemsAlwaysEnabled(t *testing.T) {
 	disabled, _ := collectDisabled(buildMenu(app))
 
 	for _, label := range []string{
-		"Open File…", "Save", "Editor Preferences…", "Notifications…", "Code Snippets…",
+		"Open File…", "Save", "Editor Preferences…", "Notifications…", "System Tray…", "Code Snippets…",
 		"Export Path Format…", "Git Operations…", "New Terminal",
 		"Check Environment…", "Setup Environment…", "Notebook Preferences…",
 		"Function Catalog…", "About Thaw…",

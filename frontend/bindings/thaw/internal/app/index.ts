@@ -53,6 +53,8 @@ export type {
     QueryStatementQIDPayload,
     QueryStatementStartPayload,
     ReattachRequest,
+    SystemTrayStatus,
+    TrayOpenConnectPayload,
     WindowInfo,
     WindowOpenSQLPayload,
     WindowReattachPayload

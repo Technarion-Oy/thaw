@@ -40,6 +40,7 @@ func init() {
 	application.RegisterEvent[application.Void]("menu:logging-preferences")
 	application.RegisterEvent[application.Void]("menu:file-watching")
 	application.RegisterEvent[application.Void]("menu:notifications")
+	application.RegisterEvent[application.Void]("menu:system-tray")
 	application.RegisterEvent[application.Void]("menu:feature-flags")
 	application.RegisterEvent[application.Void]("menu:code-snippets")
 	application.RegisterEvent[application.Void]("menu:tag-management")
@@ -85,6 +86,7 @@ func init() {
 	application.RegisterEvent[OpenFilePayload]("app:open-file")
 	application.RegisterEvent[DeepLinkAction]("app:deep-link")
 	application.RegisterEvent[NotificationActivatePayload]("notification:activate")
+	application.RegisterEvent[TrayOpenConnectPayload]("tray:open-connect")
 
 	// ── MFA interactive re-auth & hints (app.go, mfaprompt.go) ───────────────
 	application.RegisterEvent[application.Void]("mfa:enable-caching-hint")

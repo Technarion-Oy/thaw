@@ -274,6 +274,11 @@ export const MenuSnowparkSetup = "menu:snowpark-setup";
 export const MenuStreamlitTemplate = "menu:streamlit-template";
 
 /**
+ * Name of the custom event "menu:system-tray".
+ */
+export const MenuSystemTray = "menu:system-tray";
+
+/**
  * Name of the custom event "menu:tag-management".
  */
 export const MenuTagManagement = "menu:tag-management";
@@ -392,6 +397,11 @@ export const TerminalData = "terminal:data";
  * Name of the custom event "terminal:exit".
  */
 export const TerminalExit = "terminal:exit";
+
+/**
+ * Name of the custom event "tray:open-connect".
+ */
+export const TrayOpenConnect = "tray:open-connect";
 
 /**
  * Name of the custom event "update:available".

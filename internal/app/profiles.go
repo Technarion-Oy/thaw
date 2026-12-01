@@ -58,7 +58,11 @@ func (s *ConnectionService) SaveProfile(profile sfconfig.Connection) error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.SaveProfile(p, profile)
+	if err := sfconfig.SaveProfile(p, profile); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // RenameProfile renames an existing connection profile. If the old name was the
@@ -68,7 +72,11 @@ func (s *ConnectionService) RenameProfile(oldName, newName string) error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.RenameProfile(p, oldName, newName)
+	if err := sfconfig.RenameProfile(p, oldName, newName); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // DeleteProfile removes a named connection profile from the Snowflake CLI
@@ -78,7 +86,11 @@ func (s *ConnectionService) DeleteProfile(name string) error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.DeleteProfile(p, name)
+	if err := sfconfig.DeleteProfile(p, name); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // CloneProfile duplicates an existing profile under a new name.
@@ -87,7 +99,11 @@ func (s *ConnectionService) CloneProfile(sourceName, newName string) error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.CloneProfile(p, sourceName, newName)
+	if err := sfconfig.CloneProfile(p, sourceName, newName); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // SetDefaultProfile sets the default_connection_name in the Snowflake CLI
@@ -97,7 +113,11 @@ func (s *ConnectionService) SetDefaultProfile(name string) error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.SetDefaultProfile(p, name)
+	if err := sfconfig.SetDefaultProfile(p, name); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // ClearDefaultProfile removes the default_connection_name value in the
@@ -107,7 +127,11 @@ func (s *ConnectionService) ClearDefaultProfile() error {
 	if err != nil {
 		return err
 	}
-	return sfconfig.ClearDefaultProfile(p)
+	if err := sfconfig.ClearDefaultProfile(p); err != nil {
+		return err
+	}
+	s.app.notifyTrayStateChanged()
+	return nil
 }
 
 // PickSnowflakeCLIConfigPath opens a native file dialog to select a new
@@ -150,5 +174,6 @@ func (s *ConnectionService) PickSnowflakeCLIConfigPath() (string, error) {
 	}); err != nil {
 		return "", err
 	}
+	s.app.notifyTrayStateChanged()
 	return path, nil
 }

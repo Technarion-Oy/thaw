@@ -30,13 +30,30 @@ var thirdPartyNotices string
 //go:embed LICENSE
 var licenseText string
 
+// System tray icon PNGs embedded here because //go:embed cannot reference
+// parent directories from internal/app.
+//
+//go:embed build/tray_template.png
+var trayTemplateIcon []byte
+
+//go:embed build/tray_light.png
+var trayLightIcon []byte
+
+//go:embed build/tray_dark.png
+var trayDarkIcon []byte
+
 // main is the application entry point. The embedded frontend assets, third-party
-// notices, and license text are passed to app.Run, which wires up crash
-// reporting, the native menu, and the Wails runtime. The //go:embed directives
-// must live in the root package because their paths cannot reference parent
-// directories.
+// notices, license text, and tray icons are passed to app.Run, which wires up
+// crash reporting, the native menu, and the Wails runtime. The //go:embed
+// directives must live in the root package because their paths cannot reference
+// parent directories.
 func main() {
-	if err := app.Run(assets, thirdPartyNotices, licenseText); err != nil {
+	trayIcons := app.TrayIcons{
+		Template: trayTemplateIcon,
+		Light:    trayLightIcon,
+		Dark:     trayDarkIcon,
+	}
+	if err := app.Run(assets, thirdPartyNotices, licenseText, trayIcons); err != nil {
 		panic(err)
 	}
 }

@@ -88,6 +88,7 @@ func (s *ConnectionService) CloseTabSession(tabId string) {
 		go ts.client.Close() //nolint:errcheck
 	}
 	s.app.evictedContexts.Delete(tabId)
+	s.app.notifyTrayStateChanged()
 }
 
 // Connect opens a Snowflake connection with the provided parameters.
@@ -143,6 +144,7 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 		Connected: true,
 		Params:    sanitizeConnectParams(&params),
 	})
+	s.app.notifyTrayConnectionChanged(true)
 
 	logger.L.Info("connected", "account", params.Account, "user", params.User)
 
@@ -236,6 +238,7 @@ func (s *ConnectionService) Disconnect() error {
 	}
 	// Broadcast disconnection so secondary windows immediately clear connection state.
 	s.app.emit("connection:changed", ConnectionChangedPayload{Connected: false})
+	s.app.notifyTrayConnectionChanged(false)
 
 	if client == nil {
 		return nil

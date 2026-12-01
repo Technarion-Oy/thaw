@@ -418,3 +418,13 @@ export interface SessionConfig {
     "initMode": string;
     "idleTimeoutMinutes": number;
 }
+
+/**
+ * SystemTrayConfig holds user preferences for the optional OS system tray
+ * (macOS menu bar / Windows taskbar / Linux StatusNotifierItem) icon and
+ * quick-actions menu. Off by default (opt-in) so Thaw never adds an unwanted
+ * tray icon without user consent.
+ */
+export interface SystemTrayConfig {
+    "enabled": boolean;
+}

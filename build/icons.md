@@ -13,6 +13,16 @@ change the icon, replace `appicon.png` and rebuild.
 
 Neither `build/darwin/icons.icns` nor `build/windows/icon.ico` is committed to git; the resized Linux `hicolor` PNGs are committed under `build/linux/icons/`.
 
+## System Tray Icons
+
+The opt-in system tray / menu-bar icon embeds three monochrome PNGs derived from the `build/appicon.png` emblem (embedded by `main.go` and passed to `app.Run`):
+
+| File | Size | Platform & usage |
+|---|---|---|
+| `build/tray_template.png` | 44 × 44 px (`@2x`) | macOS menu bar template icon (black + alpha; AppKit automatically adapts to light/dark menu bars and vibrancy) |
+| `build/tray_light.png` | 32 × 32 px | Windows light taskbar (dark charcoal glyph on transparent background) |
+| `build/tray_dark.png` | 32 × 32 px | Windows dark taskbar & Linux StatusNotifierItem panels (white glyph on transparent background) |
+
 ## Credit
 
 The source artwork (`build/appicon.png`) was generated with

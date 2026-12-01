@@ -170,6 +170,21 @@ export function GetSystemRAMGB(): $CancellablePromise<number> {
 }
 
 /**
+ * GetSystemTrayConfig returns the persisted opt-in system tray preference.
+ */
+export function GetSystemTrayConfig(): $CancellablePromise<config$0.SystemTrayConfig> {
+    return $Call.ByID(3180086520);
+}
+
+/**
+ * GetSystemTrayStatus returns live OS system tray availability and whether the
+ * tray icon is currently active.
+ */
+export function GetSystemTrayStatus(): $CancellablePromise<$models.SystemTrayStatus> {
+    return $Call.ByID(1452304848);
+}
+
+/**
  * RequestNotificationPermission prompts the OS for notification permission (on
  * macOS when not yet determined) and returns the updated NotificationStatus.
  */
@@ -252,6 +267,14 @@ export function SaveNotificationConfig(nc: config$0.NotificationConfig): $Cancel
  */
 export function SaveSessionConfig(sc: config$0.SessionConfig): $CancellablePromise<void> {
     return $Call.ByID(735746086, sc);
+}
+
+/**
+ * SaveSystemTrayConfig persists the system tray preference and toggles the OS
+ * system tray icon live without requiring a restart.
+ */
+export function SaveSystemTrayConfig(tc: config$0.SystemTrayConfig): $CancellablePromise<void> {
+    return $Call.ByID(155118751, tc);
 }
 
 /**

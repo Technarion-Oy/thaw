@@ -248,6 +248,26 @@ export interface ReattachRequest {
 }
 
 /**
+ * SystemTrayStatus describes live OS system tray availability and active state
+ * for the System Tray settings UI.
+ */
+export interface SystemTrayStatus {
+    "available": boolean;
+    "active": boolean;
+    "unavailableReason": string;
+}
+
+/**
+ * TrayOpenConnectPayload is emitted as "tray:open-connect" to the active
+ * workspace window when the user selects Open Connection Dialog… or clicks a
+ * Snowflake CLI profile that needs interactive credentials or error recovery.
+ */
+export interface TrayOpenConnectPayload {
+    "profileName"?: string;
+    "error"?: string;
+}
+
+/**
  * WindowInfo is the IPC-safe summary of a managed native window.
  */
 export interface WindowInfo {
