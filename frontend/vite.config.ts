@@ -288,6 +288,12 @@ export default defineConfig({
   },
 
   server: {
+    // Force IPv4 loopback: Wails v3's ExternalAssetHandler explicitly dials
+    // `tcp4` (127.0.0.1) when FRONTEND_DEVSERVER_URL uses `localhost`, whereas
+    // Node 17+ / Vite binds `localhost` to IPv6 `[::1]` only on macOS/Linux,
+    // causing `dial tcp4 127.0.0.1:9245: connect: connection refused` and a
+    // blank white window under `wails3 dev`.
+    host: "127.0.0.1",
     watch: {
       // Wails regenerates bindings during dev-mode startup; ignore them so
       // Vite doesn't trigger a full page reload when bindings are written.
