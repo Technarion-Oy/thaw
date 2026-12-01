@@ -134,9 +134,10 @@ type trayController struct {
 	connectingProfile string
 	activeProfile     string
 
-	profilesLoaded  bool
-	profilesVersion uint64
-	cachedProfiles  sfconfig.Config
+	profilesLoaded     bool
+	profilesInvalidGen uint64
+	profilesVersion    uint64
+	cachedProfiles     sfconfig.Config
 
 	desiredGen   uint64
 	appliedGen   uint64
@@ -287,6 +288,7 @@ func (c *trayController) notifyStateChanged() {
 func (c *trayController) invalidateProfiles() {
 	c.mu.Lock()
 	c.profilesLoaded = false
+	c.profilesInvalidGen++
 	needed := !c.shutdownDone && c.started && (c.cfg.Enabled || c.active)
 	c.mu.Unlock()
 	if needed {
@@ -294,14 +296,15 @@ func (c *trayController) invalidateProfiles() {
 	}
 }
 
-// onConnectionChanged updates the tracked active profile name when the shared
-// connection disconnects (or connects outside the tray) and triggers a refresh.
-func (c *trayController) onConnectionChanged(connected bool) {
-	if !connected {
-		c.mu.Lock()
-		c.activeProfile = ""
-		c.mu.Unlock()
-	}
+// onConnectionChanged clears any previously tracked tray-selected profile name
+// on both connect and disconnect (so switching to a different account through
+// ConnectModal never leaves a stale profile checked in the tray) and triggers a
+// refresh. When a connection is initiated via trayController.handleSelectProfile,
+// it re-assigns activeProfile right after doConnect returns.
+func (c *trayController) onConnectionChanged(_ bool) {
+	c.mu.Lock()
+	c.activeProfile = ""
+	c.mu.Unlock()
 	c.notifyStateChanged()
 }
 
@@ -364,6 +367,7 @@ func (c *trayController) worker() {
 		c.mu.Lock()
 		c.active = false
 		c.profilesLoaded = false
+		c.profilesInvalidGen++
 		c.mu.Unlock()
 	}
 
@@ -650,6 +654,7 @@ func (c *trayController) loadProfiles() (sfconfig.Config, uint64) {
 		c.mu.Unlock()
 		return cfg, ver
 	}
+	startGen := c.profilesInvalidGen
 	loadFn := c.loadProfilesFn
 	c.mu.Unlock()
 
@@ -666,10 +671,15 @@ func (c *trayController) loadProfiles() (sfconfig.Config, uint64) {
 	}
 
 	c.mu.Lock()
-	c.cachedProfiles = cfg
-	c.profilesLoaded = true
 	c.profilesVersion++
 	ver := c.profilesVersion
+	// Only populate the cache if no invalidateProfiles() raced in while we
+	// were reading config.toml, so the follow-up reconcile reloads the post-edit
+	// file instead of serving a stale snapshot.
+	if c.profilesInvalidGen == startGen {
+		c.cachedProfiles = cfg
+		c.profilesLoaded = true
+	}
 	c.mu.Unlock()
 	return cfg, ver
 }

@@ -751,23 +751,149 @@ func TestTrayShutdownDoesNotBlockOnUIThread(t *testing.T) {
 	}
 }
 
-func TestPickLinuxTrayIcon(t *testing.T) {
-	icons := TrayIcons{
-		Light: []byte("light-dark-glyph"),
-		Dark:  []byte("dark-white-glyph"),
+func TestTrayClearsActiveProfileOnExternalConnect(t *testing.T) {
+	a := NewApp("", "")
+	a.trayCtrl.loadProfilesFn = func() (sfconfig.Config, error) {
+		return sfconfig.Config{
+			DefaultConnection: "prod",
+			Connections: []sfconfig.Connection{
+				{Name: "prod", Account: "acme-prod", User: "alice"},
+			},
+		}, nil
 	}
-	if got := string(pickLinuxTrayIcon(icons, true)); got != "dark-white-glyph" {
-		t.Errorf("dark mode = %q, want dark-white-glyph", got)
+	a.trayCtrl.mu.Lock()
+	a.trayCtrl.activeProfile = "prod"
+	a.trayCtrl.mu.Unlock()
+
+	// Switching to a different account via ConnectModal invokes publishConnection
+	// -> onConnectionChanged(true), which must clear the stale tray activeProfile.
+	newClient := &snowflake.Client{}
+	a.connectionSvc.publishConnection(newClient, snowflake.ConnectParams{
+		Account: "acme-other",
+		User:    "bob",
+	})
+
+	snap := a.trayCtrl.buildSnapshot()
+	if snap.Menu[0].Label != "Connected: acme-other" {
+		t.Fatalf("status line = %q, want %q", snap.Menu[0].Label, "Connected: acme-other")
 	}
-	if got := string(pickLinuxTrayIcon(icons, false)); got != "light-dark-glyph" {
-		t.Errorf("light mode = %q, want light-dark-glyph", got)
+	sub, ok := findMenuItem(snap.Menu, "Switch Profile")
+	if !ok {
+		t.Fatal("expected Switch Profile submenu")
 	}
-	// Fallbacks when one variant is missing.
-	if got := string(pickLinuxTrayIcon(TrayIcons{Dark: []byte("d")}, false)); got != "d" {
-		t.Errorf("fallback light->dark = %q, want d", got)
+	if len(sub.Submenu) == 0 || strings.HasPrefix(sub.Submenu[0].Label, "✓ ") {
+		t.Fatalf("stale profile remained checked after external connect: %+v", sub.Submenu[0])
 	}
-	if got := string(pickLinuxTrayIcon(TrayIcons{Light: []byte("l")}, true)); got != "l" {
-		t.Errorf("fallback dark->light = %q, want l", got)
+}
+
+func TestPublishConnectionReplacesLiveSession(t *testing.T) {
+	a := NewApp("", "")
+	oldClient := &snowflake.Client{}
+	oldTabClient := &snowflake.Client{}
+	newClient := &snowflake.Client{}
+
+	var closedMu sync.Mutex
+	var closedClients []*snowflake.Client
+	a.connectionSvc.closeClientFn = func(c *snowflake.Client) {
+		closedMu.Lock()
+		closedClients = append(closedClients, c)
+		closedMu.Unlock()
+	}
+
+	a.connMu.Lock()
+	a.client = oldClient
+	a.connectParams = &snowflake.ConnectParams{Account: "acct-old", User: "alice"}
+	a.connMu.Unlock()
+
+	a.windowMgr.syncTabs(MainWindowID, []string{"tab-1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	a.tabSessions.Store("tab-1", &tabSession{
+		client:          oldTabClient,
+		shared:          false,
+		queryCancelFunc: cancel,
+		queryDone:       make(chan struct{}),
+	})
+	a.evictedContexts.Store("tab-2", snowflake.SessionContext{Role: "OLD_ROLE"})
+
+	a.connectionSvc.publishConnection(newClient, snowflake.ConnectParams{
+		Account: "acct-new",
+		User:    "bob",
+	})
+
+	if got := a.currentClient(); got != newClient {
+		t.Fatalf("currentClient() = %p, want %p", got, newClient)
+	}
+	if got := a.currentConnectParams(); got == nil || got.Account != "acct-new" {
+		t.Fatalf("currentConnectParams() = %+v, want Account=acct-new", got)
+	}
+	if _, stillPresent := a.tabSessions.Load("tab-1"); stillPresent {
+		t.Error("old tab-1 session was not drained on in-place connection switch")
+	}
+	if _, stillEvicted := a.evictedContexts.Load("tab-2"); stillEvicted {
+		t.Error("old evictedContexts entry was not cleared on in-place connection switch")
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Error("running query on old tab-1 session was not canceled on switch")
+	}
+	if owner := a.windowMgr.ownerOfTab("tab-1"); owner != MainWindowID {
+		t.Errorf("windowMgr.ownerOfTab(tab-1) = %q, want %q (tabs stay open across switch)", owner, MainWindowID)
+	}
+	closedMu.Lock()
+	var sawOldClient, sawOldTabClient bool
+	for _, c := range closedClients {
+		if c == oldClient {
+			sawOldClient = true
+		}
+		if c == oldTabClient {
+			sawOldTabClient = true
+		}
+	}
+	closedMu.Unlock()
+	if !sawOldClient || !sawOldTabClient {
+		t.Errorf("closed clients: oldClient=%v oldTabClient=%v, want both true", sawOldClient, sawOldTabClient)
+	}
+}
+
+func TestTrayLoadProfilesDoesNotCacheStaleRead(t *testing.T) {
+	a := NewApp("", "")
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var callNum atomic.Int32
+	a.trayCtrl.loadProfilesFn = func() (sfconfig.Config, error) {
+		n := callNum.Add(1)
+		if n == 1 {
+			close(firstStarted)
+			<-releaseFirst
+			return sfconfig.Config{
+				Connections: []sfconfig.Connection{{Name: "stale-v1", Account: "a1"}},
+			}, nil
+		}
+		return sfconfig.Config{
+			Connections: []sfconfig.Connection{{Name: "fresh-v2", Account: "a2"}},
+		}, nil
+	}
+
+	firstDone := make(chan sfconfig.Config, 1)
+	go func() {
+		cfg, _ := a.trayCtrl.loadProfiles()
+		firstDone <- cfg
+	}()
+	<-firstStarted
+
+	// Invalidate while the first load is in flight.
+	a.trayCtrl.invalidateProfiles()
+	close(releaseFirst)
+	<-firstDone
+
+	// Next loadProfiles must NOT serve the stale v1 snapshot from cache.
+	got, _ := a.trayCtrl.loadProfiles()
+	if callNum.Load() != 2 {
+		t.Fatalf("loadProfilesFn calls = %d, want 2 (stale in-flight read must not be cached)", callNum.Load())
+	}
+	if len(got.Connections) != 1 || got.Connections[0].Name != "fresh-v2" {
+		t.Fatalf("second loadProfiles() = %+v, want fresh-v2", got.Connections)
 	}
 }
 

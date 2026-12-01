@@ -181,8 +181,8 @@ export default function SystemTrayModal({ onClose }: Props) {
           }
           help={
             <Text type="secondary" style={{ fontSize: 11 }}>
-              Uses a monochrome template icon on macOS and adapts to light/dark
-              panels on Windows and Linux. On Linux, displaying the icon
+              Uses a monochrome template icon on macOS, light/dark icons on
+              Windows, and a light glyph on Linux. On Linux, displaying the icon
               requires a desktop shell or extension with StatusNotifierItem /
               AppIndicator support (e.g. KDE Plasma, XFCE, or GNOME with an
               AppIndicator extension). Quitting from the tray honors

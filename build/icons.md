@@ -20,8 +20,8 @@ The opt-in system tray / menu-bar icon embeds three monochrome PNGs derived from
 | File | Size | Platform & usage |
 |---|---|---|
 | `build/tray_template.png` | 44 × 44 px (`@2x`) | macOS menu bar template icon (black + alpha; AppKit automatically adapts to light/dark menu bars and vibrancy) |
-| `build/tray_light.png` | 32 × 32 px | Windows light taskbar & Linux light panels (dark charcoal glyph on transparent background) |
-| `build/tray_dark.png` | 32 × 32 px | Windows dark taskbar & Linux dark panels (white glyph on transparent background) |
+| `build/tray_light.png` | 32 × 32 px | Windows light taskbar (dark charcoal glyph on transparent background) |
+| `build/tray_dark.png` | 32 × 32 px | Windows dark taskbar & Linux StatusNotifierItem panels (white glyph on transparent background) |
 
 ## Credit
 

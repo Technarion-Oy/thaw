@@ -676,52 +676,36 @@ func (a *App) initNativeDock(ctx context.Context) dockBadger {
 // wailsSystemTray wraps Wails v3's *application.SystemTray behind osSystemTray
 // so tray.go stays outside the Wails shell-import boundary.
 type wailsSystemTray struct {
-	mu          sync.Mutex
 	tray        *application.SystemTray
-	cancelTheme func()
 	hasApplied  bool
 	lastLabel   string
 	lastTooltip string
-	lastMenu    []trayMenuItemSpec
-	lastProfVer uint64
 }
 
 func (w *wailsSystemTray) Apply(snap traySnapshot) {
-	w.mu.Lock()
-	tray := w.tray
-	w.mu.Unlock()
-	if tray == nil {
+	if w.tray == nil {
 		return
 	}
 	if !w.hasApplied || snap.Label != w.lastLabel {
-		tray.SetLabel(snap.Label)
+		w.tray.SetLabel(snap.Label)
 		w.lastLabel = snap.Label
 	}
 	if !w.hasApplied || snap.Tooltip != w.lastTooltip {
-		tray.SetTooltip(snap.Tooltip)
+		w.tray.SetTooltip(snap.Tooltip)
 		w.lastTooltip = snap.Tooltip
 	}
-	if !w.hasApplied || snap.ProfilesVersion != w.lastProfVer || !trayMenuEqual(w.lastMenu, snap.Menu) {
-		tray.SetMenu(buildWailsTrayMenu(snap.Menu))
-		w.lastMenu = snap.Menu
-		w.lastProfVer = snap.ProfilesVersion
-	}
+	// trayController.worker already diffs snapshots with traySnapshotEqual
+	// before calling Apply, so reaching here means the menu changed.
+	w.tray.SetMenu(buildWailsTrayMenu(snap.Menu))
 	w.hasApplied = true
 }
 
 func (w *wailsSystemTray) Destroy() {
-	w.mu.Lock()
-	tray := w.tray
-	cancelTheme := w.cancelTheme
-	w.tray = nil
-	w.cancelTheme = nil
-	w.mu.Unlock()
-	if cancelTheme != nil {
-		cancelTheme()
-	}
-	if tray == nil {
+	if w.tray == nil {
 		return
 	}
+	tray := w.tray
+	w.tray = nil
 	if goruntime.GOOS == "windows" {
 		// On Windows, SystemTray.Destroy() calls w32.DestroyWindow(hwnd)
 		// without InvokeSync; run it on the UI thread that owns the HWND.
@@ -734,19 +718,6 @@ func (w *wailsSystemTray) Destroy() {
 		return
 	}
 	tray.Destroy()
-}
-
-func pickLinuxTrayIcon(icons TrayIcons, isDarkMode bool) []byte {
-	if isDarkMode {
-		if len(icons.Dark) > 0 {
-			return icons.Dark
-		}
-		return icons.Light
-	}
-	if len(icons.Light) > 0 {
-		return icons.Light
-	}
-	return icons.Dark
 }
 
 func buildWailsTrayMenu(items []trayMenuItemSpec) *application.Menu {
@@ -806,7 +777,6 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 		if tray == nil {
 			return nil, "System tray could not be initialized on this system."
 		}
-		wrapper := &wailsSystemTray{tray: tray}
 		switch goruntime.GOOS {
 		case "darwin":
 			if len(icons.Template) > 0 {
@@ -820,27 +790,14 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 				tray.SetDarkModeIcon(icons.Dark)
 			}
 		default:
-			if icon := pickLinuxTrayIcon(icons, a.wailsApp.Env.IsDarkMode()); len(icon) > 0 {
-				tray.SetIcon(icon)
+			// Use the white glyph on Linux: GNOME Shell and Ubuntu top bars
+			// remain dark regardless of the desktop app colour-scheme portal
+			// setting (which also returns false when unset or unreachable).
+			if len(icons.Dark) > 0 {
+				tray.SetIcon(icons.Dark)
+			} else if len(icons.Light) > 0 {
+				tray.SetIcon(icons.Light)
 			}
-			wrapper.cancelTheme = a.wailsApp.Event.OnApplicationEvent(events.Common.ThemeChanged, func(ev *application.ApplicationEvent) {
-				dark := a.wailsApp.Env.IsDarkMode()
-				if ev != nil {
-					dark = ev.Context().IsDarkMode()
-				}
-				icon := pickLinuxTrayIcon(icons, dark)
-				if len(icon) == 0 {
-					return
-				}
-				go func() {
-					wrapper.mu.Lock()
-					t := wrapper.tray
-					wrapper.mu.Unlock()
-					if t != nil {
-						t.SetIcon(icon)
-					}
-				}()
-			})
 		}
 		// On Windows and Linux, a primary (left) click focuses Thaw while
 		// right-click opens the tray menu. On macOS, leaving clickHandler nil
@@ -850,7 +807,7 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 				go onPrimaryClick()
 			})
 		}
-		return wrapper, ""
+		return &wailsSystemTray{tray: tray}, ""
 	}
 	return factory, true, ""
 }

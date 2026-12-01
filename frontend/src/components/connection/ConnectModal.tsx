@@ -23,7 +23,6 @@ import { HasRunningQueries } from "../../../bindings/thaw/internal/app/queryserv
 import { PickPrivateKeyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models";
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";
-import { invalidateModelsCache } from "../model/ModelSourcePicker";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useDeepLinkStore } from "../../store/deepLinkStore";
 import { describeDeepLink } from "../../utils/deepLink";
@@ -141,7 +140,6 @@ export default function ConnectModal({
   // Proxy panel is collapsed by default; auto-expands when a loaded profile
   // carries proxy settings so they are visible rather than silently applied.
   const [proxyOpen, setProxyOpen] = useState(false);
-  const setConnected            = useConnectionStore((s) => s.setConnected);
   const profileManagerEnabled   = useFeatureFlagsStore((s) => s.flags.snowflakeCLIProfileManager);
   const pendingDeepLink         = useDeepLinkStore((s) => s.pendingAfterConnect);
 
@@ -460,12 +458,11 @@ export default function ConnectModal({
     try {
       // ConnectionService.Connect authenticates the new client before tearing
       // down any previous connection, so a mistyped password keeps the existing
-      // working session intact.
+      // working session intact. Connect emits sanitized "connection:changed",
+      // which App.tsx handles as the single source of truth (updating
+      // connectionStore without putting raw credentials in memory, invalidating
+      // the models cache, and refreshing MCP status once).
       await Connect(values);
-      // The model picker caches SHOW MODELS IN ACCOUNT at module scope; drop it so
-      // a new connection doesn't keep offering the previous account's models.
-      invalidateModelsCache();
-      setConnected(values);
       onClose?.();
     } catch (e) {
       setError(String(e));

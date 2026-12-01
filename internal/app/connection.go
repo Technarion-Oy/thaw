@@ -51,6 +51,9 @@ type ConnectionService struct {
 	mfaPromptsMu sync.Mutex
 	mfaPrompts   map[string]chan string
 	mfaPromptSeq atomic.Uint64
+
+	// Optional test hook for observing async client closes (nil in production).
+	closeClientFn func(*snowflake.Client)
 }
 
 // NewConnectionService creates a ConnectionService backed by app.
@@ -125,56 +128,7 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 		}
 	}
 
-	// If switching away from an existing live connection, tear down the old
-	// connection's resources ONLY now that the new client has authenticated
-	// successfully — so a mistyped password or failed SSO login never drops a
-	// working session.
-	var prevClient *snowflake.Client
-	if s.app.currentClient() != nil {
-		if s.app.mcpManager != nil {
-			s.app.mcpManager.StopAll()
-		}
-		var tabIds []string
-		s.app.tabSessions.Range(func(key, _ any) bool {
-			tabIds = append(tabIds, key.(string))
-			return true
-		})
-		for _, tid := range tabIds {
-			s.CloseTabSession(tid)
-		}
-		s.app.evictedContexts.Range(func(key, _ any) bool {
-			s.app.evictedContexts.Delete(key)
-			return true
-		})
-		if s.app.querySvc != nil {
-			s.app.querySvc.clearOnDisconnect()
-		}
-	}
-
-	// Publish the connection under the write lock, then apply feature-flag
-	// exclusions (which snapshot the client via currentClient(), so it must run
-	// after the lock is released to avoid a self-deadlock on connMu).
-	s.app.connMu.Lock()
-	prevClient = s.app.client
-	s.app.client = client
-	s.app.connectParams = &params
-	s.app.connMu.Unlock()
-	if prevClient != nil && prevClient != client {
-		go prevClient.Close() //nolint:errcheck
-	}
-	s.app.applyFeatureFlagExclusions()
-
-	// Ungrey the connection-dependent native menu items. Deliberately after the
-	// error/cancel returns above, so a failed or canceled connect enables nothing.
-	if s.app.setMenuConnected != nil {
-		s.app.setMenuConnected(true)
-	}
-	// Broadcast connection state so every open window updates its toolbar/sidebar.
-	s.app.emit("connection:changed", ConnectionChangedPayload{
-		Connected: true,
-		Params:    sanitizeConnectParams(&params),
-	})
-	s.app.notifyTrayConnectionChanged(true)
+	s.publishConnection(client, params)
 
 	logger.L.Info("connected", "account", params.Account, "user", params.User)
 
@@ -200,6 +154,94 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 	}
 
 	return nil
+}
+
+// publishConnection atomically installs client/params and — when replacing an
+// existing live connection — tears down every previous tab session while
+// holding tabSessionInitMu.
+//
+// Lock ordering invariant: tabSessionInitMu is always acquired BEFORE connMu
+// (matching getOrInitTabSession). Publishing the new client first and draining
+// tabSessions under tabSessionInitMu guarantees:
+//   - any getOrInitTabSession already in flight finishes and stores its old-account
+//     session before we acquire tabSessionInitMu, so our drain closes it;
+//   - any getOrInitTabSession arriving concurrently blocks until after the new
+//     client/params are published and the drain finishes, so it always connects
+//     to the new account.
+func (s *ConnectionService) publishConnection(client *snowflake.Client, params snowflake.ConnectParams) {
+	tabSessionInitMu.Lock()
+	s.app.connMu.Lock()
+	prevClient := s.app.client
+	s.app.client = client
+	s.app.connectParams = &params
+	s.app.connMu.Unlock()
+
+	var oldSessions []*tabSession
+	if prevClient != nil {
+		var tabIds []string
+		s.app.tabSessions.Range(func(key, _ any) bool {
+			tabIds = append(tabIds, key.(string))
+			return true
+		})
+		for _, tid := range tabIds {
+			if val, ok := s.app.tabSessions.LoadAndDelete(tid); ok {
+				oldSessions = append(oldSessions, val.(*tabSession))
+			}
+		}
+		s.app.evictedContexts.Range(func(key, _ any) bool {
+			s.app.evictedContexts.Delete(key)
+			return true
+		})
+	}
+	tabSessionInitMu.Unlock()
+
+	if prevClient != nil {
+		if s.app.mcpManager != nil {
+			s.app.mcpManager.StopAll()
+		}
+		for _, ts := range oldSessions {
+			ts.queryMu.Lock()
+			cancel := ts.queryCancelFunc
+			ts.queryMu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+			if !ts.shared && ts.client != nil {
+				s.closeClientAsync(ts.client)
+			}
+		}
+		if s.app.querySvc != nil {
+			s.app.querySvc.clearOnDisconnect()
+		}
+		if prevClient != client {
+			s.closeClientAsync(prevClient)
+		}
+	}
+
+	s.app.applyFeatureFlagExclusions()
+
+	// Ungrey the connection-dependent native menu items. Deliberately after the
+	// error/cancel returns in Connect, so a failed or canceled connect enables nothing.
+	if s.app.setMenuConnected != nil {
+		s.app.setMenuConnected(true)
+	}
+	// Broadcast connection state so every open window updates its toolbar/sidebar.
+	s.app.emit("connection:changed", ConnectionChangedPayload{
+		Connected: true,
+		Params:    sanitizeConnectParams(&params),
+	})
+	s.app.notifyTrayConnectionChanged(true)
+}
+
+func (s *ConnectionService) closeClientAsync(c *snowflake.Client) {
+	if c == nil {
+		return
+	}
+	if s.closeClientFn != nil {
+		s.closeClientFn(c)
+		return
+	}
+	go c.Close() //nolint:errcheck
 }
 
 // maybeHintMFACaching emits the "mfa:enable-caching-hint" event when the account's
@@ -234,33 +276,51 @@ func (s *ConnectionService) Disconnect() error {
 		s.app.mcpManager.StopAll()
 	}
 
-	// Close all tab sessions first.
+	// Clear client/params and drain tabSessions under tabSessionInitMu (same
+	// lock order as getOrInitTabSession: tabSessionInitMu -> connMu) so an
+	// in-flight tab-session init cannot store an orphaned session after
+	// Disconnect returns.
+	tabSessionInitMu.Lock()
+	s.app.connMu.Lock()
+	client := s.app.client
+	s.app.client = nil
+	s.app.connectParams = nil
+	s.app.connMu.Unlock()
+
+	var oldSessions []*tabSession
 	var tabIds []string
 	s.app.tabSessions.Range(func(key, _ any) bool {
 		tabIds = append(tabIds, key.(string))
 		return true
 	})
 	for _, tid := range tabIds {
-		s.CloseTabSession(tid)
+		if val, ok := s.app.tabSessions.LoadAndDelete(tid); ok {
+			oldSessions = append(oldSessions, val.(*tabSession))
+		}
 	}
-
-	// Clear any cached evicted session contexts.
 	s.app.evictedContexts.Range(func(key, _ any) bool {
 		s.app.evictedContexts.Delete(key)
 		return true
 	})
+	tabSessionInitMu.Unlock()
+
+	for _, ts := range oldSessions {
+		ts.queryMu.Lock()
+		cancel := ts.queryCancelFunc
+		ts.queryMu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		if !ts.shared && ts.client != nil {
+			go ts.client.Close() //nolint:errcheck
+		}
+	}
 
 	// Clear the session query log on disconnect and notify the frontend so it
 	// drops stale entries (the component may still be mounted).
 	if s.app.querySvc != nil {
 		s.app.querySvc.clearOnDisconnect()
 	}
-
-	s.app.connMu.Lock()
-	client := s.app.client
-	s.app.client = nil
-	s.app.connectParams = nil
-	s.app.connMu.Unlock()
 
 	// Grey out the connection-dependent native menu items again.
 	if s.app.setMenuConnected != nil {
