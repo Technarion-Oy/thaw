@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	goruntime "runtime"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	wailsdock "github.com/wailsapp/wails/v3/pkg/services/dock"
+	wailsnotifications "github.com/wailsapp/wails/v3/pkg/services/notifications"
+
+	"thaw/internal/logger"
 )
 
 // errRuntimeNotInitialized is returned by dialog helpers when invoked without a
@@ -293,6 +298,13 @@ func (a *App) createNativeWindow(opts windowCreateOpts) (nativeWindow, error) {
 
 	win.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
 		a.windowMgr.setFocused(opts.id)
+		if a.workNotifier != nil {
+			a.workNotifier.OnWindowFocused(opts.id)
+		}
+	})
+
+	win.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) {
+		a.windowMgr.setBlurred(opts.id)
 	})
 
 	// On macOS, Wails v3 activates the app at ApplicationDidFinishLaunching
@@ -542,4 +554,120 @@ func (a *App) logErrorf(format string, args ...any) {
 		return
 	}
 	a.wailsApp.Logger.Error(fmt.Sprintf(format, args...))
+}
+
+// wailsOSNotifier wraps Wails v3's NotificationService behind the Wails-free
+// osNotifier interface so notifications.go stays outside the shell-import set.
+type wailsOSNotifier struct {
+	svc         *wailsnotifications.NotificationService
+	hasCategory bool
+}
+
+func (n *wailsOSNotifier) CheckAuthorization() (bool, error) {
+	return n.svc.CheckNotificationAuthorization()
+}
+
+func (n *wailsOSNotifier) RequestAuthorization() (bool, error) {
+	return n.svc.RequestNotificationAuthorization()
+}
+
+func (n *wailsOSNotifier) Send(opts osNotificationOpts) error {
+	wopts := wailsnotifications.NotificationOptions{
+		ID:         opts.ID,
+		Title:      opts.Title,
+		Body:       opts.Body,
+		CategoryID: opts.CategoryID,
+		Data:       opts.Data,
+	}
+	if n.hasCategory && opts.CategoryID != "" {
+		return n.svc.SendNotificationWithActions(wopts)
+	}
+	return n.svc.SendNotification(wopts)
+}
+
+func (n *wailsOSNotifier) Shutdown() error {
+	return n.svc.ServiceShutdown()
+}
+
+// wailsDockBadger wraps Wails v3's macOS DockService behind dockBadger.
+type wailsDockBadger struct {
+	svc *wailsdock.DockService
+}
+
+func (d *wailsDockBadger) SetBadge(label string) error { return d.svc.SetBadge(label) }
+func (d *wailsDockBadger) RemoveBadge() error          { return d.svc.RemoveBadge() }
+func (d *wailsDockBadger) Shutdown() error             { return d.svc.ServiceShutdown() }
+
+// friendlyNotificationUnavailableReason turns low-level Wails startup errors
+// (e.g. unbundled macOS dev binary or headless Linux without D-Bus) into an
+// actionable user-facing message for the Notifications settings modal.
+func friendlyNotificationUnavailableReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.Contains(lower, "bundle identifier"):
+		return "Desktop notifications require a bundled macOS .app (unavailable in unbundled dev or test binaries)."
+	case strings.Contains(lower, "session bus"):
+		return "Desktop notifications require a running desktop D-Bus notification daemon."
+	default:
+		return "Desktop notifications are unavailable on this system: " + msg
+	}
+}
+
+// initNativeNotifications starts Wails v3's native NotificationService softly:
+// failures (such as running an unbundled macOS binary under `wails3 dev` / E2E
+// tests, or headless Linux without D-Bus) are logged and surfaced as a status
+// reason rather than aborting application startup.
+func (a *App) initNativeNotifications(ctx context.Context, onResponse func(id, actionID string, userInfo map[string]any)) (osNotifier, string) {
+	if a.wailsApp == nil {
+		return nil, "Wails desktop runtime is not active."
+	}
+	svc := wailsnotifications.New()
+	if err := svc.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
+		logger.L.Info("native desktop notifications unavailable", "err", err)
+		return nil, friendlyNotificationUnavailableReason(err)
+	}
+
+	hasCategory := true
+	if err := svc.RegisterNotificationCategory(wailsnotifications.NotificationCategory{
+		ID: workNotificationCategoryID,
+		Actions: []wailsnotifications.NotificationAction{
+			{
+				ID:    workNotificationActionOpen,
+				Title: "Show in Thaw",
+			},
+		},
+	}); err != nil {
+		hasCategory = false
+		logger.L.Warn("failed to register notification category; falling back to basic notifications", "err", err)
+	}
+
+	svc.OnNotificationResponse(func(res wailsnotifications.NotificationResult) {
+		if res.Error != nil {
+			logger.L.Debug("notification response callback error", "err", res.Error)
+			return
+		}
+		if onResponse != nil {
+			onResponse(res.Response.ID, res.Response.ActionIdentifier, res.Response.UserInfo)
+		}
+	})
+
+	return &wailsOSNotifier{svc: svc, hasCategory: hasCategory}, ""
+}
+
+// initNativeDock initializes Wails v3's macOS DockService for optional badge
+// counts. Returns nil on non-macOS platforms or when no Wails runtime is active.
+func (a *App) initNativeDock(ctx context.Context) dockBadger {
+	if a.wailsApp == nil || goruntime.GOOS != "darwin" {
+		return nil
+	}
+	svc := wailsdock.New()
+	if err := svc.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
+		logger.L.Warn("macOS dock service unavailable", "err", err)
+		return nil
+	}
+	return &wailsDockBadger{svc: svc}
 }

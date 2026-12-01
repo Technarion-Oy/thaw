@@ -142,8 +142,27 @@ var tempCounter atomic.Int64
 
 // Service manages schema migration operations.
 type Service struct {
-	cancelFunc context.CancelFunc
-	emit       func(eventName string, data interface{})
+	cancelMu     sync.Mutex
+	cancelFunc   context.CancelFunc
+	lastCanceled bool
+	emit         func(eventName string, data interface{})
+}
+
+func (s *Service) setCancel(cancel context.CancelFunc) {
+	s.cancelMu.Lock()
+	s.cancelFunc = cancel
+	if cancel != nil {
+		s.lastCanceled = false
+	}
+	s.cancelMu.Unlock()
+}
+
+// WasCanceled reports whether the most recent Analyze or Execute run was
+// canceled via Cancel().
+func (s *Service) WasCanceled() bool {
+	s.cancelMu.Lock()
+	defer s.cancelMu.Unlock()
+	return s.lastCanceled
 }
 
 // NewService creates a Service. The emit callback is used to send progress
@@ -253,10 +272,15 @@ func (s *Service) ScanSource(dir string) ([]MigrationObject, error) {
 //   - One query per database is more efficient than N per-object queries.
 func (s *Service) Analyze(client *snowflake.Client, objects []MigrationObject, database string) ([]MigrationDiffItem, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s.cancelFunc = cancel
+	s.setCancel(cancel)
 	defer func() {
+		if ctx.Err() != nil {
+			s.cancelMu.Lock()
+			s.lastCanceled = true
+			s.cancelMu.Unlock()
+		}
 		cancel()
-		s.cancelFunc = nil
+		s.setCancel(nil)
 	}()
 
 	// Fill blank databases from the parameter
@@ -493,10 +517,15 @@ func (s *Service) CreateSnapshot(client *snowflake.Client, database, backupSetDB
 // errors. It emits migration:exec:progress events throughout.
 func (s *Service) Execute(client *snowflake.Client, selected []MigrationObject, database string, maxPasses int, strategy TableMigrationStrategy) ([]MigrationExecEvent, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s.cancelFunc = cancel
+	s.setCancel(cancel)
 	defer func() {
+		if ctx.Err() != nil {
+			s.cancelMu.Lock()
+			s.lastCanceled = true
+			s.cancelMu.Unlock()
+		}
 		cancel()
-		s.cancelFunc = nil
+		s.setCancel(nil)
 	}()
 
 	if maxPasses <= 0 {
@@ -618,8 +647,14 @@ func (s *Service) Execute(client *snowflake.Client, selected []MigrationObject, 
 
 // Cancel cancels any in-flight Analyze or Execute operation.
 func (s *Service) Cancel() error {
-	if s.cancelFunc != nil {
-		s.cancelFunc()
+	s.cancelMu.Lock()
+	cancel := s.cancelFunc
+	if cancel != nil {
+		s.lastCanceled = true
+	}
+	s.cancelMu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 	return nil
 }

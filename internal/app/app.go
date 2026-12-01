@@ -44,8 +44,9 @@ type tabSession struct {
 	queryErr           error
 	queryCancelFunc    context.CancelFunc
 	queryCancelCtxDone <-chan struct{}
-	queryLogEntryID    int       // ID in queryLog for RUNNING → final status updates
-	queryLogStart      time.Time // timestamp when the query was submitted, for duration
+	queryLogEntryID    int         // ID in queryLog for RUNNING → final status updates
+	queryLogStart      time.Time   // timestamp when the query was submitted, for duration
+	queryWorkHandle    *workHandle // tracks in-flight query for desktop notifications & dock badge
 }
 
 // tabSessionInitMu serializes lazy creation of new tab sessions so that two
@@ -54,10 +55,11 @@ var tabSessionInitMu sync.Mutex
 
 // App is the main application struct. Methods bound here are callable from the frontend.
 type App struct {
-	ctx       context.Context
-	wailsApp  *application.App
-	windowMgr *WindowManager
-	launch    *launchCoordinator
+	ctx          context.Context
+	wailsApp     *application.App
+	windowMgr    *WindowManager
+	launch       *launchCoordinator
+	workNotifier *workNotifier
 
 	// coldLaunchDir, coldLaunchExtraDirs, coldLaunchFiles, and
 	// coldLaunchDeepLinks capture validated CLI arguments parsed from os.Args
@@ -182,6 +184,7 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 		ptys:              make(map[string]*windowPTY),
 	}
 	a.windowMgr = newWindowManager(a, a.workdirOverridden)
+	a.workNotifier = newWorkNotifier(a)
 	a.filesystemSvc = NewFilesystemService(a)
 	a.gitSvc = NewGitService(a)
 	a.settingsSvc = NewSettingsService(a)
@@ -386,6 +389,14 @@ func (a *App) startup(ctx context.Context) {
 	// Apply session management config (pool limits, idle eviction).
 	a.applySessionConfig(a.settingsSvc.GetSessionConfig())
 
+	// Initialize native desktop notifications and optional macOS Dock badge
+	// softly so unbundled dev/E2E runs and headless Linux still start cleanly.
+	if a.workNotifier != nil {
+		notif, unavailableReason := a.initNativeNotifications(ctx, a.workNotifier.HandleNotificationResponse)
+		dock := a.initNativeDock(ctx)
+		a.workNotifier.configure(a.settingsSvc.GetNotificationConfig(), notif, unavailableReason, dock)
+	}
+
 	// Kick off the non-blocking background update check (delayed, silent on
 	// failure; skipped for dev builds).
 	a.updaterSvc.startUpdateChecker()
@@ -580,6 +591,10 @@ func (a *App) restoreSessionContext(tabId string, ts *tabSession) {
 func (a *App) shutdown(_ context.Context) {
 	if a.launch != nil {
 		a.launch.stop()
+	}
+
+	if a.workNotifier != nil {
+		a.workNotifier.Shutdown()
 	}
 
 	// Persist geometry for every open window if WindowClosing/ShouldQuit did

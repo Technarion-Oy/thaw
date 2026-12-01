@@ -3,6 +3,8 @@
 package app
 
 import (
+	"sync"
+
 	"thaw/internal/config"
 	"thaw/internal/snowpark"
 )
@@ -11,15 +13,45 @@ import (
 // notebook kernel execution & debugging, local Streamlit preview, and native
 // Snowflake Notebook execution/deployment as a Wails-bound service.
 type SnowparkService struct {
-	app     *App
-	backend *snowpark.Service
+	app           *App
+	backend       *snowpark.Service
+	stoppedTabsMu sync.Mutex
+	stoppedTabGen map[string]uint64
 }
 
 // NewSnowparkService creates a SnowparkService backed by app. Its inner
 // snowpark.Service backend is initialized in App.startup once the Wails
 // context is available.
 func NewSnowparkService(app *App) *SnowparkService {
-	return &SnowparkService{app: app}
+	return &SnowparkService{
+		app:           app,
+		stoppedTabGen: make(map[string]uint64),
+	}
+}
+
+func (s *SnowparkService) notebookStopGen(tabId string) uint64 {
+	s.stoppedTabsMu.Lock()
+	defer s.stoppedTabsMu.Unlock()
+	return s.stoppedTabGen[tabId]
+}
+
+func (s *SnowparkService) markNotebookStopped(tabId string) {
+	s.stoppedTabsMu.Lock()
+	if s.stoppedTabGen == nil {
+		s.stoppedTabGen = make(map[string]uint64)
+	}
+	s.stoppedTabGen[tabId]++
+	s.stoppedTabsMu.Unlock()
+}
+
+func (s *SnowparkService) trackSnowparkWork(label string, fn func() error) error {
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindSnowpark,
+		Label: label,
+	})
+	err := fn()
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }
 
 func (s *SnowparkService) IsAppleSilicon() bool { return snowpark.IsAppleSilicon() }
@@ -71,7 +103,9 @@ func (s *SnowparkService) ListEnvPackages() ([]snowpark.PackageInfo, error) {
 }
 
 func (s *SnowparkService) InstallEnvPackage(pkg string) error {
-	return s.backend.InstallEnvPackage(pkg)
+	return s.trackSnowparkWork("Package install", func() error {
+		return s.backend.InstallEnvPackage(pkg)
+	})
 }
 
 func (s *SnowparkService) UninstallEnvPackage(pkg string) error {
@@ -87,11 +121,15 @@ func (s *SnowparkService) PickPyprojectFile() (string, error) {
 }
 
 func (s *SnowparkService) InstallRequirementsFile(path string) error {
-	return s.backend.InstallRequirementsFile(path)
+	return s.trackSnowparkWork("Requirements install", func() error {
+		return s.backend.InstallRequirementsFile(path)
+	})
 }
 
 func (s *SnowparkService) InstallPyprojectFile(path string) error {
-	return s.backend.InstallPyprojectFile(path)
+	return s.trackSnowparkWork("Project dependencies install", func() error {
+		return s.backend.InstallPyprojectFile(path)
+	})
 }
 
 func (s *SnowparkService) PickFreezeOutputFile() (string, error) {
@@ -102,21 +140,33 @@ func (s *SnowparkService) FreezeRequirements(path string) error {
 	return s.backend.FreezeRequirements(path)
 }
 
-func (s *SnowparkService) InstallCondaEnv() error { return s.backend.InstallCondaEnv() }
+func (s *SnowparkService) InstallCondaEnv() error {
+	return s.trackSnowparkWork("Conda environment setup", s.backend.InstallCondaEnv)
+}
 
-func (s *SnowparkService) InstallSnowparkPackage() error { return s.backend.InstallSnowparkPackage() }
+func (s *SnowparkService) InstallSnowparkPackage() error {
+	return s.trackSnowparkWork("Snowpark package install", s.backend.InstallSnowparkPackage)
+}
 
-func (s *SnowparkService) InstallJupyterNotebook() error { return s.backend.InstallJupyterNotebook() }
+func (s *SnowparkService) InstallJupyterNotebook() error {
+	return s.trackSnowparkWork("Jupyter install", s.backend.InstallJupyterNotebook)
+}
 
-func (s *SnowparkService) InstallVenvEnv() error { return s.backend.InstallVenvEnv() }
+func (s *SnowparkService) InstallVenvEnv() error {
+	return s.trackSnowparkWork("Python venv setup", s.backend.InstallVenvEnv)
+}
 
 func (s *SnowparkService) InstallSnowparkVenv(withPandas bool) error {
-	return s.backend.InstallSnowparkVenv(withPandas)
+	return s.trackSnowparkWork("Snowpark package install", func() error {
+		return s.backend.InstallSnowparkVenv(withPandas)
+	})
 }
 
 func (s *SnowparkService) DeleteVenvFolder() error { return s.backend.DeleteVenvFolder() }
 
-func (s *SnowparkService) InstallJupyterVenv() error { return s.backend.InstallJupyterVenv() }
+func (s *SnowparkService) InstallJupyterVenv() error {
+	return s.trackSnowparkWork("Jupyter install", s.backend.InstallJupyterVenv)
+}
 
 func (s *SnowparkService) NewNotebook() (string, error) { return s.backend.NewNotebook() }
 
@@ -141,15 +191,35 @@ func (s *SnowparkService) LoadNotebookBreakpoints(notebookPath string) (map[stri
 func (s *SnowparkService) StopDapProxy() { s.backend.StopDapProxy() }
 
 func (s *SnowparkService) StopNotebookSession(tabId string) error {
+	s.markNotebookStopped(tabId)
 	return s.backend.StopNotebookSession(tabId)
 }
 
 func (s *SnowparkService) RunNotebookSql(sql string) (snowpark.NotebookSqlResult, error) {
-	return s.backend.RunNotebookSql(s.app.currentClient(), sql)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		Label: "Notebook SQL cell",
+	})
+	res, err := s.backend.RunNotebookSql(s.app.currentClient(), sql)
+	work.Finish(WorkOutcome{
+		Err: err,
+	})
+	return res, err
 }
 
 func (s *SnowparkService) StartNotebookSession(tabId string) error {
-	return s.backend.StartNotebookSession(s.app.currentClient(), s.app.currentConnectParams(), tabId)
+	stopGen := s.notebookStopGen(tabId)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		TabID: tabId,
+		Label: "Notebook kernel startup",
+	})
+	err := s.backend.StartNotebookSession(s.app.currentClient(), s.app.currentConnectParams(), tabId)
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Canceled: s.notebookStopGen(tabId) != stopGen,
+	})
+	return err
 }
 
 func (s *SnowparkService) GetKernelPythonVersion(tabId string) string {
@@ -157,7 +227,19 @@ func (s *SnowparkService) GetKernelPythonVersion(tabId string) string {
 }
 
 func (s *SnowparkService) RunNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
-	return s.backend.RunNotebookCell(tabId, cellId, code)
+	stopGen := s.notebookStopGen(tabId)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		TabID: tabId,
+		Label: "Notebook cell",
+	})
+	out, err := s.backend.RunNotebookCell(tabId, cellId, code)
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Failed:   out.Error != "",
+		Canceled: s.notebookStopGen(tabId) != stopGen,
+	})
+	return out, err
 }
 
 func (s *SnowparkService) StartDapProxy() error {
@@ -165,11 +247,34 @@ func (s *SnowparkService) StartDapProxy() error {
 }
 
 func (s *SnowparkService) DebugNotebookCell(tabId string, cellId string, code string) (snowpark.NotebookCellOutput, error) {
-	return s.backend.DebugNotebookCell(tabId, cellId, code)
+	stopGen := s.notebookStopGen(tabId)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		TabID: tabId,
+		Label: "Notebook debug run",
+	})
+	out, err := s.backend.DebugNotebookCell(tabId, cellId, code)
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Failed:   out.Error != "",
+		Canceled: s.notebookStopGen(tabId) != stopGen,
+	})
+	return out, err
 }
 
 func (s *SnowparkService) RunNotebookCellSql(tabId, sql string) (snowpark.NotebookSqlResult, error) {
-	return s.backend.RunNotebookCellSql(s.app.currentClient(), tabId, sql)
+	stopGen := s.notebookStopGen(tabId)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		TabID: tabId,
+		Label: "Notebook SQL cell",
+	})
+	res, err := s.backend.RunNotebookCellSql(s.app.currentClient(), tabId, sql)
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Canceled: s.notebookStopGen(tabId) != stopGen,
+	})
+	return res, err
 }
 
 func (s *SnowparkService) NotebookUseContext(tabId, role, warehouse, database, schema string) error {

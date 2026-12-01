@@ -19,6 +19,10 @@ import * as config$0 from "../config/models.js";
 // @ts-ignore: Unused imports
 import * as secrets$0 from "../secrets/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * GetAIConfig returns the persisted AI provider settings. The API key is read
  * from the OS secure store (not config.json) and populated onto the returned
@@ -42,6 +46,14 @@ export function GetAdminLockedFlags(): $CancellablePromise<config$0.FeatureFlags
  */
 export function GetDefaultFileWatchConfig(): $CancellablePromise<config$0.FileWatchConfig> {
     return $Call.ByID(3592614499);
+}
+
+/**
+ * GetDefaultNotificationConfig returns the out-of-the-box notification settings
+ * (for the Notifications modal's "Reset to Defaults" button).
+ */
+export function GetDefaultNotificationConfig(): $CancellablePromise<config$0.NotificationConfig> {
+    return $Call.ByID(2353267569);
 }
 
 /**
@@ -108,6 +120,22 @@ export function GetNotebookPrefs(): $CancellablePromise<config$0.NotebookPrefs> 
 }
 
 /**
+ * GetNotificationConfig returns the persisted desktop notification and macOS
+ * Dock badge preferences (with defaults applied on first use).
+ */
+export function GetNotificationConfig(): $CancellablePromise<config$0.NotificationConfig> {
+    return $Call.ByID(4117546594);
+}
+
+/**
+ * GetNotificationStatus reports OS notification availability, current
+ * authorization status, and whether the macOS Dock badge is supported.
+ */
+export function GetNotificationStatus(): $CancellablePromise<$models.NotificationStatus> {
+    return $Call.ByID(3274905454);
+}
+
+/**
  * GetSecretStorageInfo reports where Thaw stores its secrets on this OS, so the
  * Settings UI can show an accurate indicator ("Stored in macOS Keychain", or a
  * warning when the plaintext file fallback is active) driven by the backend
@@ -139,6 +167,14 @@ export function GetSessionInitMode(): $CancellablePromise<string> {
  */
 export function GetSystemRAMGB(): $CancellablePromise<number> {
     return $Call.ByID(1145481647);
+}
+
+/**
+ * RequestNotificationPermission prompts the OS for notification permission (on
+ * macOS when not yet determined) and returns the updated NotificationStatus.
+ */
+export function RequestNotificationPermission(): $CancellablePromise<$models.NotificationStatus> {
+    return $Call.ByID(1441794066);
 }
 
 /**
@@ -204,10 +240,26 @@ export function SaveNotebookPrefs(prefs: config$0.NotebookPrefs): $CancellablePr
 }
 
 /**
+ * SaveNotificationConfig validates, persists, and immediately applies desktop
+ * notification and macOS Dock badge preferences.
+ */
+export function SaveNotificationConfig(nc: config$0.NotificationConfig): $CancellablePromise<void> {
+    return $Call.ByID(2327572593, nc);
+}
+
+/**
  * SaveSessionConfig persists session management settings and applies them at runtime.
  */
 export function SaveSessionConfig(sc: config$0.SessionConfig): $CancellablePromise<void> {
     return $Call.ByID(735746086, sc);
+}
+
+/**
+ * SendTestNotification dispatches a sample OS notification immediately so users
+ * can verify permission and banner delivery from Settings.
+ */
+export function SendTestNotification(): $CancellablePromise<void> {
+    return $Call.ByID(2764023952);
 }
 
 /**

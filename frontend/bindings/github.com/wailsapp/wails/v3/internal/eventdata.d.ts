@@ -67,6 +67,7 @@ declare module "@wailsio/runtime" {
             "menu:migration": void;
             "menu:new-tab": void;
             "menu:notebook-preferences": void;
+            "menu:notifications": void;
             "menu:open": void;
             "menu:open-any": void;
             "menu:open-folder": void;
@@ -91,6 +92,7 @@ declare module "@wailsio/runtime" {
             "migration:exec:progress": migration$0.MigrationExecEvent;
             "notebook:debug:output": string;
             "notebook:session:context:changed": snowpark$0.NotebookSessionContext;
+            "notification:activate": app$0.NotificationActivatePayload;
             "query:statement-qid": app$0.QueryStatementQIDPayload;
             "query:statement-start": app$0.QueryStatementStartPayload;
             "querylog:cleared": void;

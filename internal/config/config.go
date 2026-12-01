@@ -423,6 +423,70 @@ func CollapseDefaultExcludeGlobs(fw FileWatchConfig) FileWatchConfig {
 	return fw
 }
 
+// NotificationConfig holds user preferences for native desktop notifications
+// and the optional macOS Dock badge for long-running operations.
+//
+// Initialized distinguishes a saved config from an absent JSON object so
+// existing installs written before this section existed receive defaults
+// (enabled, 10s threshold, macOS Dock badge enabled) rather than Go zero
+// values.
+type NotificationConfig struct {
+	Initialized bool `json:"initialized"`
+	// Enabled controls whether native OS notifications are sent when
+	// long-running work finishes or fails while its owning window is unfocused.
+	Enabled bool `json:"enabled"`
+	// ThresholdSeconds is the minimum elapsed duration (in seconds) before a
+	// finished or failed operation notifies (or counts as an unseen badge
+	// completion). Clamped to [0, MaxNotificationThresholdSeconds].
+	ThresholdSeconds int `json:"thresholdSeconds"`
+	// DockBadgeEnabled controls whether the macOS Dock icon badge tracks
+	// active long-running operations and unseen completions (cleared on focus).
+	// Ignored on non-macOS platforms.
+	DockBadgeEnabled bool `json:"dockBadgeEnabled"`
+}
+
+// MaxNotificationThresholdSeconds caps the duration threshold at 1 hour so a
+// typo in config.json cannot silently disable notifications forever.
+const MaxNotificationThresholdSeconds = 3600
+
+// DefaultNotificationThresholdSeconds is the out-of-the-box minimum duration
+// (in seconds) before unfocused completion triggers a notification.
+const DefaultNotificationThresholdSeconds = 10
+
+// DefaultNotificationConfig returns the out-of-the-box notification settings:
+// native notifications enabled, 10-second duration threshold, macOS Dock badge
+// enabled.
+func DefaultNotificationConfig() NotificationConfig {
+	return NotificationConfig{
+		Initialized:      true,
+		Enabled:          true,
+		ThresholdSeconds: DefaultNotificationThresholdSeconds,
+		DockBadgeEnabled: true,
+	}
+}
+
+// NotificationConfigWithDefaults returns DefaultNotificationConfig when nc has
+// never been saved (Initialized == false), otherwise returns a validated copy.
+func NotificationConfigWithDefaults(nc NotificationConfig) NotificationConfig {
+	if !nc.Initialized {
+		return DefaultNotificationConfig()
+	}
+	return ValidateNotificationConfig(nc)
+}
+
+// ValidateNotificationConfig clamps ThresholdSeconds to [0, MaxNotificationThresholdSeconds]
+// and marks the config as initialized for persistence.
+func ValidateNotificationConfig(nc NotificationConfig) NotificationConfig {
+	nc.Initialized = true
+	if nc.ThresholdSeconds < 0 {
+		nc.ThresholdSeconds = 0
+	}
+	if nc.ThresholdSeconds > MaxNotificationThresholdSeconds {
+		nc.ThresholdSeconds = MaxNotificationThresholdSeconds
+	}
+	return nc
+}
+
 // FeatureFlags holds toggles for optional or experimental features.
 //
 // Adding a new flag:
@@ -696,6 +760,7 @@ type AppConfig struct {
 	FeatureFlags           FeatureFlags                    `json:"featureFlags"`
 	LogPrefs               LogPrefs                        `json:"logPrefs"`
 	FileWatch              FileWatchConfig                 `json:"fileWatch"`
+	Notifications          NotificationConfig              `json:"notifications"`
 	MCPCredentials         map[string]MCPSessionCredential `json:"mcpCredentials,omitempty"`
 	UpdateCheck            UpdateCheckState                `json:"updateCheck"`
 	// LicenseAccepted records whether the user has accepted the in-app license

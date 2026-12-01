@@ -322,6 +322,39 @@ export interface NotebookPrefs {
 }
 
 /**
+ * NotificationConfig holds user preferences for native desktop notifications
+ * and the optional macOS Dock badge for long-running operations.
+ * 
+ * Initialized distinguishes a saved config from an absent JSON object so
+ * existing installs written before this section existed receive defaults
+ * (enabled, 10s threshold, macOS Dock badge enabled) rather than Go zero
+ * values.
+ */
+export interface NotificationConfig {
+    "initialized": boolean;
+
+    /**
+     * Enabled controls whether native OS notifications are sent when
+     * long-running work finishes or fails while its owning window is unfocused.
+     */
+    "enabled": boolean;
+
+    /**
+     * ThresholdSeconds is the minimum elapsed duration (in seconds) before a
+     * finished or failed operation notifies (or counts as an unseen badge
+     * completion). Clamped to [0, MaxNotificationThresholdSeconds].
+     */
+    "thresholdSeconds": number;
+
+    /**
+     * DockBadgeEnabled controls whether the macOS Dock icon badge tracks
+     * active long-running operations and unseen completions (cleared on focus).
+     * Ignored on non-macOS platforms.
+     */
+    "dockBadgeEnabled": boolean;
+}
+
+/**
  * PipRegistryConfig holds corporate/private pip registry settings.
  * When PrimaryURL is non-empty the configured flags are appended automatically
  * to every pip install invocation.
