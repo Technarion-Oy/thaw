@@ -329,6 +329,40 @@ func TestWailsE2ESmoke(t *testing.T) {
 		})
 	})
 
+	// ── 2f. Single-instance thaw:// deep-link handoff (disconnected prompt) ──
+	// Sends both a disallowed route (ignored fail-closed) and a valid object
+	// deep link via a second instance while disconnected, verifying the main
+	// window prompts to connect with the validated target and requested account.
+	t.Run("SingleInstanceDeepLinkHandoff", func(t *testing.T) {
+		if err := app1.runSecondInstance(
+			binaryPath,
+			stateDir,
+			"thaw://execute/DROP%20TABLE%20USERS",
+			"thaw://object/table/ANALYTICS/PUBLIC/ORDERS?account=acme-prod",
+		); err != nil {
+			t.Fatalf("second instance deep-link handoff failed: %v", err)
+		}
+		pollUntil(t, 15*time.Second, "Connect to open Thaw link prompt rendered", func() (bool, error) {
+			var body string
+			err := app1.evalJS(`return document.body.innerText || '';`, &body)
+			if err != nil {
+				return false, err
+			}
+			return strings.Contains(body, "Connect to open Thaw link") &&
+				strings.Contains(body, "TABLE ANALYTICS.PUBLIC.ORDERS") &&
+				strings.Contains(body, "Target account: acme-prod"), nil
+		})
+		// Dismiss the prompt cleanly so subsequent E2E subtests have an unobstructed workspace.
+		var dismissed bool
+		_ = app1.evalJS(`
+			const btn = Array.from(document.querySelectorAll('.ant-modal-confirm-btns button')).find(
+				(b) => (b.textContent || '').trim() === 'Cancel'
+			);
+			if (btn) { btn.click(); return true; }
+			return false;
+		`, &dismissed)
+	})
+
 	// ── 3. Live IPC round-trip ───────────────────────────────────────────────
 	t.Run("LiveIPCRoundTrip", func(t *testing.T) {
 		// Service 1: thaw/internal/app.App — static metadata and license persistence.

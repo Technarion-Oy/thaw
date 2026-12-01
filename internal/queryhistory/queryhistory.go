@@ -42,11 +42,17 @@ type QueryHistoryFilters struct {
 	// Schema restricts to rows whose SCHEMA_NAME matches this value
 	// (case-insensitive equality). Empty adds no predicate.
 	Schema string `json:"schema"`
+	// QueryID restricts to the row whose QUERY_ID matches this value
+	// (case-insensitive equality). Used by thaw://query-history/<queryId> deep
+	// links and the Query Activity modal's Query ID filter. Empty adds no
+	// predicate.
+	QueryID string `json:"queryId"`
 }
 
 // buildQueryHistoryPredicates renders the QueryHistoryFilters into a slice of SQL
 // boolean predicates (to be ANDed in a WHERE clause). All string literals are
-// escaped via snowflake.QuoteStringLit; the numeric duration is emitted directly.
+// escaped via snowflake.QuoteTextLit (escaping both backslashes and single
+// quotes); the numeric duration is emitted directly.
 func buildQueryHistoryPredicates(f QueryHistoryFilters) []string {
 	var predicates []string
 	if clause := inClauseCI("EXECUTION_STATUS", f.Statuses); clause != "" {
@@ -63,6 +69,9 @@ func buildQueryHistoryPredicates(f QueryHistoryFilters) []string {
 	}
 	if sch := strings.TrimSpace(f.Schema); sch != "" {
 		predicates = append(predicates, fmt.Sprintf("UPPER(SCHEMA_NAME) = UPPER(%s)", snowflake.QuoteStringLit(sch)))
+	}
+	if qid := strings.TrimSpace(f.QueryID); qid != "" {
+		predicates = append(predicates, fmt.Sprintf("UPPER(QUERY_ID) = UPPER(%s)", snowflake.QuoteTextLit(qid)))
 	}
 	return predicates
 }

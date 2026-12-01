@@ -84,6 +84,7 @@ import {
   PartitionOutlined,
   CameraOutlined,
   UndoOutlined,
+  LinkOutlined,
 } from "@ant-design/icons";
 import {
   objectIcon,
@@ -114,6 +115,8 @@ import { useInsertMappingStore } from "../../store/insertMappingStore";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useTagManagementStore } from "../../store/tagManagementStore";
 import { useContainerServicesStore } from "../../store/containerServicesStore";
+import { useDeepLinkStore } from "../../store/deepLinkStore";
+import { buildObjectDeepLink } from "../../utils/deepLink";
 import AccountPanel from "../account/AccountPanel";
 import CallProcedureModal from "../procedure/CallProcedureModal";
 import ExecuteNotebookModal from "../notebook/ExecuteNotebookModal";
@@ -4007,6 +4010,77 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
     return () => window.removeEventListener("thaw:open-object-properties", onOpenProps);
   }, []);
 
+  // Consume validated `thaw://object/...` deep-link navigation requests queued
+  // in deepLinkStore (works even when the left sidebar was collapsed and had
+  // to be unhidden before Sidebar mounted). Strictly read-only: expands the
+  // tree path best-effort and opens Properties (never executes or mutates).
+  const pendingObjectTarget = useDeepLinkStore((s) => s.pendingObjectTarget);
+  useEffect(() => {
+    if (!pendingObjectTarget) return;
+    useDeepLinkStore.getState().consumeObjectNavigation(pendingObjectTarget.seq);
+
+    const { kind, db, schema, name } = pendingObjectTarget;
+    const keysToExpand: string[] = [];
+    let targetNodeKey = "";
+    if (kind === "DATABASE") {
+      targetNodeKey = `db:${db}`;
+      keysToExpand.push(targetNodeKey);
+    } else if (kind === "SCHEMA") {
+      targetNodeKey = `schema:${db}:${schema}`;
+      keysToExpand.push(`db:${db}`, targetNodeKey);
+    } else {
+      targetNodeKey = `obj:${db}:${schema}:${kind}:${name}`;
+      keysToExpand.push(`db:${db}`, `schema:${db}:${schema}`, `type:${db}:${schema}:${kind}`);
+    }
+    setExpandedKeys((prev) => {
+      const next = new Set(prev.map(String));
+      keysToExpand.forEach((k) => next.add(k));
+      return Array.from(next) as Key[];
+    });
+    if (targetNodeKey) {
+      setSelectedNodeKeys(new Set([targetNodeKey]));
+    }
+
+    // NOTEBOOK opts out of generic GetObjectProperties (NoPropertiesQuery) and
+    // must never be auto-opened/executed from a link — reveal in tree only.
+    if (kind === "NOTEBOOK") {
+      message.info(`Located NOTEBOOK ${db}.${schema}.${name} in Object Browser.`);
+      return;
+    }
+
+    void openObjectPropertiesRef.current(pendingObjectTarget);
+  }, [pendingObjectTarget]);
+
+  const copyThawLink = () => {
+    if (!ctxMenu) return;
+    const { nodeKey, nodeType, objKind = "", objArgs } = ctxMenu;
+    setCtxMenu(null);
+    const account = useConnectionStore.getState().params?.account ?? "";
+    let link: string | null = null;
+    if (nodeType === "db") {
+      const db = nodeKey.slice("db:".length);
+      link = buildObjectDeepLink({ kind: "DATABASE", database: db, name: db, account });
+    } else if (nodeType === "schema") {
+      const [, db, schema] = nodeKey.split(":");
+      link = buildObjectDeepLink({ kind: "SCHEMA", database: db, schema, name: schema, account });
+    } else if (nodeType === "obj") {
+      const [, db, schema, , ...nameParts] = nodeKey.split(":");
+      link = buildObjectDeepLink({
+        kind: objKind,
+        database: db,
+        schema,
+        name: nameParts.join(":"),
+        args: objArgs,
+        account,
+      });
+    }
+    if (!link) {
+      message.error("Could not build a Thaw link for this object.");
+      return;
+    }
+    ClipboardSetText(link).then(() => message.success("Thaw link copied to clipboard"));
+  };
+
   const viewProperties = () => {
     if (!ctxMenu) return;
     const { nodeKey, nodeType, objKind = "", objArgs, isFinalizer } = ctxMenu;
@@ -4871,6 +4945,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
           {ctxMenu.nodeType === "db" && menuItem("Backup Sets…", <SaveOutlined style={{ fontSize: 12 }} />, openBackupSets, undefined, !featureFlags.backupPoliciesAndSets, "Backup Policies & Sets is disabled. Enable it under View → Enabled Features…")}
           {ctxMenu.nodeType === "db" && menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openDatabaseTagReferences)}
           {ctxMenu.nodeType === "db" && menuItem("Properties", <FileOutlined style={{ fontSize: 12 }} />, viewProperties)}
+          {ctxMenu.nodeType === "db" && menuItem("Copy Thaw Link", <LinkOutlined style={{ fontSize: 12 }} />, copyThawLink)}
           {ctxMenu.nodeType === "db" && <div style={{ borderTop: "1px solid var(--border)", margin: "4px 0" }} />}
           {ctxMenu.nodeType === "db" && menuItem("Drop Database…", <DeleteOutlined style={{ fontSize: 12, color: "#f85149" }} />, dropDatabaseNode, "#f85149")}
           {/* Bulk actions for a multi-database selection (Cmd/Ctrl or Shift+click),
@@ -4990,6 +5065,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Backup Sets…", <SaveOutlined style={{ fontSize: 12 }} />, openBackupSets, undefined, !featureFlags.backupPoliciesAndSets, "Backup Policies & Sets is disabled. Enable it under View → Enabled Features…")}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openSchemaTagReferences)}
           {ctxMenu.nodeType === "schema" && menuItem("Properties", <FileOutlined style={{ fontSize: 12 }} />, viewProperties)}
+          {ctxMenu.nodeType === "schema" && menuItem("Copy Thaw Link", <LinkOutlined style={{ fontSize: 12 }} />, copyThawLink)}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && <div style={{ borderTop: "1px solid var(--border)", margin: "4px 0" }} />}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Drop Schema…", <DeleteOutlined style={{ fontSize: 12, color: "#f85149" }} />, dropSchemaNode, "#f85149")}
           {ctxMenu.nodeType === "type" && ctxMenu.objKind === "TASK" &&
@@ -5414,6 +5490,8 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
             menuItem(`Compare with: ${pendingDiff.label}`, <DiffOutlined style={{ fontSize: 12, color: "var(--accent)" }} />, compareObjWith)}
           {ctxMenu.nodeType === "obj" &&
             menuItem("Dependencies & References…", <ShareAltOutlined style={{ fontSize: 12 }} />, viewDependencies)}
+          {ctxMenu.nodeType === "obj" &&
+            menuItem("Copy Thaw Link", <LinkOutlined style={{ fontSize: 12 }} />, copyThawLink)}
           {ctxMenu.nodeType === "obj" && ctxMenu.objKind !== "TABLE" && ctxMenu.objKind !== "FUNCTION" && ctxMenu.objKind !== "EXTERNAL FUNCTION" && ctxMenu.objKind !== "DATA METRIC FUNCTION" && ctxMenu.objKind !== "PROCEDURE" && ctxMenu.objKind !== "EXTERNAL TABLE" && ctxMenu.objKind !== "ALERT" && ctxMenu.objKind !== "NETWORK RULE" && ctxMenu.objKind !== "IMAGE REPOSITORY" && ctxMenu.objKind !== "SERVICE" && ctxMenu.objKind !== "GATEWAY" && ctxMenu.objKind !== "SNAPSHOT" && ctxMenu.objKind !== "PACKAGES POLICY" && ctxMenu.objKind !== "CORTEX SEARCH SERVICE" && ctxMenu.objKind !== "AGENT" && ctxMenu.objKind !== "EXTERNAL AGENT" && ctxMenu.objKind !== "MCP SERVER" && ctxMenu.objKind !== "MODEL MONITOR" && ctxMenu.objKind !== "DATASET" &&
             menuItem("Rename…", <EditOutlined style={{ fontSize: 12 }} />, renameObject)}
           {ctxMenu.nodeType === "obj" && <div style={{ borderTop: "1px solid var(--border)", margin: "4px 0" }} />}

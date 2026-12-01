@@ -47,11 +47,13 @@ type OpenFilePayload struct {
 	Path string `json:"path"`
 }
 
-// launchRequest holds validated, cleaned, deduplicated filesystem targets
-// extracted from CLI or second-instance launch arguments.
+// launchRequest holds validated, cleaned, deduplicated filesystem targets and
+// `thaw://` deep-link actions extracted from CLI or second-instance launch
+// arguments.
 type launchRequest struct {
-	files []string
-	dirs  []string
+	files     []string
+	dirs      []string
+	deepLinks []DeepLinkAction
 }
 
 type deferredSecondInstance struct {
@@ -59,29 +61,34 @@ type deferredSecondInstance struct {
 	workingDir string
 }
 
-// launchCoordinator bridges early OS/CLI file-open requests (which can arrive
-// before the main window's React tree mounts, before runtime initialization
-// finishes, or while the first-launch License Agreement gate is shown) with
-// live multi-window event delivery.
+// launchCoordinator bridges early OS/CLI file-open and deep-link requests
+// (which can arrive before the main window's React tree mounts, before runtime
+// initialization finishes, or while the first-launch License Agreement gate is
+// shown) with live multi-window event delivery.
 //
 // Lock ordering: launchCoordinator.mu is a leaf lock — never call into
 // WindowManager or native Wails APIs while holding it.
 type launchCoordinator struct {
-	mu                sync.Mutex
-	runtimeReady      bool
-	stopped           bool
-	draining          bool
-	drainDone         chan struct{}
-	secondLaunchQueue []deferredSecondInstance
-	readyWindows      map[string]bool
-	pendingByWindow   map[string][]string
-	pendingUnassigned []string
+	mu                   sync.Mutex
+	runtimeReady         bool
+	stopped              bool
+	draining             bool
+	drainDone            chan struct{}
+	secondLaunchQueue    []deferredSecondInstance
+	readyWindows         map[string]bool
+	pendingByWindow      map[string][]string
+	pendingUnassigned    []string
+	deepLinkReadyWindows map[string]bool
+	pendingDeepLinks     []DeepLinkAction
+	coldLaunchURLs       map[string]int
 }
 
 func newLaunchCoordinator() *launchCoordinator {
 	return &launchCoordinator{
-		readyWindows:    make(map[string]bool),
-		pendingByWindow: make(map[string][]string),
+		readyWindows:         make(map[string]bool),
+		pendingByWindow:      make(map[string][]string),
+		deepLinkReadyWindows: make(map[string]bool),
+		coldLaunchURLs:       make(map[string]int),
 	}
 }
 
@@ -289,9 +296,101 @@ func (c *launchCoordinator) markWindowClosed(windowID string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.readyWindows, windowID)
+	delete(c.deepLinkReadyWindows, windowID)
 	orphaned := c.pendingByWindow[windowID]
 	delete(c.pendingByWindow, windowID)
 	return orphaned
+}
+
+func appendUniqueDeepLinkCapped(slice []DeepLinkAction, action DeepLinkAction, capLimit int) ([]DeepLinkAction, bool) {
+	key := deepLinkKey(action)
+	for _, existing := range slice {
+		if deepLinkKey(existing) == key {
+			return slice, true
+		}
+	}
+	if len(slice) >= capLimit {
+		return slice, false
+	}
+	return append(slice, action), true
+}
+
+// markColdLaunchURL records a raw URL already extracted from os.Args on
+// Windows/Linux cold launch so Wails v3's own ApplicationLaunchedWithUrl
+// delivery for os.Args[1] does not fire the same deep link twice.
+func (c *launchCoordinator) markColdLaunchURL(rawURL string) {
+	if rawURL == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coldLaunchURLs[rawURL]++
+}
+
+// consumeColdLaunchURL reports whether rawURL matches a cold-launch URL that
+// was already parsed from os.Args, consuming one suppression token if so.
+func (c *launchCoordinator) consumeColdLaunchURL(rawURL string) bool {
+	if rawURL == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n := c.coldLaunchURLs[rawURL]; n > 0 {
+		if n == 1 {
+			delete(c.coldLaunchURLs, rawURL)
+		} else {
+			c.coldLaunchURLs[rawURL] = n - 1
+		}
+		return true
+	}
+	return false
+}
+
+func (c *launchCoordinator) enqueueDeepLink(action DeepLinkAction) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next, ok := appendUniqueDeepLinkCapped(c.pendingDeepLinks, action, maxPendingDeepLinks)
+	if !ok {
+		logger.L.Warn("dropping pending deep-link request: queue full", "limit", maxPendingDeepLinks)
+		return
+	}
+	c.pendingDeepLinks = next
+}
+
+// tryMarkDeepLinkForLiveDispatch atomically reports whether targetID is ready
+// for immediate "app:deep-link" delivery. When targetID is empty or not yet
+// ready, action is queued under the same mutex so ConsumePendingDeepLinks can
+// never miss it.
+func (c *launchCoordinator) tryMarkDeepLinkForLiveDispatch(targetID string, action DeepLinkAction) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if targetID != "" && c.deepLinkReadyWindows[normalizeWindowID(targetID)] {
+		return true
+	}
+	next, ok := appendUniqueDeepLinkCapped(c.pendingDeepLinks, action, maxPendingDeepLinks)
+	if !ok {
+		logger.L.Warn("dropping pending deep-link request: queue full", "limit", maxPendingDeepLinks)
+		return false
+	}
+	c.pendingDeepLinks = next
+	return false
+}
+
+// markDeepLinkReadyAndDrain marks windowID ready for live "app:deep-link"
+// events and atomically drains any queued deep-link actions. Always returns a
+// non-nil slice.
+func (c *launchCoordinator) markDeepLinkReadyAndDrain(windowID string) []DeepLinkAction {
+	windowID = normalizeWindowID(windowID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deepLinkReadyWindows[windowID] = true
+	if len(c.pendingDeepLinks) == 0 {
+		return []DeepLinkAction{}
+	}
+	out := make([]DeepLinkAction, len(c.pendingDeepLinks))
+	copy(out, c.pendingDeepLinks)
+	c.pendingDeepLinks = nil
+	return out
 }
 
 // singleInstanceUniqueID returns the D-Bus / mutex / notification identifier
@@ -492,8 +591,9 @@ func resolveLaunchPath(raw, baseDir string) (string, bool, bool) {
 			}
 			candidate = decoded
 		} else {
-			// Unknown URI schemes (including thaw:// until PR 2's strict router
-			// lands) are ignored fail-closed and never treated as relative paths.
+			// Unknown URI schemes (and thaw:// when passed to path-only callers
+			// like --workdir or ApplicationOpenedWithFile) are ignored
+			// fail-closed and never treated as relative filesystem paths.
 			logger.L.Info("ignoring URI argument in launch args", "scheme", scheme)
 			return "", false, false
 		}
@@ -556,6 +656,7 @@ func parseLaunchArgs(rawArgs []string, workingDir string) launchRequest {
 	baseDir, _ := validateBaseDir(workingDir)
 	seenFiles := make(map[string]struct{})
 	seenDirs := make(map[string]struct{})
+	seenDeepLinks := make(map[string]struct{})
 	total := 0
 	endOfFlags := false
 
@@ -578,6 +679,26 @@ func parseLaunchArgs(rawArgs []string, workingDir string) launchRequest {
 	addAny := func(raw string) {
 		if total >= maxLaunchTargets {
 			return
+		}
+		// Route thaw:// deep links exclusively through the fail-closed parser
+		// and NEVER pass them to resolveLaunchPath / os.Stat.
+		if hasURIScheme(raw) {
+			scheme := strings.ToLower(raw[:strings.IndexByte(raw, ':')])
+			if scheme == DeepLinkScheme {
+				action, err := ParseDeepLink(raw)
+				if err != nil {
+					logger.L.Warn("ignoring invalid thaw:// deep link in launch args", "err", err)
+					return
+				}
+				key := deepLinkKey(action)
+				if _, dup := seenDeepLinks[key]; dup {
+					return
+				}
+				seenDeepLinks[key] = struct{}{}
+				req.deepLinks = append(req.deepLinks, action)
+				total++
+				return
+			}
 		}
 		clean, isDir, ok := resolveLaunchPath(raw, baseDir)
 		if !ok {
@@ -646,6 +767,16 @@ func (a *App) prepareColdLaunch(args []string, workingDir string) {
 	if len(req.files) > 0 {
 		a.coldLaunchFiles = append([]string(nil), req.files...)
 	}
+	if len(req.deepLinks) > 0 {
+		a.coldLaunchDeepLinks = append([]DeepLinkAction(nil), req.deepLinks...)
+		// On Windows and Linux, Wails v3's run() also emits
+		// events.Common.ApplicationLaunchedWithUrl when len(os.Args) == 2 and
+		// os.Args[1] contains "://". Record a one-shot suppression token so
+		// handleOSOpenURL does not dispatch the same cold-launch URL twice.
+		if goruntime.GOOS != "darwin" && len(args) == 2 && strings.Contains(args[1], "://") && a.launch != nil {
+			a.launch.markColdLaunchURL(args[1])
+		}
+	}
 	if len(req.dirs) == 0 {
 		// If an invalid --workdir= was passed on the command line (e.g. UNC
 		// path or nonexistent directory), clear workdirOverridden on both App
@@ -670,12 +801,22 @@ func (a *App) prepareColdLaunch(args []string, workingDir string) {
 	}
 }
 
-// enqueueColdLaunchMainFiles queues cold-launch regular files directly for
-// MainWindowID during startup() when no extra cold-launch folder windows need
-// to be opened. Performs zero native window / Focus / Show calls so Linux GTK4
-// cannot deadlock before gtk_application's activate callback runs.
+// enqueueColdLaunchMainFiles queues cold-launch regular files (when no extra
+// cold-launch folder windows need to be opened) and any cold-launch deep links
+// in memory during startup(). Performs zero native window / Focus / Show calls
+// so Linux GTK4 cannot deadlock before gtk_application's activate callback runs.
 func (a *App) enqueueColdLaunchMainFiles() {
-	if a.launch == nil || len(a.coldLaunchExtraDirs) > 0 || len(a.coldLaunchFiles) == 0 {
+	if a.launch == nil {
+		return
+	}
+	if len(a.coldLaunchDeepLinks) > 0 {
+		links := a.coldLaunchDeepLinks
+		a.coldLaunchDeepLinks = nil
+		for _, dl := range links {
+			a.launch.enqueueDeepLink(dl)
+		}
+	}
+	if len(a.coldLaunchExtraDirs) > 0 || len(a.coldLaunchFiles) == 0 {
 		return
 	}
 	files := a.coldLaunchFiles
@@ -760,11 +901,11 @@ func (a *App) dispatchSecondInstance(args []string, workingDir string) {
 		rawArgs = args[1:]
 	}
 	req := parseLaunchArgs(rawArgs, workingDir)
-	logger.L.Info("second instance launch received", "files", len(req.files), "dirs", len(req.dirs))
+	logger.L.Info("second instance launch received", "files", len(req.files), "dirs", len(req.dirs), "deepLinks", len(req.deepLinks))
 
 	a.showApp()
 
-	if len(req.dirs) == 0 && len(req.files) == 0 {
+	if len(req.dirs) == 0 && len(req.files) == 0 && len(req.deepLinks) == 0 {
 		if a.windowMgr != nil {
 			a.windowMgr.focusActiveWindow()
 		}
@@ -782,6 +923,10 @@ func (a *App) dispatchSecondInstance(args []string, workingDir string) {
 
 	for _, file := range req.files {
 		a.openExternalFile(file)
+	}
+
+	for _, dl := range req.deepLinks {
+		a.openDeepLink(dl)
 	}
 }
 

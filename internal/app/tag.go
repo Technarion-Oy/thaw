@@ -56,7 +56,7 @@ func (s *PolicyService) GetTagReferences(database, schema, name string) (*snowfl
 			"FROM SNOWFLAKE.ACCOUNT_USAGE.TAG_REFERENCES "+
 			"WHERE TAG_DATABASE = '%s' AND TAG_SCHEMA = '%s' AND TAG_NAME = '%s' AND OBJECT_DELETED IS NULL "+
 			"ORDER BY OBJECT_DATABASE, OBJECT_SCHEMA, OBJECT_NAME, COLUMN_NAME",
-		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
+		snowflake.EscapeTextLit(database), snowflake.EscapeTextLit(schema), snowflake.EscapeTextLit(name))
 	return client.QuerySingle(s.app.fctx(FeatureTags), query)
 }
 
@@ -206,8 +206,8 @@ func (s *PolicyService) GetObjectTagReferences(domain, database, schema, name, a
 			"FROM TABLE(%s.INFORMATION_SCHEMA.TAG_REFERENCES('%s', '%s')) "+
 			"ORDER BY TAG_NAME",
 		snowflake.QuoteIdent(infoDB),
-		snowflake.EscapeStringLit(objName),
-		snowflake.EscapeStringLit(d))
+		snowflake.EscapeTextLit(objName),
+		snowflake.EscapeTextLit(d))
 	return client.QuerySingle(ctx, query)
 }
 

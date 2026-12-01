@@ -31,6 +31,7 @@ Persistence is handled per-store via Zustand's `persist` middleware.
 | `insertMappingStore.ts` | Transient state for the Insert Mapping feature: target table, source tables, and modal-open flag. No persistence. |
 | `containerServicesStore.ts` | Open/close state for the account-wide **Container Services** dialog (`components/containerservices/ContainerServicesModal`), which is mounted once in `QueryPage.tsx` but reachable from any of the six Snowpark → Container Services menu items. `openView(tab)` carries the tab to land on; `toContainerTab` narrows an untrusted menu-event payload to a known tab (falling back to `pools`). `closeView()` keeps the last tab so reopening returns to it. No persistence. |
 | `mcpStore.ts` | Snapshot of running MCP sessions (`SessionInfo[]`). `refresh()` calls `ListMCPSessions` IPC; the Toolbar `MCPIndicator` and `MCPSessionsModal` subscribe. No persistence. |
+| `deepLinkStore.ts` | Transient state coordinating `thaw://` deep-link delivery across `App`, `ConnectModal`, `QueryPage`, `Sidebar`, and `QueryHistoryModal`: holds `pendingAfterConnect` (resumed after sign-in), `connectModalOpen` (avoids stacking a confirm prompt over cold-start `ConnectModal`), `pendingObjectTarget` (survives hidden-sidebar mounts), and the single global `queryHistoryRequest` modal trigger. No persistence. |
 
 ## Patterns & integration
 

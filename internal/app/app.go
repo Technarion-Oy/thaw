@@ -59,11 +59,13 @@ type App struct {
 	windowMgr *WindowManager
 	launch    *launchCoordinator
 
-	// coldLaunchDir, coldLaunchExtraDirs, and coldLaunchFiles capture validated
-	// CLI arguments parsed from os.Args on cold launch.
+	// coldLaunchDir, coldLaunchExtraDirs, coldLaunchFiles, and
+	// coldLaunchDeepLinks capture validated CLI arguments parsed from os.Args
+	// on cold launch.
 	coldLaunchDir       string
 	coldLaunchExtraDirs []string
 	coldLaunchFiles     []string
+	coldLaunchDeepLinks []DeepLinkAction
 
 	// Optional test hooks (nil in production).
 	windowFactory   func(windowCreateOpts) (nativeWindow, error)

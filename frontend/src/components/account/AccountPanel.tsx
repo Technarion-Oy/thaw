@@ -29,10 +29,10 @@ import { useGitStore } from "../../store/gitStore";
 import { useDiffStore } from "../../store/diffStore";
 import { useConnectionStore } from "../../store/connectionStore";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
+import { useDeepLinkStore } from "../../store/deepLinkStore";
 import UserManagementPanel from "./UserManagementPanel";
 import PropertiesModal from "../common/PropertiesModal";
 import WarehousePropertiesModal from "./WarehousePropertiesModal";
-import QueryHistoryModal from "./QueryHistoryModal";
 // Lazy — pulls in recharts (+ its d3 deps) only when the metering chart opens.
 const WarehouseMeteringModal = lazy(() => import("./WarehouseMeteringModal"));
 import BackupPoliciesPanel from "../backup/BackupPoliciesPanel";
@@ -101,7 +101,6 @@ export default function AccountPanel() {
   const [ctxMenu,    setCtxMenu]    = useState<AccountCtxMenu | null>(null);
   const [propsModal,   setPropsModal]   = useState<{ title: string; rows: snowflake.PropertyPair[] | null; error: string | null } | null>(null);
   const [whPropsName,  setWhPropsName]  = useState<string | null>(null);
-  const [historyOpen,        setHistoryOpen]        = useState(false);
   const [meteringOpen,       setMeteringOpen]       = useState(false);
   const ctxRef = useRef<HTMLDivElement>(null);
 
@@ -289,7 +288,7 @@ export default function AccountPanel() {
               type="text"
               icon={<HistoryOutlined style={{ fontSize: 11 }} />}
               title="Query Activity"
-              onClick={() => setHistoryOpen(true)}
+              onClick={() => useDeepLinkStore.getState().openQueryHistory()}
               style={{ height: 20, padding: "0 4px", minWidth: 0 }}
             />
           )}
@@ -409,9 +408,6 @@ export default function AccountPanel() {
           )}
         </div>
       )}
-
-      {/* Query history modal */}
-      {historyOpen && <QueryHistoryModal onClose={() => setHistoryOpen(false)} />}
 
       {/* Warehouse metering modal */}
       {meteringOpen && (

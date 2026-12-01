@@ -131,6 +131,26 @@ FunctionEnd
     DeleteRegKey HKCU "Software\Classes\${PROGID}"
 !macroend
 
+####
+## Per-user HKCU custom URL protocol (thaw://).
+## Written explicitly instead of `wails.associateCustomProtocols` because
+## upstream `wails_tools.nsh` leaves `$INSTDIR\${PRODUCT_EXECUTABLE}` unquoted
+## (which breaks when %LOCALAPPDATA% contains spaces).
+####
+!macro THAW_ASSOCIATE_PROTOCOL SCHEME DESCRIPTION
+    DeleteRegKey HKCU "Software\Classes\${SCHEME}"
+    WriteRegStr HKCU "Software\Classes\${SCHEME}" "" "URL:${DESCRIPTION}"
+    WriteRegStr HKCU "Software\Classes\${SCHEME}" "URL Protocol" ""
+    WriteRegStr HKCU "Software\Classes\${SCHEME}\DefaultIcon" "" "$INSTDIR\${PRODUCT_EXECUTABLE},0"
+    WriteRegStr HKCU "Software\Classes\${SCHEME}\shell" "" "open"
+    WriteRegStr HKCU "Software\Classes\${SCHEME}\shell\open" "" "Open with ${INFO_PRODUCTNAME}"
+    WriteRegStr HKCU "Software\Classes\${SCHEME}\shell\open\command" "" '$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\"'
+!macroend
+
+!macro THAW_UNASSOCIATE_PROTOCOL SCHEME
+    DeleteRegKey HKCU "Software\Classes\${SCHEME}"
+!macroend
+
 Section
     # Per-user shell context (Start Menu / Desktop under the current user).
     !insertmacro wails.setShellContext
@@ -166,9 +186,10 @@ Section
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
 
-    # ── Per-user file associations (.sql and .ipynb) ───────────────────────
+    # ── Per-user file associations (.sql and .ipynb) and thaw:// protocol ──
     !insertmacro THAW_ASSOCIATE_FILE "sql"   "Thaw.SQL"      "SQL Query File"
     !insertmacro THAW_ASSOCIATE_FILE "ipynb" "Thaw.Notebook" "Jupyter Notebook"
+    !insertmacro THAW_ASSOCIATE_PROTOCOL "thaw" "Thaw Deep Link"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 
     # One-click finish: close the progress window and launch Thaw.
@@ -189,6 +210,7 @@ Section "uninstall"
     SetRegView 64
     !insertmacro THAW_UNASSOCIATE_FILE "sql"   "Thaw.SQL"
     !insertmacro THAW_UNASSOCIATE_FILE "ipynb" "Thaw.Notebook"
+    !insertmacro THAW_UNASSOCIATE_PROTOCOL "thaw"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
     DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

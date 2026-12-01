@@ -39,7 +39,9 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/components/toolbar/Toolbar.tsx",
         "frontend/src/pages/DetachedWindowPage.tsx",
         "frontend/src/store/connectionStore.ts",
+        "frontend/src/store/deepLinkStore.ts",
         "frontend/src/store/logPrefsStore.ts",
+        "frontend/src/utils/deepLink.ts",
         "frontend/src/utils/detachedHandoff.ts",
         "frontend/src/utils/wailsRuntime.ts",
         "frontend/src/utils/windowContext.ts"

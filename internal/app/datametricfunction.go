@@ -23,6 +23,9 @@ func (s *ObjectsService) AlterDataMetricFunction(database, schema, name, args, c
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
+	if !isValidRoutineArgTypes(args) {
+		return fmt.Errorf("invalid data metric function argument signature")
+	}
 	sql := fmt.Sprintf("ALTER FUNCTION %s.%s.%s(%s) %s",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args, clause)
 	_, err := client.Execute(s.app.fctx(FeatureObjectEditor), sql)
@@ -40,6 +43,9 @@ func (s *ObjectsService) DescribeDataMetricFunction(database, schema, name, args
 	client := s.app.currentClient()
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
+	}
+	if !isValidRoutineArgTypes(args) {
+		return nil, fmt.Errorf("invalid data metric function argument signature")
 	}
 	sql := fmt.Sprintf("DESCRIBE FUNCTION %s.%s.%s(%s)",
 		snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name), args)
@@ -66,6 +72,6 @@ func (s *ObjectsService) GetDataMetricFunctionReferences(database, schema, name 
 			"FROM SNOWFLAKE.ACCOUNT_USAGE.DATA_METRIC_FUNCTION_REFERENCES "+
 			"WHERE metric_database_name = '%s' AND metric_schema_name = '%s' AND metric_name = '%s' "+
 			"ORDER BY ref_database_name, ref_schema_name, ref_entity_name",
-		snowflake.EscapeStringLit(database), snowflake.EscapeStringLit(schema), snowflake.EscapeStringLit(name))
+		snowflake.EscapeTextLit(database), snowflake.EscapeTextLit(schema), snowflake.EscapeTextLit(name))
 	return client.Execute(s.app.fctx(FeatureObjectEditor), sql)
 }
