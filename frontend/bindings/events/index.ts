@@ -194,6 +194,11 @@ export const MenuNewTab = "menu:new-tab";
 export const MenuNotebookPreferences = "menu:notebook-preferences";
 
 /**
+ * Name of the custom event "menu:notifications".
+ */
+export const MenuNotifications = "menu:notifications";
+
+/**
  * Name of the custom event "menu:open".
  */
 export const MenuOpen = "menu:open";
@@ -312,6 +317,11 @@ export const NotebookDebugOutput = "notebook:debug:output";
  * Name of the custom event "notebook:session:context:changed".
  */
 export const NotebookSessionContextChanged = "notebook:session:context:changed";
+
+/**
+ * Name of the custom event "notification:activate".
+ */
+export const NotificationActivate = "notification:activate";
 
 /**
  * Name of the custom event "query:statement-qid".

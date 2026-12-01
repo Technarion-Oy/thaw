@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"thaw/internal/apperrors"
@@ -50,7 +51,13 @@ func (s *DDLService) ExportAccountObjectsDDL(outputDir string) (ddl.AccountExpor
 	if client == nil {
 		return ddl.AccountExportResult{}, apperrors.ErrNotConnected
 	}
-	return ddl.ExportAccountObjects(s.app.fctx(FeatureDDLExport), client, outputDir)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindDDLExport,
+		Label: "Account DDL export",
+	})
+	res, err := ddl.ExportAccountObjects(s.app.fctx(FeatureDDLExport), client, outputDir)
+	work.Finish(WorkOutcome{Err: err})
+	return res, err
 }
 
 // ddlProgressEvent is the Wails event name emitted during export.
@@ -97,6 +104,11 @@ func (s *DDLService) ExportDatabaseDDL(database, outputDir string) (ddl.ExportRe
 		OverloadNaming: ddl.OverloadNaming(overloadNaming),
 	}
 
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindDDLExport,
+		Label: "DDL export",
+	})
+
 	var result ddl.ExportResult
 	ddl.ExportDatabases(
 		ctx,
@@ -112,6 +124,19 @@ func (s *DDLService) ExportDatabaseDDL(database, outputDir string) (ddl.ExportRe
 			})
 		},
 	)
+
+	outcome := WorkOutcome{
+		Canceled: ctx.Err() != nil,
+		Failed:   len(result.Errors) > 0,
+	}
+	if !outcome.Failed && result.Files > 0 {
+		if result.Files == 1 {
+			outcome.Summary = "1 file"
+		} else {
+			outcome.Summary = formatIntCommas(result.Files) + " files"
+		}
+	}
+	work.Finish(outcome)
 
 	return result, nil
 }
@@ -241,6 +266,11 @@ func (s *DDLService) ExportAllDatabasesDDL(outputDir string, databases []string,
 		DollarQuoteBodies: options.DollarQuoteBodies,
 	}
 
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindDDLExport,
+		Label: "DDL export",
+	})
+
 	results := ddl.ExportDatabases(
 		ctx,
 		databases,
@@ -254,6 +284,25 @@ func (s *DDLService) ExportAllDatabasesDDL(outputDir string, databases []string,
 			})
 		},
 	)
+
+	var failedCount int
+	for _, r := range results {
+		if len(r.Errors) > 0 {
+			failedCount++
+		}
+	}
+	outcome := WorkOutcome{
+		Canceled: ctx.Err() != nil,
+	}
+	if failedCount > 0 {
+		outcome.Failed = true
+		outcome.FailureSummary = fmt.Sprintf("%d of %d databases failed", failedCount, len(results))
+	} else if len(results) == 1 {
+		outcome.Summary = "1 database"
+	} else if len(results) > 1 {
+		outcome.Summary = formatIntCommas(len(results)) + " databases"
+	}
+	work.Finish(outcome)
 
 	return results, nil
 }

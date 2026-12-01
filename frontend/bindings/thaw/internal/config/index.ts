@@ -10,6 +10,7 @@ export type {
     LogPrefs,
     LogPrefsLocked,
     NotebookPrefs,
+    NotificationConfig,
     PipRegistryConfig,
     PipRegistryCredential,
     SessionConfig

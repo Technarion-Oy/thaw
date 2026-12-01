@@ -50,10 +50,11 @@ type AppConfig struct {
     NotebookPrefs   NotebookPrefs
     Session         SessionConfig
     FeatureFlags    FeatureFlags
-    LogPrefs        LogPrefs         // runtime log level + SQL-to-file logging switches
-    FileWatch       FileWatchConfig  // user-tunable FS-watcher controls (exclude globs, dir cap, FD-limit raise)
-    UpdateCheck     UpdateCheckState // cached last update-check result (throttles the startup GitHub check)
-    LicenseAccepted bool             // first-launch license gate: false (fresh install or key absent) → prompt to accept
+    LogPrefs        LogPrefs           // runtime log level + SQL-to-file logging switches
+    FileWatch       FileWatchConfig    // user-tunable FS-watcher controls (exclude globs, dir cap, FD-limit raise)
+    Notifications   NotificationConfig // native desktop notifications + optional macOS Dock badge
+    UpdateCheck     UpdateCheckState   // cached last update-check result (throttles the startup GitHub check)
+    LicenseAccepted bool               // first-launch license gate: false (fresh install or key absent) → prompt to accept
     // ...
 }
 
@@ -87,6 +88,17 @@ func DefaultWatchExcludeGlobs() []string                // node_modules, venv, _
 func CollapseDefaultExcludeGlobs(fw FileWatchConfig) FileWatchConfig // persist path: reset ExcludeGlobs to nil when it still equals the defaults (keeps the "track defaults" sentinel)
 func FileWatchConfigWithDefaults(fw FileWatchConfig) FileWatchConfig // resolves a nil ExcludeGlobs to defaults (read path)
 func ValidateFileWatchConfig(fw FileWatchConfig) FileWatchConfig     // trims blank globs, clamps the cap ≥ 0 (write path)
+
+// config.go — native desktop notifications & optional macOS Dock badge (see internal/app/notifications.go)
+type NotificationConfig struct {
+    Initialized      bool // sentinel distinguishing absent config from explicit false/0
+    Enabled          bool // notify on unfocused completion/failure (default true)
+    ThresholdSeconds int  // minimum elapsed seconds before notifying (default 10; clamped [0, 3600])
+    DockBadgeEnabled bool // optional macOS Dock badge for running + unseen count (default true; macOS-only)
+}
+func DefaultNotificationConfig() NotificationConfig
+func NotificationConfigWithDefaults(nc NotificationConfig) NotificationConfig
+func ValidateNotificationConfig(nc NotificationConfig) NotificationConfig
 
 // config.go:386 / 416
 func Load() (*AppConfig, error)

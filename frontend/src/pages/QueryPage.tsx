@@ -1543,6 +1543,19 @@ export default function QueryPage() {
     return () => off();
   }, []);
 
+  // Desktop notification click — backend has already focused the owning window;
+  // jump to the relevant tab or modal inside this window.
+  useEffect(() => {
+    const off = EventsOn("notification:activate", (payload) => {
+      if (payload.tabId) {
+        useQueryStore.getState().activateTab(payload.tabId);
+      } else if (payload.kind === "migration" && featureFlags.schemaMigration) {
+        setMigrationOpen(true);
+      }
+    });
+    return () => off();
+  }, [featureFlags.schemaMigration]);
+
   // ⌘E / Ctrl+E — Export current results as CSV (wired from keyboard handler).
   useEffect(() => {
     const handler = () => { if (featureFlags.resultsetExport) exportCSV(); };

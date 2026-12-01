@@ -13,6 +13,7 @@ import EditorPreferencesModal from "./components/editor/EditorPreferencesModal";
 import FeatureFlagsModal from "./components/settings/FeatureFlagsModal";
 import LoggingPreferencesModal from "./components/settings/LoggingPreferencesModal";
 import FileWatchingModal from "./components/settings/FileWatchingModal";
+import NotificationsModal from "./components/settings/NotificationsModal";
 import NotebookPrefsModal from "./components/notebook/NotebookPrefsModal";
 import SessionManagementModal from "./components/settings/SessionManagementModal";
 import MCPSessionsModal from "./components/settings/MCPSessionsModal";
@@ -49,6 +50,7 @@ export default function App() {
   const [editorPrefsOpen, setEditorPrefsOpen]         = useState(false);
   const [loggingPrefsOpen, setLoggingPrefsOpen]       = useState(false);
   const [fileWatchingOpen, setFileWatchingOpen]       = useState(false);
+  const [notificationsOpen, setNotificationsOpen]     = useState(false);
   const [snowparkCheckOpen, setSnowparkCheckOpen]       = useState(false);
   const [snowparkSetupOpen, setSnowparkSetupOpen]       = useState(false);
   const [featureFlagsOpen, setFeatureFlagsOpen]         = useState(false);
@@ -258,6 +260,12 @@ export default function App() {
   // Listen for "File Watching…" menu event.
   useEffect(() => {
     const off = EventsOn("menu:file-watching", () => setFileWatchingOpen(true));
+    return () => off();
+  }, []);
+
+  // Listen for "Notifications…" menu event.
+  useEffect(() => {
+    const off = EventsOn("menu:notifications", () => setNotificationsOpen(true));
     return () => off();
   }, []);
 
@@ -547,6 +555,9 @@ export default function App() {
         )}
         {fileWatchingOpen && (
           <FileWatchingModal onClose={() => setFileWatchingOpen(false)} />
+        )}
+        {notificationsOpen && (
+          <NotificationsModal onClose={() => setNotificationsOpen(false)} />
         )}
         {snowparkCheckOpen && (
           <SnowparkCheckModal

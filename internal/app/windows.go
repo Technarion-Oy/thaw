@@ -92,6 +92,7 @@ type windowRecord struct {
 	reattached        bool
 	fsWatcher         *filesystem.Watcher
 	tabs              map[string]struct{}
+	focused           bool
 	stateSaved        bool
 }
 
@@ -240,7 +241,6 @@ func (wm *WindowManager) attachNative(windowID string, w nativeWindow) {
 func (wm *WindowManager) removeRecord(windowID string) {
 	windowID = normalizeWindowID(windowID)
 	wm.mu.Lock()
-	defer wm.mu.Unlock()
 	if rec, ok := wm.windows[windowID]; ok {
 		for tid := range rec.tabs {
 			if wm.tabOwner[tid] == windowID {
@@ -250,6 +250,11 @@ func (wm *WindowManager) removeRecord(windowID string) {
 		delete(wm.windows, windowID)
 	}
 	wm.resetLastFocusedLocked(windowID)
+	wm.mu.Unlock()
+
+	if wm.app != nil && wm.app.workNotifier != nil {
+		wm.app.workNotifier.OnWindowClosed(windowID)
+	}
 }
 
 func (wm *WindowManager) setFocused(windowID string) {
@@ -257,11 +262,53 @@ func (wm *WindowManager) setFocused(windowID string) {
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 	if rec, ok := wm.windows[windowID]; ok {
+		for id, r := range wm.windows {
+			r.focused = (id == windowID)
+		}
 		wm.lastFocused = windowID
 		if rec.mode != WindowModeDetached {
 			wm.lastWorkspaceFocused = windowID
 		}
 	}
+}
+
+func (wm *WindowManager) setBlurred(windowID string) {
+	windowID = normalizeWindowID(windowID)
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	if rec, ok := wm.windows[windowID]; ok {
+		rec.focused = false
+	}
+}
+
+// hasWindow reports whether windowID is currently a registered live window.
+func (wm *WindowManager) hasWindow(windowID string) bool {
+	windowID = normalizeWindowID(windowID)
+	wm.mu.RLock()
+	defer wm.mu.RUnlock()
+	_, ok := wm.windows[windowID]
+	return ok
+}
+
+// isWindowFocused reports whether windowID currently has OS keyboard focus.
+// Queries native.IsFocused() strictly outside wm.mu to preserve lock ordering,
+// falling back to tracked focus events when no native window is attached.
+func (wm *WindowManager) isWindowFocused(windowID string) bool {
+	windowID = normalizeWindowID(windowID)
+	wm.mu.RLock()
+	rec, ok := wm.windows[windowID]
+	if !ok {
+		wm.mu.RUnlock()
+		return false
+	}
+	native := rec.native
+	tracked := rec.focused
+	wm.mu.RUnlock()
+
+	if native != nil {
+		return native.IsFocused()
+	}
+	return tracked
 }
 
 // activeWorkspaceWindowID returns the currently focused workspace window (main

@@ -25,7 +25,13 @@ func (s *AccountService) CreateBackupSet(name, nameDb, nameSchema, forType, obje
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return backup.CreateBackupSet(s.app.fctx(FeatureBackup), client, name, nameDb, nameSchema, forType, objectFQN, db, backupPolicy, orReplace, ifNotExists, caseSensitive)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindBackup,
+		Label: "Backup set creation",
+	})
+	err := backup.CreateBackupSet(s.app.fctx(FeatureBackup), client, name, nameDb, nameSchema, forType, objectFQN, db, backupPolicy, orReplace, ifNotExists, caseSensitive)
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }
 
 // DropBackupSet drops the named backup set.
@@ -97,7 +103,13 @@ func (s *AccountService) AddBackup(backupSetName, bsDb, bsSchema string) error {
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return backup.AddBackup(s.app.fctx(FeatureBackup), client, backupSetName, bsDb, bsSchema)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindBackup,
+		Label: "Backup",
+	})
+	err := backup.AddBackup(s.app.fctx(FeatureBackup), client, backupSetName, bsDb, bsSchema)
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }
 
 // RestoreFromBackup creates a new object from a specific backup.
@@ -106,7 +118,13 @@ func (s *AccountService) RestoreFromBackup(objectType, targetName, backupSetName
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return backup.RestoreFromBackup(s.app.fctx(FeatureBackup), client, objectType, targetName, backupSetName, bsDb, bsSchema, backupID, db)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindBackup,
+		Label: "Backup restore",
+	})
+	err := backup.RestoreFromBackup(s.app.fctx(FeatureBackup), client, objectType, targetName, backupSetName, bsDb, bsSchema, backupID, db)
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }
 
 // DeleteOldestBackup finds the oldest backup in the set with no legal hold and

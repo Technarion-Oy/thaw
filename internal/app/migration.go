@@ -3,6 +3,8 @@
 package app
 
 import (
+	"fmt"
+
 	"thaw/internal/apperrors"
 	"thaw/internal/migration"
 )
@@ -33,7 +35,25 @@ func (s *MigrationService) AnalyzeMigration(objects []migration.MigrationObject,
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return s.backend.Analyze(client, objects, database)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindMigration,
+		Label: "Migration analysis",
+	})
+	items, err := s.backend.Analyze(client, objects, database)
+	var summary string
+	if err == nil && len(items) > 0 {
+		if len(items) == 1 {
+			summary = "1 object"
+		} else {
+			summary = formatIntCommas(len(items)) + " objects"
+		}
+	}
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Canceled: s.backend.WasCanceled(),
+		Summary:  summary,
+	})
+	return items, err
 }
 
 // CreateMigrationSnapshot optionally creates a backup set and/or a zero-copy
@@ -43,7 +63,13 @@ func (s *MigrationService) CreateMigrationSnapshot(database, backupSetDB, backup
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return s.backend.CreateSnapshot(client, database, backupSetDB, backupSetSchema, backupSetName, doBackup, cloneDB, doClone)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindMigration,
+		Label: "Migration snapshot",
+	})
+	err := s.backend.CreateSnapshot(client, database, backupSetDB, backupSetSchema, backupSetName, doBackup, cloneDB, doClone)
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }
 
 // ExecuteMigration deploys the selected objects to Snowflake.
@@ -52,7 +78,38 @@ func (s *MigrationService) ExecuteMigration(selected []migration.MigrationObject
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
-	return s.backend.Execute(client, selected, database, maxPasses, strategy)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindMigration,
+		Label: "Schema migration",
+	})
+	events, err := s.backend.Execute(client, selected, database, maxPasses, strategy)
+	var succeeded, failed int
+	for _, ev := range events {
+		switch ev.Status {
+		case "success":
+			succeeded++
+		case "failed":
+			failed++
+		}
+	}
+	outcome := WorkOutcome{
+		Err:      err,
+		Canceled: s.backend.WasCanceled(),
+	}
+	if err == nil {
+		if failed > 0 {
+			outcome.Failed = true
+			outcome.FailureSummary = fmt.Sprintf("%d failed, %d succeeded", failed, succeeded)
+		} else if succeeded > 0 {
+			if succeeded == 1 {
+				outcome.Summary = "1 object"
+			} else {
+				outcome.Summary = formatIntCommas(succeeded) + " objects"
+			}
+		}
+	}
+	work.Finish(outcome)
+	return events, err
 }
 
 // CancelMigration cancels an in-flight schema migration.

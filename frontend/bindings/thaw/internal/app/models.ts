@@ -187,6 +187,26 @@ export interface MFAPromptPayload {
 }
 
 /**
+ * NotificationActivatePayload is emitted as the "notification:activate" event
+ * to the owning window when the user clicks a native notification.
+ */
+export interface NotificationActivatePayload {
+    "kind": string;
+    "tabId"?: string;
+}
+
+/**
+ * NotificationStatus describes the live OS notification and dock-badge
+ * capability and authorization state for the Notifications settings UI.
+ */
+export interface NotificationStatus {
+    "available": boolean;
+    "permission": string;
+    "unavailableReason": string;
+    "dockBadgeSupported": boolean;
+}
+
+/**
  * OpenFilePayload is emitted on the "app:open-file" Wails event to open a
  * validated local file path in a workspace editor or notebook tab. Files
  * opened this way are NEVER auto-executed.

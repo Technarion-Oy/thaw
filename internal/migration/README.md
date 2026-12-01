@@ -56,6 +56,7 @@ func (s *Service) Analyze(client *snowflake.Client, objects []MigrationObject, d
 func (s *Service) Execute(client *snowflake.Client, selected []MigrationObject, database string, maxPasses int, strategy TableMigrationStrategy) ([]MigrationExecEvent, error)
 func (s *Service) CreateSnapshot(client *snowflake.Client, ...) error
 func (s *Service) Cancel() error
+func (s *Service) WasCanceled() bool
 func GenerateScript(items []MigrationDiffItem, database string, strategy TableMigrationStrategy) string
 ```
 

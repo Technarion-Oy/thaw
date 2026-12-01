@@ -166,6 +166,9 @@ func buildMenu(app *App) *application.Menu {
 	addItem(viewMenu, "File Watching…", "", func(_ *application.Context) {
 		app.emitToActiveWindow("menu:file-watching")
 	})
+	addItem(viewMenu, "Notifications…", "", func(_ *application.Context) {
+		app.emitToActiveWindow("menu:notifications")
+	})
 	addItem(viewMenu, "Enabled Features…", "", func(_ *application.Context) {
 		app.emitToActiveWindow("menu:feature-flags")
 	})

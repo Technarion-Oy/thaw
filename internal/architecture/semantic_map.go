@@ -33,6 +33,7 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/components/layout/DetachedWindowBar.tsx",
         "frontend/src/components/settings/FileWatchingModal.tsx",
         "frontend/src/components/settings/LoggingPreferencesModal.tsx",
+        "frontend/src/components/settings/NotificationsModal.tsx",
         "frontend/src/components/settings/SecretStorageIndicator.tsx",
         "frontend/src/components/settings/SessionManagementModal.tsx",
         "frontend/src/components/setup/LicenseAgreement.tsx",

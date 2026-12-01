@@ -17,7 +17,13 @@ func (s *SnowparkService) ExecuteNotebook(database, schema, name string, params 
 	if client == nil {
 		return "", apperrors.ErrNotConnected
 	}
-	return client.ExecuteNotebook(s.app.fctx(FeatureNotebooks), database, schema, name, params)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindNotebook,
+		Label: "Snowflake notebook",
+	})
+	qid, err := client.ExecuteNotebook(s.app.fctx(FeatureNotebooks), database, schema, name, params)
+	work.Finish(WorkOutcome{Err: err})
+	return qid, err
 }
 
 // GetNotebookQueryWarehouse returns the QUERY_WAREHOUSE currently configured on
@@ -72,5 +78,11 @@ func (s *SnowparkService) DeployNotebook(params snowflake.DeployNotebookParams) 
 	if client == nil {
 		return apperrors.ErrNotConnected
 	}
-	return client.DeployNotebook(s.app.fctx(FeatureNotebooks), params)
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:  WorkKindSnowpark,
+		Label: "Notebook deployment",
+	})
+	err := client.DeployNotebook(s.app.fctx(FeatureNotebooks), params)
+	work.Finish(WorkOutcome{Err: err})
+	return err
 }

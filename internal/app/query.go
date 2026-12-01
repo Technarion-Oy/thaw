@@ -102,6 +102,9 @@ func (s *QueryService) ExecuteQuery(sql string) (*snowflake.QueryResult, error) 
 	if client == nil {
 		return nil, apperrors.ErrNotConnected
 	}
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind: WorkKindQuery,
+	})
 	qidChan := make(chan string, 1)
 	ctx := sf.WithQueryIDChan(s.app.ctx, qidChan)
 	ctx = querylog.WithSource(ctx, querylog.SourceUser)
@@ -109,6 +112,11 @@ func (s *QueryService) ExecuteQuery(sql string) (*snowflake.QueryResult, error) 
 	start := time.Now()
 	result, err := client.Execute(ctx, sql)
 	dur := time.Since(start)
+	work.Finish(WorkOutcome{
+		Err:      err,
+		Canceled: ctx.Err() != nil || errors.Is(err, context.Canceled),
+		Summary:  queryResultSummary(result, err),
+	})
 
 	var qid string
 	if result != nil {
@@ -237,17 +245,29 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		s.app.emit("querylog:entry", entry)
 	}
 
+	work := s.app.workNotifier.Begin(WorkMeta{
+		Kind:     WorkKindQuery,
+		WindowID: ownerWinID,
+		TabID:    tabId,
+	})
+
+	var prevWork *workHandle
 	ts.queryMu.Lock()
 	if ts.queryCancelFunc != nil {
 		ts.queryCancelFunc() // cancel any still-running previous query
 	}
+	prevWork = ts.queryWorkHandle
 	ts.queryCancelFunc = cancel
 	ts.queryCancelCtxDone = ctx.Done()
 	ts.queryDone = nil // clear stale channel from previous query
 	ts.queryID = ""
 	ts.queryLogEntryID = logEntryID
 	ts.queryLogStart = logStart
+	ts.queryWorkHandle = work
 	ts.queryMu.Unlock()
+	if prevWork != nil {
+		prevWork.Finish(WorkOutcome{Canceled: true})
+	}
 
 	qidChan := make(chan string, 1)
 	ctx = sf.WithQueryIDChan(ctx, qidChan)
@@ -311,6 +331,13 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		ts.queryErr = err
 		ts.queryMu.Unlock()
 		close(done)
+
+		canceled := ctx.Err() != nil || errors.Is(err, context.Canceled)
+		work.Finish(WorkOutcome{
+			Err:      err,
+			Canceled: canceled,
+			Summary:  queryResultSummary(result, err),
+		})
 	}()
 
 	// Block until the driver assigns a query ID (arrives with the first HTTP
@@ -328,6 +355,7 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		default:
 		}
 	case <-ctx.Done():
+		work.Finish(WorkOutcome{Canceled: true})
 		return "", ctx.Err()
 	}
 
@@ -427,8 +455,13 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 			ts.queryCancelCtxDone = nil
 			stuckLogID := ts.queryLogEntryID
 			stuckLogStart := ts.queryLogStart
+			stuckWork := ts.queryWorkHandle
 			ts.queryLogEntryID = 0
+			ts.queryWorkHandle = nil
 			ts.queryMu.Unlock()
+			if stuckWork != nil {
+				stuckWork.Finish(WorkOutcome{Canceled: true})
+			}
 			// Update log entry for the stuck-canceled query.
 			if stuckLogID > 0 {
 				durationMs := time.Since(stuckLogStart).Milliseconds()
@@ -469,6 +502,7 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 	ts.queryID = ""
 	ts.queryCancelCtxDone = nil
 	ts.queryLogEntryID = 0
+	ts.queryWorkHandle = nil
 	ts.queryMu.Unlock()
 
 	if result != nil && queryID != "" {
@@ -548,4 +582,23 @@ func (s *QueryService) GetQueryHistory(
 		return nil, apperrors.ErrNotConnected
 	}
 	return queryhistory.GetQueryHistory(s.app.fctx(FeatureSQLEditor), client, filterType, sessionID, userName, warehouseName, endTimeStart, endTimeEnd, resultLimit, includeClientGenerated, filters)
+}
+
+func queryResultSummary(result *snowflake.QueryResult, err error) string {
+	if err != nil || result == nil {
+		return ""
+	}
+	if n := len(result.Rows); n > 0 {
+		if n == 1 {
+			return "1 row"
+		}
+		return formatIntCommas(n) + " rows"
+	}
+	if result.RowsAffected > 0 {
+		if result.RowsAffected == 1 {
+			return "1 row affected"
+		}
+		return formatIntCommas(int(result.RowsAffected)) + " rows affected"
+	}
+	return ""
 }
