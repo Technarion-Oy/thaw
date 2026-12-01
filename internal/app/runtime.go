@@ -791,7 +791,7 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 			}
 		default:
 			// Use the white glyph on Linux: GNOME Shell and Ubuntu top bars
-			// remain dark regardless of the desktop app colour-scheme portal
+			// remain dark regardless of the desktop app color-scheme portal
 			// setting (which also returns false when unset or unreachable).
 			if len(icons.Dark) > 0 {
 				tray.SetIcon(icons.Dark)
