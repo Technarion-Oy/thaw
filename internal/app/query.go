@@ -377,6 +377,16 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 	return queryID, nil
 }
 
+// HasRunningQueries reports whether any tab in any open window currently has a
+// SQL query in flight. Used by ConnectModal before switching connections so
+// running queries in other tabs/windows are never canceled silently.
+func (s *QueryService) HasRunningQueries() bool {
+	if s.app == nil {
+		return false
+	}
+	return s.app.isQueryRunning()
+}
+
 // CancelQuery cancels the query currently in flight for tabId (started by
 // StartQuery).  It is a no-op if no query is running for that tab.  In addition
 // to canceling the local context, it issues SYSTEM$CANCEL_QUERY so that

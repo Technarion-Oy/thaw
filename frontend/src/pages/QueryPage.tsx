@@ -267,11 +267,13 @@ export default function QueryPage() {
   const [gridSearchOpen, setGridSearchOpen] = useState(false);
   // Cross-tab search/replace panel visibility.
   const [crossTabSearchOpen, setCrossTabSearchOpen] = useState(false);
-  const { disconnect, isConnected } = useConnectionStore();
+  const { disconnect, isConnected, connectionVersion } = useConnectionStore();
   // Pending query stored when the user runs SQL while disconnected.
   const pendingQueryRef = useRef<string | null>(null);
-  // Tracks previous isConnected value to detect connect transitions.
+  // Tracks previous connection state/version to detect both connect transitions
+  // and direct profile switches (where isConnected remains true).
   const prevConnectedRef = useRef(isConnected);
+  const prevConnVersionRef = useRef(connectionVersion);
   const {
     role, warehouse, database, schema,
     error: sessionError,
@@ -661,10 +663,10 @@ export default function QueryPage() {
     return () => window.removeEventListener(EXECUTE_IN_TAB_EVENT, handler);
   }, []);
 
-  // When a connection is established after being disconnected, reload session
-  // context and auto-run any pending query that was deferred.
+  // When a connection is established (or switched directly to another profile),
+  // reload session context and auto-run any pending query that was deferred.
   useEffect(() => {
-    if (isConnected && !prevConnectedRef.current) {
+    if (isConnected && (!prevConnectedRef.current || connectionVersion !== prevConnVersionRef.current)) {
       useSessionStore.getState().loadContext(activeTabId);
       GetCurrentUser().then(setCurrentUser).catch(() => {});
       GetCurrentRegion().then(setCurrentRegion).catch(() => {});
@@ -676,7 +678,8 @@ export default function QueryPage() {
       }
     }
     prevConnectedRef.current = isConnected;
-  }, [isConnected, activeTabId]); // eslint-disable-line react-hooks/exhaustive-deps
+    prevConnVersionRef.current = connectionVersion;
+  }, [isConnected, connectionVersion, activeTabId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDisconnect = () => {
     const anyRunning = useQueryStore.getState().tabs.some((t) => t.isRunning);

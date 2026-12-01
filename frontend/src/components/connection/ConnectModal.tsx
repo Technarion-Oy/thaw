@@ -3,13 +3,12 @@
 // @thaw-domain: Core IPC & App Lifecycle
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Divider, Tooltip, Modal, Popconfirm, Switch, Collapse, message } from "antd";
+import { App as AntApp, Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Divider, Tooltip, Modal, Popconfirm, Switch, Collapse, message } from "antd";
 import { CloudServerOutlined, FolderOpenOutlined, SaveOutlined, CopyOutlined, DeleteOutlined, StarOutlined, PlusOutlined, EditOutlined } from "@ant-design/icons";
 import UserAgreementModal from "./UserAgreementModal";
 import {
   Connect,
   CancelConnect,
-  Disconnect,
   LoadSnowflakeCLIConfig,
   GetSnowflakeCLIConfigPath,
   PickSnowflakeCLIConfigPath,
@@ -20,6 +19,7 @@ import {
   ClearDefaultProfile,
   RenameProfile,
 } from "../../../bindings/thaw/internal/app/connectionservice";
+import { HasRunningQueries } from "../../../bindings/thaw/internal/app/queryservice";
 import { PickPrivateKeyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models";
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";
@@ -129,6 +129,7 @@ export default function ConnectModal({
   initialProfile?: string;
   initialError?: string;
 }) {
+  const { modal } = AntApp.useApp();
   const [form] = Form.useForm<ConnectionParams>();
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState<string | null>(initialError || null);
@@ -431,15 +432,35 @@ export default function ConnectModal({
   };
 
   const onFinish = async (values: ConnectionParams) => {
-    setLoading(true);
     setError(null);
-    try {
-      // If switching connections while already connected (e.g. opened from the
-      // system tray menu), disconnect cleanly first so tab sessions, MCP
-      // sessions, and frontend object/session caches tear down before connecting.
-      if (useConnectionStore.getState().isConnected) {
-        await Disconnect();
+    if (useConnectionStore.getState().isConnected) {
+      let running = false;
+      try {
+        running = await HasRunningQueries();
+      } catch {
+        running = false;
       }
+      if (running) {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          modal.confirm({
+            title: "Switch connection while query is running?",
+            content:
+              "A query is currently running. Switching connections will cancel it and discard any pending results.",
+            okText: "Switch anyway",
+            okButtonProps: { danger: true },
+            cancelText: "Cancel",
+            onOk: () => resolve(true),
+            onCancel: () => resolve(false),
+          });
+        });
+        if (!confirmed) return;
+      }
+    }
+    setLoading(true);
+    try {
+      // ConnectionService.Connect authenticates the new client before tearing
+      // down any previous connection, so a mistyped password keeps the existing
+      // working session intact.
       await Connect(values);
       // The model picker caches SHOW MODELS IN ACCOUNT at module scope; drop it so
       // a new connection doesn't keep offering the previous account's models.

@@ -1067,14 +1067,17 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
   const featureFlags = useFeatureFlagsStore((s) => s.flags);
 
   const isConnected = useConnectionStore((s) => s.isConnected);
+  const connectionVersion = useConnectionStore((s) => s.connectionVersion);
   const prevConnectedRef = useRef(isConnected);
+  const prevConnVersionRef = useRef(connectionVersion);
   useEffect(() => {
-    if (isConnected && !prevConnectedRef.current) {
+    if (isConnected && (!prevConnectedRef.current || connectionVersion !== prevConnVersionRef.current)) {
       refreshAllDatabases();
     }
     prevConnectedRef.current = isConnected;
+    prevConnVersionRef.current = connectionVersion;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected]);
+  }, [isConnected, connectionVersion]);
 
   // MCP open_task_graph — opens the task graph modal from an MCP tool call.
   useEffect(() => {

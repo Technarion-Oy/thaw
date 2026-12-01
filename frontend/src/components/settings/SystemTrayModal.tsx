@@ -30,24 +30,32 @@ type SystemTrayStatus = appModels.SystemTrayStatus;
 export interface SystemTrayModalState {
   showUnavailableBanner: boolean;
   toggleDisabled: boolean;
+  saveDisabled: boolean;
   statusTag: "active" | "unavailable" | "off";
 }
 
 export function deriveSystemTrayModalState(
   cfg: SystemTrayConfig,
   status: SystemTrayStatus | null,
+  initialEnabled: boolean = cfg.enabled,
 ): SystemTrayModalState {
   if (status && !status.available) {
+    // Allow turning a previously persisted enabled=true setting back off even
+    // when the tray is currently unavailable on this host; only block enabling
+    // or saving enabled=true while unavailable.
+    const canDisable = initialEnabled || cfg.enabled;
     return {
       showUnavailableBanner: true,
-      toggleDisabled: true,
+      toggleDisabled: !canDisable,
+      saveDisabled: cfg.enabled || !initialEnabled,
       statusTag: "unavailable",
     };
   }
   return {
     showUnavailableBanner: false,
     toggleDisabled: false,
-    statusTag: status?.active ? "active" : cfg.enabled ? "off" : "off",
+    saveDisabled: false,
+    statusTag: status?.active ? "active" : "off",
   };
 }
 
@@ -57,6 +65,7 @@ interface Props {
 
 export default function SystemTrayModal({ onClose }: Props) {
   const [cfg, setCfg] = useState<SystemTrayConfig>({ enabled: false });
+  const [initialEnabled, setInitialEnabled] = useState(false);
   const [status, setStatus] = useState<SystemTrayStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +76,7 @@ export default function SystemTrayModal({ onClose }: Props) {
       .then(([c, st]) => {
         if (!active) return;
         setCfg(c);
+        setInitialEnabled(c.enabled);
         setStatus(st);
       })
       .catch((e: unknown) => {
@@ -84,6 +94,7 @@ export default function SystemTrayModal({ onClose }: Props) {
       await SaveSystemTrayConfig(cfg);
       const st = await GetSystemTrayStatus();
       setStatus(st);
+      setInitialEnabled(cfg.enabled);
       if (cfg.enabled && !st.available) {
         setError(st.unavailableReason || "System tray is unavailable on this system.");
         return;
@@ -97,7 +108,8 @@ export default function SystemTrayModal({ onClose }: Props) {
     }
   }
 
-  const { showUnavailableBanner, toggleDisabled, statusTag } = deriveSystemTrayModalState(cfg, status);
+  const { showUnavailableBanner, toggleDisabled, saveDisabled, statusTag } =
+    deriveSystemTrayModalState(cfg, status, initialEnabled);
 
   return (
     <Modal
@@ -116,7 +128,7 @@ export default function SystemTrayModal({ onClose }: Props) {
       footer={
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="primary" loading={saving} disabled={toggleDisabled} onClick={handleSave}>
+          <Button type="primary" loading={saving} disabled={saveDisabled} onClick={handleSave}>
             Save
           </Button>
         </div>
@@ -170,7 +182,10 @@ export default function SystemTrayModal({ onClose }: Props) {
           help={
             <Text type="secondary" style={{ fontSize: 11 }}>
               Uses a monochrome template icon on macOS and adapts to light/dark
-              taskbars on Windows and Linux. Quitting from the tray honors
+              panels on Windows and Linux. On Linux, displaying the icon
+              requires a desktop shell or extension with StatusNotifierItem /
+              AppIndicator support (e.g. KDE Plasma, XFCE, or GNOME with an
+              AppIndicator extension). Quitting from the tray honors
               running-query and unsaved-tab close guards.
             </Text>
           }

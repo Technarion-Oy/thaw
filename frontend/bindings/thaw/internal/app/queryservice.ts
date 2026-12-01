@@ -100,6 +100,15 @@ export function GetQueryOperatorStats(queryID: string): $CancellablePromise<quer
 }
 
 /**
+ * HasRunningQueries reports whether any tab in any open window currently has a
+ * SQL query in flight. Used by ConnectModal before switching connections so
+ * running queries in other tabs/windows are never canceled silently.
+ */
+export function HasRunningQueries(): $CancellablePromise<boolean> {
+    return $Call.ByID(1398285383);
+}
+
+/**
  * IsQueryLogEnabled reports whether the query log is currently active.
  */
 export function IsQueryLogEnabled(): $CancellablePromise<boolean> {

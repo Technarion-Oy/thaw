@@ -160,10 +160,17 @@ func TestTrayLiveToggleEnableDisableWithoutRestart(t *testing.T) {
 		t.Fatalf("expected 2 total tray creations across toggle cycle, got %d", count)
 	}
 
-	// Shutdown must destroy the active tray.
+	// Shutdown must return immediately without calling Destroy (Wails's own
+	// cleanup() destroys remaining trays on the UI thread after shutdownServices)
+	// and stop the worker cleanly.
 	a.trayCtrl.Shutdown()
-	if !second.isDestroyed() {
-		t.Fatal("expected Shutdown to destroy active tray")
+	select {
+	case <-a.trayCtrl.workerDone:
+	case <-time.After(time.Second):
+		t.Fatal("expected tray worker goroutine to exit promptly on Shutdown")
+	}
+	if second.isDestroyed() {
+		t.Fatal("Shutdown must not call activeTray.Destroy() from worker goroutine")
 	}
 }
 
@@ -394,7 +401,8 @@ func TestTrayProfileSelectionFlows(t *testing.T) {
 		t.Fatalf("cancel switch should not disconnect/connect: disconnect=%d connect=%d", disconnectCalls.Load(), connectCalls.Load())
 	}
 
-	// 4. Confirming switch disconnects then connects; if connect fails, opens modal with error.
+	// 4. Confirming switch connects without prematurely disconnecting first;
+	// if connect fails, existing activeProfile stays intact and modal opens with error.
 	a.confirmDialogFn = func(_ confirmDialogOpts) (string, error) {
 		return "Switch anyway", nil
 	}
@@ -407,8 +415,14 @@ func TestTrayProfileSelectionFlows(t *testing.T) {
 		Account:       "acme-stage",
 		Authenticator: "externalbrowser",
 	})
-	if disconnectCalls.Load() != 1 || connectCalls.Load() != 2 {
-		t.Fatalf("confirmed switch counts: disconnect=%d connect=%d, want 1, 2", disconnectCalls.Load(), connectCalls.Load())
+	if disconnectCalls.Load() != 0 || connectCalls.Load() != 2 {
+		t.Fatalf("confirmed switch counts: disconnect=%d connect=%d, want 0, 2 (Connect owns replacement teardown on success)", disconnectCalls.Load(), connectCalls.Load())
+	}
+	a.trayCtrl.mu.Lock()
+	preservedProfile := a.trayCtrl.activeProfile
+	a.trayCtrl.mu.Unlock()
+	if preservedProfile != "sso-prod" {
+		t.Errorf("failed switch cleared activeProfile: got %q, want %q", preservedProfile, "sso-prod")
 	}
 	evs = mainWin.snapshotEvents()
 	lastEv := evs[len(evs)-1]
@@ -632,5 +646,143 @@ func TestSettingsServiceSystemTrayRoundTrip(t *testing.T) {
 	}
 	if activeTray == nil {
 		t.Fatal("expected fake tray to be created")
+	}
+}
+
+func TestTrayCachesProfilesAndSkipsNoOpApply(t *testing.T) {
+	a := NewApp("", "")
+	var loadCalls atomic.Int32
+	a.trayCtrl.loadProfilesFn = func() (sfconfig.Config, error) {
+		loadCalls.Add(1)
+		return sfconfig.Config{
+			DefaultConnection: "dev",
+			Connections:       []sfconfig.Connection{{Name: "dev", Account: "acme"}},
+		}, nil
+	}
+	ft := newFakeOSTray()
+	a.trayCtrl.configure(
+		config.SystemTrayConfig{Enabled: false},
+		TrayIcons{},
+		func(_ TrayIcons, _ func()) (osSystemTray, string) { return ft, "" },
+		true,
+		"",
+	)
+	defer a.trayCtrl.Shutdown()
+
+	a.trayCtrl.applyConfig(config.SystemTrayConfig{Enabled: true})
+	if loadCalls.Load() != 1 {
+		t.Fatalf("initial loadCalls = %d, want 1", loadCalls.Load())
+	}
+
+	// Repeated state notifications with no actual state change must neither
+	// re-parse config.toml nor invoke Apply again.
+	a.trayCtrl.applyConfig(config.SystemTrayConfig{Enabled: true})
+	a.trayCtrl.applyConfig(config.SystemTrayConfig{Enabled: true})
+	if loadCalls.Load() != 1 {
+		t.Fatalf("after unchanged refreshes loadCalls = %d, want 1", loadCalls.Load())
+	}
+	ft.mu.Lock()
+	applyCount := len(ft.snapshots)
+	ft.mu.Unlock()
+	if applyCount != 1 {
+		t.Fatalf("unchanged refreshes triggered %d Apply calls, want 1", applyCount)
+	}
+
+	// Profile invalidation (profile CRUD or "Refresh Profiles") reloads once
+	// and pushes an updated snapshot.
+	a.trayCtrl.invalidateProfiles()
+	a.trayCtrl.applyConfig(config.SystemTrayConfig{Enabled: true})
+	if loadCalls.Load() != 2 {
+		t.Fatalf("after invalidateProfiles loadCalls = %d, want 2", loadCalls.Load())
+	}
+	ft.mu.Lock()
+	applyCount = len(ft.snapshots)
+	ft.mu.Unlock()
+	if applyCount != 2 {
+		t.Fatalf("after invalidateProfiles Apply count = %d, want 2", applyCount)
+	}
+}
+
+type blockingApplyTray struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingApplyTray) Apply(_ traySnapshot) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-b.release
+}
+
+func (b *blockingApplyTray) Destroy() {}
+
+func TestTrayShutdownDoesNotBlockOnUIThread(t *testing.T) {
+	a := NewApp("", "")
+	bt := &blockingApplyTray{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+	a.trayCtrl.configure(
+		config.SystemTrayConfig{Enabled: true},
+		TrayIcons{},
+		func(_ TrayIcons, _ func()) (osSystemTray, string) { return bt, "" },
+		true,
+		"",
+	)
+	a.trayCtrl.onRuntimeReady()
+	<-bt.started
+
+	// Shutdown runs on the UI thread inside ServiceShutdown; even while the
+	// worker is blocked inside InvokeSync/Apply, Shutdown must return immediately.
+	start := time.Now()
+	a.trayCtrl.Shutdown()
+	elapsed := time.Since(start)
+	close(bt.release)
+
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("Shutdown blocked for %v while worker was mid-Apply, want non-blocking return", elapsed)
+	}
+	select {
+	case <-a.trayCtrl.workerDone:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not exit after Apply unblocked")
+	}
+}
+
+func TestPickLinuxTrayIcon(t *testing.T) {
+	icons := TrayIcons{
+		Light: []byte("light-dark-glyph"),
+		Dark:  []byte("dark-white-glyph"),
+	}
+	if got := string(pickLinuxTrayIcon(icons, true)); got != "dark-white-glyph" {
+		t.Errorf("dark mode = %q, want dark-white-glyph", got)
+	}
+	if got := string(pickLinuxTrayIcon(icons, false)); got != "light-dark-glyph" {
+		t.Errorf("light mode = %q, want light-dark-glyph", got)
+	}
+	// Fallbacks when one variant is missing.
+	if got := string(pickLinuxTrayIcon(TrayIcons{Dark: []byte("d")}, false)); got != "d" {
+		t.Errorf("fallback light->dark = %q, want d", got)
+	}
+	if got := string(pickLinuxTrayIcon(TrayIcons{Light: []byte("l")}, true)); got != "l" {
+		t.Errorf("fallback dark->light = %q, want l", got)
+	}
+}
+
+func TestHasRunningQueries(t *testing.T) {
+	a := NewApp("", "")
+	if a.querySvc.HasRunningQueries() {
+		t.Fatal("HasRunningQueries = true with no tab sessions, want false")
+	}
+	done := make(chan struct{})
+	a.tabSessions.Store("tab-1", &tabSession{queryDone: done})
+	if !a.querySvc.HasRunningQueries() {
+		t.Fatal("HasRunningQueries = false with open queryDone, want true")
+	}
+	close(done)
+	if a.querySvc.HasRunningQueries() {
+		t.Fatal("HasRunningQueries = true after queryDone closed, want false")
 	}
 }

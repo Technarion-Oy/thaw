@@ -43,6 +43,10 @@ export interface ConnectionParams {
 interface ConnectionState {
   isConnected: boolean;
   params: ConnectionParams | null;
+  // Monotonic counter bumped on every successful connect (including direct
+  // profile switches where isConnected stays true) so Sidebar and QueryPage
+  // reload databases and session metadata on account switches.
+  connectionVersion: number;
   setConnected: (params: ConnectionParams) => void;
   setIsConnected: (v: boolean) => void;
   disconnect: () => void;
@@ -53,7 +57,13 @@ export const useConnectionStore = create<ConnectionState>()(
     (set) => ({
       isConnected: false,
       params: null,
-      setConnected: (params) => set({ isConnected: true, params }),
+      connectionVersion: 0,
+      setConnected: (params) =>
+        set((state) => ({
+          isConnected: true,
+          params,
+          connectionVersion: state.connectionVersion + 1,
+        })),
       setIsConnected: (v) => set({ isConnected: v }),
       disconnect: () => set({ isConnected: false, params: null }),
     }),

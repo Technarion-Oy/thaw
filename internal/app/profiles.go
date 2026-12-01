@@ -61,7 +61,7 @@ func (s *ConnectionService) SaveProfile(profile sfconfig.Connection) error {
 	if err := sfconfig.SaveProfile(p, profile); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -75,7 +75,7 @@ func (s *ConnectionService) RenameProfile(oldName, newName string) error {
 	if err := sfconfig.RenameProfile(p, oldName, newName); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -89,7 +89,7 @@ func (s *ConnectionService) DeleteProfile(name string) error {
 	if err := sfconfig.DeleteProfile(p, name); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -102,7 +102,7 @@ func (s *ConnectionService) CloneProfile(sourceName, newName string) error {
 	if err := sfconfig.CloneProfile(p, sourceName, newName); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -116,7 +116,7 @@ func (s *ConnectionService) SetDefaultProfile(name string) error {
 	if err := sfconfig.SetDefaultProfile(p, name); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -130,7 +130,7 @@ func (s *ConnectionService) ClearDefaultProfile() error {
 	if err := sfconfig.ClearDefaultProfile(p); err != nil {
 		return err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return nil
 }
 
@@ -174,6 +174,6 @@ func (s *ConnectionService) PickSnowflakeCLIConfigPath() (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	s.app.notifyTrayStateChanged()
+	s.app.notifyTrayProfilesChanged()
 	return path, nil
 }

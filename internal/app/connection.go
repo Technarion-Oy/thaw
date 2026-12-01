@@ -125,13 +125,43 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 		}
 	}
 
+	// If switching away from an existing live connection, tear down the old
+	// connection's resources ONLY now that the new client has authenticated
+	// successfully — so a mistyped password or failed SSO login never drops a
+	// working session.
+	var prevClient *snowflake.Client
+	if s.app.currentClient() != nil {
+		if s.app.mcpManager != nil {
+			s.app.mcpManager.StopAll()
+		}
+		var tabIds []string
+		s.app.tabSessions.Range(func(key, _ any) bool {
+			tabIds = append(tabIds, key.(string))
+			return true
+		})
+		for _, tid := range tabIds {
+			s.CloseTabSession(tid)
+		}
+		s.app.evictedContexts.Range(func(key, _ any) bool {
+			s.app.evictedContexts.Delete(key)
+			return true
+		})
+		if s.app.querySvc != nil {
+			s.app.querySvc.clearOnDisconnect()
+		}
+	}
+
 	// Publish the connection under the write lock, then apply feature-flag
 	// exclusions (which snapshot the client via currentClient(), so it must run
 	// after the lock is released to avoid a self-deadlock on connMu).
 	s.app.connMu.Lock()
+	prevClient = s.app.client
 	s.app.client = client
 	s.app.connectParams = &params
 	s.app.connMu.Unlock()
+	if prevClient != nil && prevClient != client {
+		go prevClient.Close() //nolint:errcheck
+	}
 	s.app.applyFeatureFlagExclusions()
 
 	// Ungrey the connection-dependent native menu items. Deliberately after the

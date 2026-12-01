@@ -4,6 +4,7 @@ import { useEffect, useState, lazy, Suspense } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Modal, theme, message, notification } from "antd";
 import AppLayout from "./components/layout/AppLayout";
 import { useConnectionStore, type ConnectionParams } from "./store/connectionStore";
+import { invalidateModelsCache } from "./components/model/ModelSourcePicker";
 import ConnectModal from "./components/connection/ConnectModal";
 import LayoutSettingsModal from "./components/settings/LayoutSettingsModal";
 import AISettingsModal from "./components/settings/AISettingsModal";
@@ -127,6 +128,11 @@ export default function App() {
       });
 
     const off = EventsOn("connection:changed", (payload) => {
+      // Every connect, direct profile switch, or disconnect (including those
+      // initiated from the system tray) invalidates the account-scoped models
+      // cache and refreshes MCP session status across all open windows.
+      invalidateModelsCache();
+      window.dispatchEvent(new Event("thaw:mcp-changed"));
       if (payload?.connected) {
         if (payload.params) {
           setConnected(payload.params as unknown as ConnectionParams);

@@ -68,9 +68,35 @@ type trayMenuItemSpec struct {
 
 // traySnapshot is the desired visual & menu state pushed to an osSystemTray.
 type traySnapshot struct {
-	Label   string
-	Tooltip string
-	Menu    []trayMenuItemSpec
+	Label           string
+	Tooltip         string
+	Menu            []trayMenuItemSpec
+	ProfilesVersion uint64
+}
+
+func trayMenuEqual(a, b []trayMenuItemSpec) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Label != b[i].Label ||
+			a[i].Disabled != b[i].Disabled ||
+			a[i].Separator != b[i].Separator ||
+			(a[i].OnClick != nil) != (b[i].OnClick != nil) {
+			return false
+		}
+		if !trayMenuEqual(a[i].Submenu, b[i].Submenu) {
+			return false
+		}
+	}
+	return true
+}
+
+func traySnapshotEqual(a, b traySnapshot) bool {
+	return a.Label == b.Label &&
+		a.Tooltip == b.Tooltip &&
+		a.ProfilesVersion == b.ProfilesVersion &&
+		trayMenuEqual(a.Menu, b.Menu)
 }
 
 // osSystemTray abstracts Wails v3's *application.SystemTray so tray.go stays
@@ -107,6 +133,10 @@ type trayController struct {
 	runtimeReady      bool
 	connectingProfile string
 	activeProfile     string
+
+	profilesLoaded  bool
+	profilesVersion uint64
+	cachedProfiles  sfconfig.Config
 
 	desiredGen   uint64
 	appliedGen   uint64
@@ -251,6 +281,19 @@ func (c *trayController) notifyStateChanged() {
 	}
 }
 
+// invalidateProfiles drops the cached Snowflake CLI profile list and triggers
+// a tray refresh so edits made via ConnectModal or "Refresh Profiles" appear
+// without re-parsing config.toml on every query start/finish.
+func (c *trayController) invalidateProfiles() {
+	c.mu.Lock()
+	c.profilesLoaded = false
+	needed := !c.shutdownDone && c.started && (c.cfg.Enabled || c.active)
+	c.mu.Unlock()
+	if needed {
+		c.signalUpdate()
+	}
+}
+
 // onConnectionChanged updates the tracked active profile name when the shared
 // connection disconnects (or connects outside the tray) and triggers a refresh.
 func (c *trayController) onConnectionChanged(connected bool) {
@@ -273,8 +316,11 @@ func (c *trayController) status() SystemTrayStatus {
 	}
 }
 
-// Shutdown stops the background worker and destroys any active tray icon.
-// Bounded so application teardown can never hang.
+// Shutdown signals the background worker to exit without blocking the UI
+// thread. Wails runs ServiceShutdown inside InvokeSync on the UI thread, so
+// blocking here while the worker calls InvokeSync (Apply or Windows Destroy)
+// would stall exit until timeout. Wails's own cleanup() destroys every
+// remaining system tray on the UI thread immediately after shutdownServices().
 func (c *trayController) Shutdown() {
 	c.mu.Lock()
 	if c.shutdownDone {
@@ -282,18 +328,10 @@ func (c *trayController) Shutdown() {
 		return
 	}
 	c.shutdownDone = true
+	c.active = false
 	close(c.stopCh)
 	c.broadcastSyncLocked()
-	done := c.workerDone
 	c.mu.Unlock()
-
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			logger.L.Warn("system tray shutdown timed out")
-		}
-	}
 }
 
 func (c *trayController) signalUpdate() {
@@ -312,19 +350,29 @@ func (c *trayController) worker() {
 	defer close(c.workerDone)
 
 	var activeTray osSystemTray
+	var hasLastSnap bool
+	var lastSnap traySnapshot
+
 	destroyActive := func() {
 		if activeTray == nil {
 			return
 		}
 		activeTray.Destroy()
 		activeTray = nil
+		hasLastSnap = false
+		lastSnap = traySnapshot{}
 		c.mu.Lock()
 		c.active = false
+		c.profilesLoaded = false
 		c.mu.Unlock()
 	}
 
 	reconcile := func() {
 		c.mu.Lock()
+		if c.shutdownDone {
+			c.mu.Unlock()
+			return
+		}
 		enabled := c.cfg.Enabled
 		ready := c.runtimeReady
 		gen := c.desiredGen
@@ -367,6 +415,7 @@ func (c *trayController) worker() {
 				return
 			}
 			activeTray = tray
+			hasLastSnap = false
 			c.mu.Lock()
 			c.available = true
 			c.unavailableReason = ""
@@ -375,14 +424,29 @@ func (c *trayController) worker() {
 		}
 
 		snap := c.buildSnapshot()
-		activeTray.Apply(snap)
+		if !hasLastSnap || !traySnapshotEqual(lastSnap, snap) {
+			// Guard against entering InvokeSync if Shutdown started while
+			// building the snapshot.
+			c.mu.Lock()
+			shuttingDown := c.shutdownDone
+			c.mu.Unlock()
+			if shuttingDown {
+				return
+			}
+			activeTray.Apply(snap)
+			lastSnap = snap
+			hasLastSnap = true
+		}
 		c.markApplied(gen)
 	}
 
 	for {
 		select {
 		case <-c.stopCh:
-			destroyActive()
+			// Do NOT call activeTray.Destroy() here: Wails runs ServiceShutdown
+			// on the UI thread via InvokeSync, and Wails's own cleanup()
+			// destroys every remaining system tray on the UI thread immediately
+			// after shutdownServices().
 			return
 		case <-c.updateCh:
 			reconcile()
@@ -418,7 +482,7 @@ func (c *trayController) buildSnapshot() traySnapshot {
 		user = strings.TrimSpace(params.User)
 	}
 
-	profilesCfg := c.loadProfiles()
+	profilesCfg, profilesVersion := c.loadProfiles()
 
 	// Resolve which named profile (if any) matches the current connection so
 	// both the status line and the profile submenu checkmark stay accurate.
@@ -485,9 +549,10 @@ func (c *trayController) buildSnapshot() traySnapshot {
 	)
 
 	return traySnapshot{
-		Label:   label,
-		Tooltip: tooltip,
-		Menu:    menu,
+		Label:           label,
+		Tooltip:         tooltip,
+		Menu:            menu,
+		ProfilesVersion: profilesVersion,
 	}
 }
 
@@ -541,7 +606,7 @@ func (c *trayController) buildProfileSubmenu(
 		trayMenuItemSpec{Separator: true},
 		trayMenuItemSpec{
 			Label:   "Refresh Profiles",
-			OnClick: c.notifyStateChanged,
+			OnClick: c.invalidateProfiles,
 		},
 		trayMenuItemSpec{
 			Label:   "Open Connection Dialog…",
@@ -577,24 +642,36 @@ func (c *trayController) runningQueryCount() int {
 	return c.app.runningQueryCount()
 }
 
-func (c *trayController) loadProfiles() sfconfig.Config {
-	if c.loadProfilesFn != nil {
-		cfg, err := c.loadProfilesFn()
-		if err != nil {
-			logger.L.Debug("tray: failed to load Snowflake CLI profiles", "err", err)
-			return sfconfig.Config{}
-		}
-		return cfg
+func (c *trayController) loadProfiles() (sfconfig.Config, uint64) {
+	c.mu.Lock()
+	if c.profilesLoaded {
+		cfg := c.cachedProfiles
+		ver := c.profilesVersion
+		c.mu.Unlock()
+		return cfg, ver
 	}
-	if c.app == nil || c.app.connectionSvc == nil {
-		return sfconfig.Config{}
+	loadFn := c.loadProfilesFn
+	c.mu.Unlock()
+
+	var cfg sfconfig.Config
+	var err error
+	if loadFn != nil {
+		cfg, err = loadFn()
+	} else if c.app != nil && c.app.connectionSvc != nil {
+		cfg, err = c.app.connectionSvc.LoadSnowflakeCLIConfig()
 	}
-	cfg, err := c.app.connectionSvc.LoadSnowflakeCLIConfig()
 	if err != nil {
 		logger.L.Debug("tray: failed to load Snowflake CLI profiles", "err", err)
-		return sfconfig.Config{}
+		cfg = sfconfig.Config{}
 	}
-	return cfg
+
+	c.mu.Lock()
+	c.cachedProfiles = cfg
+	c.profilesLoaded = true
+	c.profilesVersion++
+	ver := c.profilesVersion
+	c.mu.Unlock()
+	return cfg, ver
 }
 
 // ── Quick action handlers (always invoked off the OS main thread) ────────────
@@ -666,18 +743,12 @@ func (c *trayController) handleSelectProfile(prof sfconfig.Connection) {
 		c.notifyStateChanged()
 	}()
 
-	if connected {
-		if err := c.doDisconnect(); err != nil {
-			logger.L.Warn("tray: disconnect before profile switch failed", "profile", prof.Name, "err", err)
-		}
-	}
-
+	// Do NOT disconnect before connecting: ConnectionService.Connect tears down
+	// the previous session only after the new client authenticates, so a failed
+	// SSO/key/password login preserves the existing working session.
 	params := connectParamsFromProfile(prof)
 	if err := c.doConnect(params); err != nil {
 		logger.L.Warn("tray: connect profile failed", "profile", prof.Name, "err", err)
-		c.mu.Lock()
-		c.activeProfile = ""
-		c.mu.Unlock()
 		c.openConnectDialog(prof.Name, err.Error())
 		return
 	}

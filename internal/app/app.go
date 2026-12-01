@@ -455,6 +455,12 @@ func (a *App) notifyTrayStateChanged() {
 	}
 }
 
+func (a *App) notifyTrayProfilesChanged() {
+	if a.trayCtrl != nil {
+		a.trayCtrl.invalidateProfiles()
+	}
+}
+
 func (a *App) notifyTrayConnectionChanged(connected bool) {
 	if a.trayCtrl != nil {
 		a.trayCtrl.onConnectionChanged(connected)
