@@ -12,6 +12,7 @@ This file is a concise root rule kept well under Google Antigravity's 24 KB per-
 | [`docs/concepts/patterns.md`](docs/concepts/patterns.md) | Thin delegators, IPC methods, feature flags, stores, sidebar keys, SQL editor, MCP |
 | [`docs/concepts/gotchas.md`](docs/concepts/gotchas.md) | **Critical traps — read before debugging** |
 | [`docs/concepts/testing.md`](docs/concepts/testing.md) | Unit, race, frontend, integration tests, generated-artifact guards, lint/security gates |
+| [`docs/concepts/release-verification.md`](docs/concepts/release-verification.md) | Unified `SHA256SUMS`, Ed25519 signing, key management, manual verification |
 | `internal/<pkg>/README.md` | Backend package responsibility, types, SQL builders, parsers, gotchas |
 | `frontend/src/<dir>/README.md` | Frontend folder components, hooks, and Zustand stores |
 | [`FEATURES.md`](FEATURES.md) | Full user-facing feature catalogue and optional toggleable features |

@@ -1,18 +1,42 @@
-name: Build Binaries
+name: Build Binaries (Dry Run)
 
-# Least-privilege default: read-only token unless a job opts into more.
+# Dry-run cross-platform build & verification workflow (`workflow_dispatch` only).
+# Production releases are built, signed, and published exclusively by
+# manual-release.yml so two workflows never race-upload same-named assets or
+# manifests to the same GitHub Release.
 permissions:
   contents: read
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 jobs:
+  prep:
+    name: Prepare version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.prep.outputs.version }}
+
+    steps:
+      - name: Prepare version string
+        id: prep
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            # Replace / with - in branch names to avoid path issues in filenames
+            VERSION="${REF_NAME//\//-}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build — ${{ matrix.platform }}-${{ matrix.arch }}
+    needs: prep
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +61,6 @@ jobs:
             arch: arm64
 
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -85,37 +107,23 @@ jobs:
           # Explicitly add NSIS to the GitHub runner's PATH for subsequent steps
           echo "C:\Program Files (x86)\NSIS" >> $GITHUB_PATH
 
-      - name: Prepare version string
-        id: prep
-        shell: bash
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            # Strip the leading "v" from semantic version tags (v1.2.3 → 1.2.3)
-            VERSION="${{ github.ref_name }}"
-            VERSION="${VERSION#v}"
-          else
-            # Replace / with - in branch names to avoid path issues in filenames
-            VERSION=$(echo "${{ github.ref_name }}" | sed 's/\//-/g')
-          fi
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-
       # ── Wails Builds ──────────────────────────────────────────────────────
       # No -obfuscated/garble: the source is public, so binary obfuscation buys
       #   nothing — and it broke once Go toolchain downloads moved under
       #   GOMODCACHE (garble's linker overlay is rejected there). Windows had
       #   already dropped it (issue #820, Defender/SmartScreen heuristics).
       # Platform Taskfiles handle -trimpath, version ldflags, icons, .app bundle
-      # (macOS), and .syso + wails_tools.nsh (Windows).
+      # (macOS, ad-hoc signed on dry runs), and .syso + wails_tools.nsh (Windows).
 
       - name: Build & Package (macOS)
         if: matrix.platform == 'darwin'
-        run: wails3 task darwin:package ARCH=${{ matrix.arch }} VERSION=${{ steps.prep.outputs.version }}
+        run: wails3 task darwin:package ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }}
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Build & Package (Linux)
         if: matrix.platform == 'linux'
-        run: wails3 task linux:package ARCH=${{ matrix.arch }} VERSION=${{ steps.prep.outputs.version }} STRICT_VERSION=${{ github.ref_type == 'tag' }}
+        run: wails3 task linux:package ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }} STRICT_VERSION=false
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
@@ -124,7 +132,7 @@ jobs:
         # Compiles build/bin/thaw.exe with embedded .syso resources and generates
         # build/windows/installer/wails_tools.nsh. The NSIS installer is packaged
         # AFTER Azure Trusted Signing signs thaw.exe (issue #820).
-        run: wails3 task windows:build ARCH=${{ matrix.arch }} VERSION=${{ steps.prep.outputs.version }}
+        run: wails3 task windows:build ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }}
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
@@ -160,7 +168,7 @@ jobs:
         # Packages the freshly signed build/bin/thaw.exe into
         # build/bin/thaw-<arch>-installer.exe via build/windows/installer/project.nsi
         # without rebuilding thaw.exe.
-        run: wails3 task windows:create:nsis:installer ARCH=${{ matrix.arch }} VERSION=${{ steps.prep.outputs.version }}
+        run: wails3 task windows:create:nsis:installer ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }}
 
       - name: Sign installer (Windows)
         if: matrix.platform == 'windows'
@@ -177,56 +185,116 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      # ── Rename / package output with tag version ───────────────────────────
+      # ── Rename / package output ────────────────────────────────────────────
       - name: Package macOS app bundle
         if: matrix.platform == 'darwin'
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
+          set -euo pipefail
           cd build/bin
-          ditto -c -k --keepParent thaw.app "thaw-${{ steps.prep.outputs.version }}-darwin-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent thaw.app "thaw-${RELEASE_VERSION}-darwin-${TARGET_ARCH}.zip"
+
+      - name: Generate per-arch checksums (macOS)
+        if: matrix.platform == 'darwin'
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          cd build/bin
+          shasum -a 256 "thaw-${RELEASE_VERSION}-darwin-${TARGET_ARCH}.zip" > "checksums-darwin-${TARGET_ARCH}.txt"
+          cat "checksums-darwin-${TARGET_ARCH}.txt"
+
+      - name: Upload per-arch checksums (macOS)
+        if: matrix.platform == 'darwin'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-checksums-darwin-${{ matrix.arch }}
+          path: build/bin/checksums-darwin-${{ matrix.arch }}.txt
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Rename Windows binaries
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
         # Wails natively outputted both the raw executable and the installer, we rename both
         run: |
-          Move-Item build/bin/thaw.exe "build/bin/thaw-${{ steps.prep.outputs.version }}-windows-${{ matrix.arch }}-portable.exe"
-          Move-Item "build/bin/thaw-${{ matrix.arch }}-installer.exe" "build/bin/thaw-${{ steps.prep.outputs.version }}-windows-${{ matrix.arch }}-installer.exe"
+          Move-Item build/bin/thaw.exe "build/bin/thaw-$env:RELEASE_VERSION-windows-$env:TARGET_ARCH-portable.exe"
+          Move-Item "build/bin/thaw-$env:TARGET_ARCH-installer.exe" "build/bin/thaw-$env:RELEASE_VERSION-windows-$env:TARGET_ARCH-installer.exe"
+
+      - name: Generate per-arch checksums (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:RELEASE_VERSION
+          $arch = $env:TARGET_ARCH
+          $files = @(
+            "thaw-$ver-windows-$arch-installer.exe",
+            "thaw-$ver-windows-$arch-portable.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path "build/bin/$f").Hash.ToLowerInvariant()
+            "$hash  $f"
+          }
+          $outPath = Join-Path (Get-Location) "build/bin/checksums-windows-$arch.txt"
+          [System.IO.File]::WriteAllText($outPath, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content $outPath
+
+      - name: Upload per-arch checksums (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-checksums-windows-${{ matrix.arch }}
+          path: build/bin/checksums-windows-${{ matrix.arch }}.txt
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Validate & rename Linux artifacts
         if: matrix.platform == 'linux'
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           desktop-file-validate build/linux/thaw.desktop
-          APPIMAGE_ARCH=$([ "${{ matrix.arch }}" = "arm64" ] && echo "aarch64" || echo "x86_64")
-          VER="${{ steps.prep.outputs.version }}"
-          ARCH="${{ matrix.arch }}"
+          APPIMAGE_ARCH=$([ "$TARGET_ARCH" = "arm64" ] && echo "aarch64" || echo "x86_64")
 
-          mv build/bin/thaw "build/bin/thaw-${VER}-linux-${ARCH}"
-          mv "build/bin/thaw-${APPIMAGE_ARCH}.AppImage" "build/bin/thaw-${VER}-linux-${ARCH}.AppImage"
-          mv "build/bin/thaw-${ARCH}.deb" "build/bin/thaw-${VER}-linux-${ARCH}.deb"
-          mv "build/bin/thaw-${ARCH}.rpm" "build/bin/thaw-${VER}-linux-${ARCH}.rpm"
-          chmod 0755 "build/bin/thaw-${VER}-linux-${ARCH}" "build/bin/thaw-${VER}-linux-${ARCH}.AppImage"
+          mv build/bin/thaw "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}"
+          mv "build/bin/thaw-${APPIMAGE_ARCH}.AppImage" "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.AppImage"
+          mv "build/bin/thaw-${TARGET_ARCH}.deb" "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.deb"
+          mv "build/bin/thaw-${TARGET_ARCH}.rpm" "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.rpm"
+          chmod 0755 "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}" "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.AppImage"
 
-          dpkg-deb -I "build/bin/thaw-${VER}-linux-${ARCH}.deb"
-          dpkg-deb -c "build/bin/thaw-${VER}-linux-${ARCH}.deb"
+          dpkg-deb -I "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.deb"
+          dpkg-deb -c "build/bin/thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.deb"
 
       # ── Per-arch Linux checksum fragment ───────────────────────────────────
       # Aggregated and GPG-signed across all Linux architectures in the
       # follow-up `checksums` job so amd64 and arm64 never overwrite each other.
       - name: Generate per-arch checksums (Linux)
         if: matrix.platform == 'linux'
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           cd build/bin
-          VER="${{ steps.prep.outputs.version }}"
-          ARCH="${{ matrix.arch }}"
           sha256sum \
-            "thaw-${VER}-linux-${ARCH}" \
-            "thaw-${VER}-linux-${ARCH}.AppImage" \
-            "thaw-${VER}-linux-${ARCH}.deb" \
-            "thaw-${VER}-linux-${ARCH}.rpm" \
-            > "checksums-linux-${ARCH}.txt"
-          cat "checksums-linux-${ARCH}.txt"
+            "thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}" \
+            "thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.AppImage" \
+            "thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.deb" \
+            "thaw-${RELEASE_VERSION}-linux-${TARGET_ARCH}.rpm" \
+            > "checksums-linux-${TARGET_ARCH}.txt"
+          cat "checksums-linux-${TARGET_ARCH}.txt"
 
       - name: Upload per-arch checksums (Linux)
         if: matrix.platform == 'linux'
@@ -237,73 +305,24 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # ── Store artifact (non-tag runs) ──────────────────────────────────────
-      # On tag runs binaries are attached directly to the GitHub Release below.
+      # ── Store dry-run build artifact ───────────────────────────────────────
       - name: Upload artifact
-        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: thaw-${{ steps.prep.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}
-          path: build/bin/thaw-${{ steps.prep.outputs.version }}-*
+          name: thaw-${{ needs.prep.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}
+          path: build/bin/thaw-${{ needs.prep.outputs.version }}-*
           retention-days: 30
           if-no-files-found: error
 
-      # ── Attach binaries to GitHub Release (tag runs only) ──────────────────
-      # The release itself (notes + tag) is created by manual-release.yml via
-      # semantic-release.  This step appends the platform binary to it.
-      - name: Upload binaries to GitHub Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
-        with:
-          tag_name: ${{ github.ref_name }}
-          append_body: false
-          fail_on_unmatched_files: true
-          files: build/bin/thaw-${{ steps.prep.outputs.version }}-*
-
-      # ── Post-release checklist reminder (issue #820) ───────────────────────
-      # SmartScreen scores download reputation per file hash, so every new
-      # installer starts from zero. Submitting each release installer to
-      # Microsoft for review usually clears the "isn't commonly downloaded"
-      # warning within days. Only meaningful on tag runs, where the installer is
-      # actually attached to the GitHub Release above.
-      - name: SmartScreen submission reminder (Windows)
-        if: github.ref_type == 'tag' && matrix.platform == 'windows'
-        shell: bash
-        run: |
-          {
-            echo "### 🪟 Post-release: submit the Windows installer to Microsoft (issue #820)"
-            echo ""
-            echo "Every release produces a new file hash, so SmartScreen download reputation resets each version."
-            echo "To clear the \"isn't commonly downloaded\" warning faster:"
-            echo ""
-            echo "1. Download \`thaw-${{ steps.prep.outputs.version }}-windows-${{ matrix.arch }}-installer.exe\` from the release."
-            echo "2. Submit it at <https://www.microsoft.com/en-us/wdsi/filesubmission> → **Software developer** → report as incorrectly detected."
-            echo "3. Publisher reputation under Azure Trusted Signing keeps accruing across releases, so this should stop being needed over time."
-          } >> "$GITHUB_STEP_SUMMARY"
-
   checksums:
     name: Sign Linux checksums
-    needs: build
+    needs: [prep, build]
     # Run even if a macOS/Windows leg fails so Linux artifacts still receive
     # signed checksums; missing Linux fragments still fail the check below.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.prep.result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
 
     steps:
-      - name: Prepare version string
-        id: prep
-        shell: bash
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VERSION="${{ github.ref_name }}"
-            VERSION="${VERSION#v}"
-          else
-            VERSION=$(echo "${{ github.ref_name }}" | sed 's/\//-/g')
-          fi
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-
       - name: Download per-arch Linux checksums
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -312,9 +331,10 @@ jobs:
           merge-multiple: true
 
       - name: Combine & verify Linux checksums
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
         run: |
           set -euo pipefail
-          VER="${{ steps.prep.outputs.version }}"
           test -s linux-checksums/checksums-linux-amd64.txt
           test -s linux-checksums/checksums-linux-arm64.txt
           LC_ALL=C sort -k2 \
@@ -323,7 +343,7 @@ jobs:
             > checksums.txt
           for ARCH in amd64 arm64; do
             for SUFFIX in "" ".AppImage" ".deb" ".rpm"; do
-              EXPECTED="thaw-${VER}-linux-${ARCH}${SUFFIX}"
+              EXPECTED="thaw-${RELEASE_VERSION}-linux-${ARCH}${SUFFIX}"
               awk -v f="${EXPECTED}" '$1 ~ /^[0-9a-f]{64}$/ && $2 == f { found = 1 } END { exit !found }' checksums.txt || {
                 echo "::error::Missing checksum entry for ${EXPECTED}"
                 cat checksums.txt
@@ -346,24 +366,93 @@ jobs:
           gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt
           gpg --verify checksums.txt.sig checksums.txt
 
-      - name: Upload checksums artifact (non-tag runs)
-        if: github.ref_type != 'tag'
+      - name: Upload checksums artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: thaw-${{ steps.prep.outputs.version }}-linux-checksums
+          name: thaw-${{ needs.prep.outputs.version }}-linux-checksums
           path: |
             checksums.txt
             checksums.txt.sig
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload checksums to GitHub Release (tag runs)
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+  release-verification:
+    name: Unified SHA256SUMS & Ed25519 signing (dry-run)
+    needs: [prep, build]
+    # Strict completeness gate (no !cancelled()): every platform/arch target
+    # must succeed before aggregating and signing SHA256SUMS.
+    # Dry-run workflow never accesses production UPDATER_SIGNING_KEY.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          tag_name: ${{ github.ref_name }}
-          append_body: false
-          fail_on_unmatched_files: true
-          files: |
-            checksums.txt
-            checksums.txt.sig
+          persist-credentials: false
+
+      # cache: false avoids restoring untrusted Go module caches in the signing
+      # job — scripts/sign_release.go uses only the Go standard library.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Download macOS & Windows checksum fragments
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: release-checksums-*
+          path: checksum-fragments
+          merge-multiple: true
+
+      - name: Download Linux checksum fragments
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: linux-checksums-*
+          path: checksum-fragments
+          merge-multiple: true
+
+      - name: Aggregate & Ed25519-sign SHA256SUMS (ephemeral dry-run key)
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run scripts/sign_release.go sign \
+            -version "$RELEASE_VERSION" \
+            -fragments-dir checksum-fragments \
+            -out-dir release-verification \
+            -ephemeral \
+            -out-pub "$RUNNER_TEMP/updater.key.pub"
+          cp "$RUNNER_TEMP/updater.key.pub" release-verification/SHA256SUMS.ephemeral.pub
+          {
+            echo "### 🔑 Dry-run release verification (ephemeral Ed25519 key)"
+            echo ""
+            echo "This dry-run workflow never accesses the production \`UPDATER_SIGNING_KEY\` secret."
+            echo "All 14 platform/arch release assets were aggregated into \`SHA256SUMS\` and verified with an ephemeral Ed25519 keypair."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify SHA256SUMS & Ed25519 signatures (Go + OpenSSL)
+        env:
+          RELEASE_VERSION: ${{ needs.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run scripts/sign_release.go verify \
+            -version "$RELEASE_VERSION" \
+            -dir release-verification \
+            -pub-file "$RUNNER_TEMP/updater.key.pub"
+          openssl pkeyutl -verify -pubin \
+            -inkey "$RUNNER_TEMP/updater.key.pub" \
+            -rawin \
+            -in release-verification/SHA256SUMS \
+            -sigfile release-verification/SHA256SUMS.sig
+          cat release-verification/SHA256SUMS
+
+      - name: Upload verification artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: thaw-${{ needs.prep.outputs.version }}-release-verification
+          path: |
+            release-verification/SHA256SUMS
+            release-verification/SHA256SUMS.sig
+            release-verification/SHA256SUMS.ed25519
+            release-verification/SHA256SUMS.ephemeral.pub
+          retention-days: 30
+          if-no-files-found: error
