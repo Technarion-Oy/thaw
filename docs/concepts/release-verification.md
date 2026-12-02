@@ -112,7 +112,7 @@ Because shipped clients pin the public key at build time (`updater.Config.Public
 
 ## Manual verification
 
-> **Public key availability:** The release Ed25519 public key (`updater.key.pub`) will be committed to the repository and pinned in the application binary in PR 2 of #463 (at which point CI can also verify against the reviewed in-repo file via `-expected-pub-file`). Unified `SHA256SUMS*` assets are published starting with the first release after `v0.10.1`; earlier releases ship Linux GPG `checksums.txt` only.
+> **Public key availability:** Thaw's release Ed25519 public key is committed at repo root ([`updater.key.pub`](../../updater.key.pub)) and compiled directly into the application binary (`internal/updater.PinnedPublicKeyPEM`). `.github/workflows/manual-release.yml` pins `-expected-pub-file updater.key.pub` so CI refuses to sign if `UPDATER_SIGNING_KEY` does not match the committed key, and `TestPinnedUpdaterPublicKeyMatchesRepoFile` in `e2e/release_verification_test.go` guards against drift between the binary and `updater.key.pub`. Unified `SHA256SUMS*` assets are published starting with the first release after `v0.10.1`; earlier releases ship Linux GPG `checksums.txt` only.
 
 ### Verify `SHA256SUMS` with OpenSSL 3 + `sha256sum` / `shasum`
 

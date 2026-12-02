@@ -15,8 +15,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	wailsdock "github.com/wailsapp/wails/v3/pkg/services/dock"
 	wailsnotifications "github.com/wailsapp/wails/v3/pkg/services/notifications"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"thaw/internal/logger"
+	"thaw/internal/updater"
 )
 
 // errRuntimeNotInitialized is returned by dialog helpers when invoked without a
@@ -819,4 +821,103 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 		return &wailsSystemTray{tray: tray}, ""
 	}
 	return factory, true, ""
+}
+
+// wailsUpdaterAdapter wraps Wails v3's *wailsupdater.Updater behind the
+// Wails-free nativeUpdater interface so internal/app/updater.go stays outside
+// the shell-import boundary.
+type wailsUpdaterAdapter struct {
+	u *wailsupdater.Updater
+}
+
+func (w *wailsUpdaterAdapter) Check(ctx context.Context) (*updaterReleaseInfo, error) {
+	rel, err := w.u.Check(ctx)
+	if err != nil || rel == nil {
+		return nil, err
+	}
+	htmlURL := ""
+	if rel.Metadata != nil {
+		if u, ok := rel.Metadata["github.release.htmlURL"].(string); ok {
+			htmlURL = u
+		}
+	}
+	ver := updater.NormalizeVersion(rel.Version)
+	if htmlURL == "" && ver != "" {
+		htmlURL = "https://github.com/" + updater.Repository + "/releases/tag/v" + ver
+	}
+	return &updaterReleaseInfo{
+		Version:        ver,
+		Notes:          rel.Notes,
+		ReleasePageURL: htmlURL,
+		AssetName:      rel.Artifact.Filename,
+		AssetSize:      rel.Artifact.Size,
+	}, nil
+}
+
+func (w *wailsUpdaterAdapter) DownloadAndInstall(ctx context.Context) error {
+	return w.u.DownloadAndInstall(ctx)
+}
+
+func (w *wailsUpdaterAdapter) Restart(ctx context.Context) error {
+	return w.u.Restart(ctx)
+}
+
+func (w *wailsUpdaterAdapter) SkipVersion(ver string) {
+	w.u.SkipVersion(ver)
+}
+
+func (w *wailsUpdaterAdapter) SkippedVersion() string {
+	return w.u.SkippedVersion()
+}
+
+func (w *wailsUpdaterAdapter) State() string {
+	return string(w.u.State())
+}
+
+func (w *wailsUpdaterAdapter) DownloadedPath() string {
+	return w.u.DownloadedPath()
+}
+
+// initNativeUpdater configures Wails v3's built-in Updater (wailsApp.Updater)
+// with Thaw's signing-aware GitHub Releases provider and build-time pinned
+// Ed25519 public key (fail-closed). Returns nil in MAS (-tags mas) builds,
+// unversioned dev builds, or unit tests without a Wails runtime.
+func (a *App) initNativeUpdater(currentVersion string, install updater.InstallInfo) nativeUpdater {
+	if !updater.Enabled || a.wailsApp == nil || a.wailsApp.Updater == nil {
+		return nil
+	}
+	if !updater.IsValidSemver(currentVersion) {
+		logger.L.Debug("wails updater init skipped for non-semver build", "version", currentVersion)
+		return nil
+	}
+	prov, err := updater.NewDefaultSignedProvider(install.Mode)
+	if err != nil {
+		logger.L.Warn("failed to initialize signed updater provider", "err", err)
+		return nil
+	}
+	cfg := wailsupdater.Config{
+		CurrentVersion: updater.NormalizeVersion(currentVersion),
+		Providers:      []wailsupdater.Provider{prov},
+		PublicKey:      updater.PinnedPublicKeyPEMBytes(),
+		Window:         wailsupdater.WindowNone,
+	}
+	if err := a.wailsApp.Updater.Init(cfg); err != nil && !errors.Is(err, wailsupdater.ErrAlreadyConfigured) {
+		logger.L.Warn("failed to initialize wails updater", "err", err)
+		return nil
+	}
+	return &wailsUpdaterAdapter{u: a.wailsApp.Updater}
+}
+
+// extractUpdaterErrorInfo unpacks a wails:updater:error event payload without
+// exposing Wails updater types to internal/app/updater.go.
+func extractUpdaterErrorInfo(data any) (stage, message string) {
+	switch v := data.(type) {
+	case wailsupdater.ErrorInfo:
+		return string(v.Stage), v.Message
+	case *wailsupdater.ErrorInfo:
+		if v != nil {
+			return string(v.Stage), v.Message
+		}
+	}
+	return "", ""
 }

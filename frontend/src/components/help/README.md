@@ -16,7 +16,9 @@ open-source package with its license text.
 |------|---------|
 | `KeyboardShortcutsModal.tsx` | Searchable shortcut reference table. Six groups: Tabs & Navigation, Query Execution, Editor, UI & Panels, Results Grid, Notebook. No IPC — all data is static. |
 | `AboutModal.tsx` | Displays `app.AppInfo` (product name, version, build comments, company, copyright) plus a static **App icon** credit row linking to [AppLaunchFlow](https://applaunchflow.com), which generated `build/appicon.png`. The link uses `BrowserOpenURL` rather than an `<a href>` so WKWebView doesn't navigate the app window out of the embedded frontend. **Copy** puts the whole info block (including the icon credit) on the clipboard; **Acknowledgements** opens `ThirdPartyNoticesModal`. |
-| `UpdateNotification.tsx` | Notification-only app-update UI. A floating, dismissible banner appears when the Go background check emits `update:available`; **Help → Check for Updates…** (`menu:check-for-update`) runs a live `CheckForUpdate()` and shows either an "up to date" toast or a modal. The modal renders the release notes and a **Download update** button (`BrowserOpenURL` to the GitHub release page). No in-app download/apply — see issue #568. |
+| `UpdateNotification.tsx` | Full Wails v3 in-app self-update UI (#463). Rehydrates staged updates via `GetUpdaterStatus()`, shows a dismissible banner on `update:available` (or staged-ready state), and opens a modal from the banner or **Help → Check for Updates…** (`menu:check-for-update`). Streams download progress, verification, staging, and rollback/error states from `wails:updater:*` events; supports **Install update**, **Skip this version**, **Restart to update** (honoring `ShouldQuit` running-query and unsaved-detached-tab guards), and manual browser download fallback for package-managed or non-writable installs. |
+| `updateUtils.ts` | Pure state reducer (`reduceUpdaterUIState`) and formatting helpers (`formatBytes`, `formatRate`, `calcDownloadPercent`, `formatUpdaterErrorStage`) extracted from `UpdateNotification.tsx` for Node/Vitest unit testing. |
+| `updateUtils.test.ts` | Vitest coverage for `updateUtils`: byte/rate/percentage formatting, rollback-aware error stage labels, and full check → download → verify → install → ready → restart-cancel / error / skip state transitions. |
 | `ThirdPartyNoticesModal.tsx` | Searchable, collapsible list of every third-party package bundled into Thaw, parsed from the generated `THIRD_PARTY_NOTICES.md`. Groups by Backend (Go modules) / Frontend (npm packages); each entry shows name, version, license tag, and the full license text in an accordion panel. Accordion items are keyed by `name@version` because a few packages (immer, react-is, zustand) are bundled at more than one version. |
 | `parseNotices.ts` | Pure parser that turns the generated Markdown into `{ intro, groups[] }`. Extracted from the modal so it's unit-testable in isolation. Fence detection is length-aware (matches the generator's variable-length fences), so a license text containing a bare ` ``` ` line can't truncate the block. |
 | `parseNotices.test.ts` | Vitest coverage for `parseNotices`: a normal package, a missing-license prose fallback, the empty "Contents" group, a package at two versions, the longer-fence case, and intro paragraph joining. |
@@ -36,8 +38,8 @@ open-source package with its license text.
 Wails events itself.
 
 **IPC calls (`UpdateNotification`):**
-- `CheckForUpdate()` (from `bindings/thaw/internal/app/updaterservice`) — live update check; returns `updater.CheckResult`.
-- `BrowserOpenURL(releasePageURL)` — Wails runtime; opens the GitHub release page.
+- `CheckForUpdate()`, `DownloadAndInstall()`, `SkipVersion(ver)`, `RestartToUpdate()`, `GetUpdaterStatus()` (from `bindings/thaw/internal/app/updaterservice`).
+- `EventsOn("update:available" | "menu:check-for-update" | "wails:updater:*")` and `BrowserOpenURL(releasePageURL)` (from `utils/wailsRuntime`).
 
 **`KeyboardShortcutsModal`** has no IPC calls. Shortcut data is a hardcoded array of `{ action, mac, win }` objects grouped by category. Search filters across all three fields client-side. Shortcut tokens are rendered as `<kbd>` elements joined by `+`.
 

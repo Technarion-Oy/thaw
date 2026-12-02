@@ -176,6 +176,24 @@ func TestWailsE2ESmoke(t *testing.T) {
 			if (closeBtn) { closeBtn.click(); return true; }
 			return false;
 		`, &closedAbout)
+
+		// 2d. Help -> Check for Updates… exercises the menu -> UpdateNotification ->
+		// UpdaterService.CheckForUpdate() dev-build guard (offline, no network hit).
+		chk, err := app1.triggerNativeMenu("Check for Updates…")
+		if err != nil {
+			t.Fatalf("triggerNativeMenu(Check for Updates…) failed: %v", err)
+		}
+		if !chk.Found || !chk.Enabled || !chk.Triggered {
+			t.Fatalf("expected Check for Updates… to be found/enabled/triggered, got %+v", chk)
+		}
+		pollUntil(t, 15*time.Second, "dev-build up-to-date toast rendered", func() (bool, error) {
+			var body string
+			err := app1.evalJS(`return document.body.innerText || '';`, &body)
+			if err != nil {
+				return false, err
+			}
+			return strings.Contains(body, "You're up to date"), nil
+		})
 	})
 
 	// ── 2b. Detachable tab window + Re-attach round-trip (#1047 PR 2) ────────
@@ -498,6 +516,49 @@ func TestWailsE2ESmoke(t *testing.T) {
 		}
 		if !slices.Contains(keywords, "SELECT") {
 			t.Errorf("expected GetSnowflakeKeywords() to contain SELECT, got %d items", len(keywords))
+		}
+	})
+
+	// ── 3a. UpdaterService wiring & dev-build guard (#463) ───────────────────
+	t.Run("UpdaterServiceWiring", func(t *testing.T) {
+		var status struct {
+			UpdatesEnabled bool   `json:"updatesEnabled"`
+			DevBuild       bool   `json:"devBuild"`
+			CanSelfUpdate  bool   `json:"canSelfUpdate"`
+			CurrentVersion string `json:"currentVersion"`
+			SkippedVersion string `json:"skippedVersion"`
+		}
+		if err := app1.callBoundMethod("thaw/internal/app.UpdaterService.GetUpdaterStatus", &status); err != nil {
+			t.Fatalf("UpdaterService.GetUpdaterStatus IPC failed: %v", err)
+		}
+		if !status.UpdatesEnabled || !status.DevBuild || status.CanSelfUpdate || status.CurrentVersion != "dev" {
+			t.Fatalf("unexpected dev UpdaterStatus: %+v", status)
+		}
+
+		var checkRes struct {
+			Available      bool   `json:"available"`
+			CurrentVersion string `json:"currentVersion"`
+			CanSelfUpdate  bool   `json:"canSelfUpdate"`
+		}
+		if err := app1.callBoundMethod("thaw/internal/app.UpdaterService.CheckForUpdate", &checkRes); err != nil {
+			t.Fatalf("UpdaterService.CheckForUpdate IPC failed: %v", err)
+		}
+		if checkRes.Available || checkRes.CanSelfUpdate || checkRes.CurrentVersion != "dev" {
+			t.Fatalf("unexpected dev CheckForUpdate result: %+v", checkRes)
+		}
+
+		// SkipVersion round-trip persists and clears cleanly.
+		if err := app1.callBoundMethod("thaw/internal/app.UpdaterService.SkipVersion", nil, "v9.9.9"); err != nil {
+			t.Fatalf("UpdaterService.SkipVersion(v9.9.9) IPC failed: %v", err)
+		}
+		if err := app1.callBoundMethod("thaw/internal/app.UpdaterService.GetUpdaterStatus", &status); err != nil {
+			t.Fatalf("UpdaterService.GetUpdaterStatus after skip failed: %v", err)
+		}
+		if status.SkippedVersion != "9.9.9" {
+			t.Errorf("SkippedVersion = %q, want 9.9.9", status.SkippedVersion)
+		}
+		if err := app1.callBoundMethod("thaw/internal/app.UpdaterService.SkipVersion", nil, ""); err != nil {
+			t.Fatalf("UpdaterService.SkipVersion('') IPC failed: %v", err)
 		}
 	})
 

@@ -3,28 +3,53 @@
 package updater
 
 import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
+	"errors"
 	"strings"
 
 	"golang.org/x/mod/semver"
 )
 
-// releasesLatestURL is GitHub's "latest published, non-draft, non-prerelease
-// release" endpoint for the Thaw repository. No authentication is required for a
-// public repo; unauthenticated calls are limited to 60/hour, well above what the
-// throttled background check consumes.
-const releasesLatestURL = "https://api.github.com/repos/Technarion-Oy/thaw/releases/latest"
+// Repository is Thaw's canonical GitHub repository slug consumed by the Wails
+// v3 GitHub Releases provider.
+const Repository = "Technarion-Oy/thaw"
 
-// userAgent is sent on every request — the GitHub API rejects requests without a
-// User-Agent header.
-const userAgent = "Thaw-UpdateChecker"
+// Sentinel errors returned by UpdaterService / provider helpers.
+var (
+	// ErrUpdatesDisabled is returned in Mac App Store (-tags mas) builds where
+	// in-app update checks and binary self-replacement are compiled out.
+	ErrUpdatesDisabled = errors.New("in-app updates are disabled in this build")
+	// ErrDevBuild is returned when a self-update install is attempted on an
+	// unversioned local/development build.
+	ErrDevBuild = errors.New("automatic updates are not available for development builds")
+	// ErrManualUpdateRequired is returned when DownloadAndInstall is invoked on
+	// an installation that cannot be atomically replaced in place (e.g. .deb,
+	// .rpm, Homebrew, or a read-only install directory).
+	ErrManualUpdateRequired = errors.New("automatic update is not supported for this installation")
+)
 
-// CheckResult is the outcome of an update check, returned to the frontend by the
-// CheckForUpdate IPC method and emitted on the "update:available" event.
+// InstallMode classifies how the running Thaw binary was installed and whether
+// Wails v3 atomic binary replacement is safe to use.
+type InstallMode string
+
+const (
+	InstallModeMacAppBundle    InstallMode = "darwin-app"
+	InstallModeWindowsPortable InstallMode = "windows-portable"
+	InstallModeWindowsNSIS     InstallMode = "windows-nsis"
+	InstallModeLinuxAppImage   InstallMode = "linux-appimage"
+	InstallModeLinuxBinary     InstallMode = "linux-binary"
+	InstallModeManual          InstallMode = "manual"
+)
+
+// InstallInfo describes the detected installation mode of the running binary.
+type InstallInfo struct {
+	Mode          InstallMode `json:"mode"`
+	CanSelfUpdate bool        `json:"canSelfUpdate"`
+	TargetPath    string      `json:"targetPath,omitempty"`
+	ManualReason  string      `json:"manualReason,omitempty"`
+}
+
+// CheckResult is the outcome of an update check, returned to the frontend by
+// UpdaterService.CheckForUpdate and emitted on the "update:available" event.
 type CheckResult struct {
 	// Available is true when LatestVersion is a strictly newer semantic version
 	// than the running build.
@@ -36,38 +61,50 @@ type CheckResult struct {
 	LatestVersion string `json:"latestVersion"`
 	// ReleaseNotes is the release body (Markdown) shown in the update modal.
 	ReleaseNotes string `json:"releaseNotes"`
-	// ReleasePageURL is the GitHub release page, opened in the default browser by
-	// the "Download update" button.
+	// ReleasePageURL is the GitHub release page, opened in the default browser
+	// for manual downloads or fallback on verification/install errors.
 	ReleasePageURL string `json:"releasePageURL"`
+	// CanSelfUpdate reports whether this installation supports in-app download,
+	// cryptographic verification, and atomic restart-to-update.
+	CanSelfUpdate bool `json:"canSelfUpdate"`
+	// InstallMode describes the detected installation packaging.
+	InstallMode InstallMode `json:"installMode"`
+	// ManualReason explains why CanSelfUpdate is false (empty when self-update
+	// is available).
+	ManualReason string `json:"manualReason,omitempty"`
+	// AssetName is the selected platform/arch release asset filename.
+	AssetName string `json:"assetName,omitempty"`
+	// AssetSize is the selected release asset size in bytes.
+	AssetSize int64 `json:"assetSize,omitempty"`
+	// Ready is true when this version is already downloaded, verified, and
+	// staged for RestartToUpdate.
+	Ready bool `json:"ready,omitempty"`
+	// SkippedVersion is the currently persisted skipped version (without "v"),
+	// if any.
+	SkippedVersion string `json:"skippedVersion,omitempty"`
 }
 
-// githubRelease is the subset of the GitHub release JSON we consume.
-type githubRelease struct {
-	TagName    string `json:"tag_name"`
-	Body       string `json:"body"`
-	HTMLURL    string `json:"html_url"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+// StatusSnapshot describes the current updater lifecycle state for the frontend.
+type StatusSnapshot struct {
+	UpdatesEnabled bool         `json:"updatesEnabled"`
+	DevBuild       bool         `json:"devBuild"`
+	State          string       `json:"state"`
+	CurrentVersion string       `json:"currentVersion"`
+	SkippedVersion string       `json:"skippedVersion,omitempty"`
+	CanSelfUpdate  bool         `json:"canSelfUpdate"`
+	InstallMode    InstallMode  `json:"installMode"`
+	ManualReason   string       `json:"manualReason,omitempty"`
+	Pending        *CheckResult `json:"pending,omitempty"`
+	LastError      string       `json:"lastError,omitempty"`
+	LastErrorStage string       `json:"lastErrorStage,omitempty"`
 }
 
-// Check fetches the latest release and compares it against currentVersion. It
-// never returns Available=true for a "dev" build — callers should skip the check
-// entirely for dev builds, but this is a defensive second line. A network,
-// proxy, or parse failure is returned as an error; the caller decides whether to
-// surface or silently log it.
-func Check(ctx context.Context, currentVersion string) (CheckResult, error) {
-	rel, err := fetchLatest(ctx)
-	if err != nil {
-		return CheckResult{CurrentVersion: currentVersion}, err
-	}
-	res := CheckResult{
-		CurrentVersion: currentVersion,
-		LatestVersion:  strings.TrimPrefix(rel.TagName, "v"),
-		ReleaseNotes:   rel.Body,
-		ReleasePageURL: rel.HTMLURL,
-	}
-	res.Available = IsNewer(rel.TagName, currentVersion)
-	return res, nil
+// RestartResult reports the outcome of UpdaterService.RestartToUpdate.
+type RestartResult struct {
+	Restarting bool `json:"restarting"`
+	// Canceled is true when the user declined the running-query or unsaved
+	// detached-tab confirmation prompt before the swap helper was spawned.
+	Canceled bool `json:"canceled"`
 }
 
 // IsNewer reports whether latest is a strictly newer semantic version than
@@ -84,6 +121,20 @@ func IsNewer(latest, current string) bool {
 	return semver.Compare(lv, cv) > 0
 }
 
+// IsValidSemver reports whether v (with or without a leading "v") is a valid
+// semantic version. Returns false for "dev", empty strings, and branch labels.
+func IsValidSemver(v string) bool {
+	return semver.IsValid(normalizeSemver(v))
+}
+
+// NormalizeVersion trims whitespace and any leading "v"/"V" prefix.
+func NormalizeVersion(v string) string {
+	v = strings.TrimSpace(v)
+	v = strings.TrimPrefix(v, "v")
+	v = strings.TrimPrefix(v, "V")
+	return v
+}
+
 // normalizeSemver ensures a leading "v" so the string is acceptable to
 // golang.org/x/mod/semver, which requires it.
 func normalizeSemver(v string) string {
@@ -91,36 +142,11 @@ func normalizeSemver(v string) string {
 	if v == "" {
 		return v
 	}
+	if strings.HasPrefix(v, "V") {
+		return "v" + v[1:]
+	}
 	if !strings.HasPrefix(v, "v") {
 		return "v" + v
 	}
 	return v
-}
-
-// fetchLatest performs the proxy-aware GET and decodes the release JSON.
-func fetchLatest(ctx context.Context) (*githubRelease, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesLatestURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := doWithProxyFallback(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck
-
-	if resp.StatusCode != http.StatusOK {
-		// Read a little of the body for diagnostics without slurping a huge page.
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("update check: GitHub returned %s: %s", resp.Status, strings.TrimSpace(string(snippet)))
-	}
-
-	var rel githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("update check: decode release: %w", err)
-	}
-	return &rel, nil
 }

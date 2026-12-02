@@ -44,6 +44,9 @@ frontend/dist/*
 .env
 .env.*
 !.env.example    # allow a committed example file
+# Release Ed25519 private signing key — NEVER commit
+/updater.key
+updater-*.key
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store

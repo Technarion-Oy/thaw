@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"thaw/internal/config"
+	"thaw/internal/updater"
 )
 
 // buildMenu constructs the native application menu bar.
@@ -285,9 +286,11 @@ func buildMenu(app *App) *application.Menu {
 	addItem(helpMenu, "About Thaw…", "", func(_ *application.Context) {
 		app.emitToActiveWindow("menu:about")
 	})
-	addItem(helpMenu, "Check for Updates…", "", func(_ *application.Context) {
-		app.emitToActiveWindow("menu:check-for-update")
-	})
+	if updater.Enabled {
+		addItem(helpMenu, "Check for Updates…", "", func(_ *application.Context) {
+			app.emitToActiveWindow("menu:check-for-update")
+		})
+	}
 	helpMenu.AddSeparator()
 	addItem(helpMenu, "Function Catalog…", "", func(_ *application.Context) {
 		app.emitToWorkspaceWindow("menu:function-catalog")

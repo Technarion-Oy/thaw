@@ -749,6 +749,10 @@ type UpdateCheckState struct {
 	LatestVersion  string `json:"latestVersion"`
 	ReleaseNotes   string `json:"releaseNotes"`
 	ReleasePageURL string `json:"releasePageURL"`
+	// SkippedVersion records the release version (without leading "v") the user
+	// chose to skip so background update prompts stay silent until a newer
+	// release ships.
+	SkippedVersion string `json:"skippedVersion,omitempty"`
 }
 
 // MCPSessionCredential holds the persisted port (config.json) and auth token

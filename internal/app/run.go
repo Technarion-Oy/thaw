@@ -11,10 +11,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"thaw/internal/crashreport"
 	"thaw/internal/session"
 	"thaw/internal/sqleditor"
+	"thaw/internal/updater"
 	"thaw/internal/version"
 )
 
@@ -24,6 +26,16 @@ import (
 // license text, and system tray icons are passed in from the root package
 // because //go:embed paths cannot reference parent directories.
 func Run(assets embed.FS, thirdPartyNotices, licenseText string, trayIcons TrayIcons) error {
+	// Handle Wails v3 updater helper mode BEFORE initializing crash reporting,
+	// session files, or the single-instance lock (#1050). When spawned as a
+	// swap helper (WAILS_UPDATER_HELPER=1), HandleHelperMode signals readiness,
+	// waits for the parent PID to exit (releasing the single-instance lock),
+	// swaps the binary atomically with rollback, relaunches Thaw, and exits.
+	// Compiled out in Mac App Store (-tags mas) builds (#845).
+	if updater.Enabled {
+		wailsupdater.HandleHelperMode()
+	}
+
 	crashreport.Init(version.Version)
 	defer crashreport.Recover()
 
