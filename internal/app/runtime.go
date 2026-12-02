@@ -773,6 +773,15 @@ func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available boo
 		if goruntime.GOOS == "linux" && !linuxSessionBusAvailable(os.Getenv, os.Stat, os.Getuid()) {
 			return nil, "System tray requires a running desktop D-Bus session bus."
 		}
+		if goruntime.GOOS == "darwin" {
+			// Use a direct AppKit NSStatusItem with statusItem.menu permanently
+			// attached on macOS so left-click opens the menu even when another
+			// app is active (working around Wails v3.1.0's local NSEvent monitor
+			// + synthesized mouseDown: path that fails on macOS 27 when unfocused).
+			if nativeTray, ok := newNativeDarwinSystemTray(icons); ok {
+				return nativeTray, ""
+			}
+		}
 		tray := a.wailsApp.SystemTray.New()
 		if tray == nil {
 			return nil, "System tray could not be initialized on this system."
