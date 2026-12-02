@@ -23,6 +23,7 @@ import (
 	"thaw/internal/session"
 	"thaw/internal/snowflake"
 	"thaw/internal/snowpark"
+	"thaw/internal/updater"
 	"thaw/internal/version"
 )
 
@@ -408,8 +409,11 @@ func (a *App) startup(ctx context.Context) {
 		a.trayCtrl.configure(a.settingsSvc.GetSystemTrayConfig(), a.trayIcons, factory, available, unavailableReason)
 	}
 
-	// Kick off the non-blocking background update check (delayed, silent on
-	// failure; skipped for dev builds).
+	// Configure the Wails v3 in-app updater (no-op in dev & MAS builds) and
+	// kick off the non-blocking background update check.
+	installInfo := updater.DetectInstallInfo()
+	nativeUpd := a.initNativeUpdater(version.Version, installInfo)
+	a.updaterSvc.configure(nativeUpd, installInfo, version.Version)
 	a.updaterSvc.startUpdateChecker()
 }
 

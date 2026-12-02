@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as updater$1 from "../pkg/updater/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as app$0 from "../../../../../thaw/internal/app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -110,6 +113,13 @@ declare module "@wailsio/runtime" {
             "terminal:exit": void;
             "tray:open-connect": app$0.TrayOpenConnectPayload;
             "update:available": updater$0.CheckResult;
+            "wails:updater:download-complete": updater$1.Release | null;
+            "wails:updater:download-progress": updater$1.Progress;
+            "wails:updater:download-started": updater$1.Release | null;
+            "wails:updater:error": updater$1.ErrorInfo;
+            "wails:updater:installing": updater$1.Release | null;
+            "wails:updater:update-ready": updater$1.Release | null;
+            "wails:updater:verifying": updater$1.Release | null;
             "window:open-sql": app$0.WindowOpenSQLPayload;
             "window:reattach": app$0.WindowReattachPayload;
         }

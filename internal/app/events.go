@@ -4,6 +4,7 @@ package app
 
 import (
 	"github.com/wailsapp/wails/v3/pkg/application"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"thaw/internal/filesystem"
 	"thaw/internal/mcp"
@@ -100,6 +101,13 @@ func init() {
 	application.RegisterEvent[string]("terminal:data")
 	application.RegisterEvent[application.Void]("terminal:exit")
 	application.RegisterEvent[updater.CheckResult]("update:available")
+	application.RegisterEvent[*wailsupdater.Release]("wails:updater:download-started")
+	application.RegisterEvent[wailsupdater.Progress]("wails:updater:download-progress")
+	application.RegisterEvent[*wailsupdater.Release]("wails:updater:download-complete")
+	application.RegisterEvent[*wailsupdater.Release]("wails:updater:verifying")
+	application.RegisterEvent[*wailsupdater.Release]("wails:updater:installing")
+	application.RegisterEvent[*wailsupdater.Release]("wails:updater:update-ready")
+	application.RegisterEvent[wailsupdater.ErrorInfo]("wails:updater:error")
 
 	// ── Schema migration (internal/migration) ────────────────────────────────
 	application.RegisterEvent[migration.MigrationAnalyzeProgress](migration.AnalyzeProgressEvent)

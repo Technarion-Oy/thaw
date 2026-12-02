@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"thaw/internal/updater"
 )
 
 // TestReleaseVerificationWorkflowInvariants enforces the PR 1 security and
@@ -713,4 +715,72 @@ func readFileString(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(b)
+}
+
+// TestPinnedUpdaterPublicKeyMatchesRepoFile enforces the PR 2 trust-anchor
+// invariants for issue #463:
+//   - Repo-root updater.key.pub exists and is a valid PKIX PEM Ed25519 public key.
+//   - internal/updater.PinnedPublicKeyPEM matches updater.key.pub byte-for-byte
+//     (ignoring trailing whitespace) so shipped binaries and manual verification
+//     instructions never drift.
+//   - manual-release.yml pins -expected-pub-file updater.key.pub so CI fails
+//     closed if secrets.UPDATER_SIGNING_KEY ever mismatches the binary key.
+//   - .gitignore excludes /updater.key so the private signing key is never committed.
+func TestPinnedUpdaterPublicKeyMatchesRepoFile(t *testing.T) {
+	if !updater.Enabled {
+		t.Skip("updater is compiled out in -tags mas builds")
+	}
+	root := repoRoot(t)
+
+	repoPub := strings.TrimSpace(readFileString(t, filepath.Join(root, "updater.key.pub")))
+	pinned := strings.TrimSpace(string(updater.PinnedPublicKeyPEMBytes()))
+	if repoPub == "" {
+		t.Fatal("updater.key.pub is empty")
+	}
+	if repoPub != pinned {
+		t.Fatalf("internal/updater pinned public key drifted from repo-root updater.key.pub")
+	}
+	block, _ := pem.Decode([]byte(repoPub))
+	if block == nil || block.Type != "PUBLIC KEY" {
+		t.Fatalf("updater.key.pub is not a valid PKIX PEM PUBLIC KEY block")
+	}
+	pubAny, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		t.Fatalf("updater.key.pub failed PKIX parse: %v", err)
+	}
+	pub, ok := pubAny.(ed25519.PublicKey)
+	if !ok || len(pub) != ed25519.PublicKeySize {
+		t.Fatalf("updater.key.pub is not a 32-byte Ed25519 public key (got %T)", pubAny)
+	}
+
+	manualWF := stripYAMLComments(readFileString(t, filepath.Join(root, ".github", "workflows", "manual-release.yml")))
+	for _, want := range []string{
+		"-expected-pub-file updater.key.pub",
+		"-pub-file updater.key.pub",
+	} {
+		if !strings.Contains(manualWF, want) {
+			t.Errorf("manual-release.yml missing %q to pin CI signing to repo updater.key.pub", want)
+		}
+	}
+
+	gitignore := readFileString(t, filepath.Join(root, ".gitignore"))
+	if !strings.Contains(gitignore, "/updater.key") {
+		t.Errorf(".gitignore must ignore /updater.key so private signing keys are never committed")
+	}
+}
+
+// TestMASBuildExcludesUpdater proves that Mac App Store builds (-tags mas)
+// compile cleanly with update checking, native Help -> Check for Updates…, and
+// binary self-replacement compiled out (#845, #463).
+func TestMASBuildExcludesUpdater(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go binary not found on PATH")
+	}
+	root := repoRoot(t)
+	cmd := exec.Command("go", "test", "-tags", "mas", "./internal/updater", "./internal/app")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go test -tags mas failed: %v\n%s", err, string(out))
+	}
 }

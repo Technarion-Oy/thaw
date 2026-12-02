@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//go:build !mas
+
 package updater
 
 import (
-	"context"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,19 +16,27 @@ import (
 	"github.com/mattn/go-ieproxy"
 )
 
-// httpTimeout bounds each individual attempt. A GUI app must never hang on a
-// dead proxy, so keep this short.
-const httpTimeout = 10 * time.Second
+// userAgent is sent on updater requests that do not already carry a User-Agent
+// header — the GitHub API rejects requests without one.
+const userAgent = "Thaw-UpdateChecker"
+
+const (
+	dialTimeout           = 10 * time.Second
+	tlsHandshakeTimeout   = 10 * time.Second
+	responseHeaderTimeout = 20 * time.Second
+	idleConnTimeout       = 30 * time.Second
+)
 
 // proxyAttempt is one connection strategy tried in order until one yields an
-// HTTP response (any status — a 4xx/5xx still means we reached GitHub).
+// HTTP response (any status — a 4xx/5xx still means we reached the remote).
 type proxyAttempt struct {
-	name  string
-	proxy func(*http.Request) (*url.URL, error)
+	name      string
+	transport http.RoundTripper
 }
 
-// doWithProxyFallback issues req, trying the detected OS/system proxy and a
-// direct connection so a stale or misconfigured proxy can't hard-fail the check.
+// proxyFallbackTransport implements http.RoundTripper, trying the OS/system
+// proxy (via go-ieproxy) and falling back to a direct connection so a stale or
+// misconfigured corporate proxy cannot hard-fail update checks or downloads.
 //
 // Requirement (issue #568): a GUI app launched from Finder/Dock/Start menu does
 // not inherit shell environment variables, so HTTP_PROXY/HTTPS_PROXY alone miss
@@ -35,48 +45,112 @@ type proxyAttempt struct {
 // macOS) and falls back to environment variables on Linux, with explicit env
 // vars taking precedence.
 //
-// Attempt order:
-//   - When a proxy is resolved for this URL (system or env): [proxy, direct].
-//   - When none is resolved: [direct], plus an explicit env-var proxy attempt if
-//     HTTP(S)_PROXY is set but system detection somehow missed it.
-//
-// The path that succeeds is logged so corporate-network issues are diagnosable.
-func doWithProxyFallback(ctx context.Context, req *http.Request) (*http.Response, error) {
-	systemProxy := ieproxy.GetProxyFunc()
+// Unlike an http.Client with a short overall Timeout, this transport only
+// bounds dial, TLS handshake, and response-header wait so multi-tens-of-MB
+// release downloads can stream cleanly while still respecting request context
+// cancellation and deadlines.
+type proxyFallbackTransport struct {
+	systemProxyFn func(*http.Request) (*url.URL, error)
+	envProxySetFn func() bool
 
-	// Does the system/env proxy resolve an actual proxy for this request?
-	resolved, _ := systemProxy(req)
+	systemTransport http.RoundTripper
+	directTransport http.RoundTripper
+	envTransport    http.RoundTripper
+}
+
+func newBaseTransport(proxyFn func(*http.Request) (*url.URL, error)) *http.Transport {
+	return &http.Transport{
+		Proxy: proxyFn,
+		DialContext: (&net.Dialer{
+			Timeout:   dialTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       idleConnTimeout,
+		TLSHandshakeTimeout:   tlsHandshakeTimeout,
+		ResponseHeaderTimeout: responseHeaderTimeout,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+}
+
+func newProxyFallbackTransport(
+	systemProxyFn func(*http.Request) (*url.URL, error),
+	envProxySetFn func() bool,
+) *proxyFallbackTransport {
+	if systemProxyFn == nil {
+		systemProxyFn = ieproxy.GetProxyFunc()
+	}
+	if envProxySetFn == nil {
+		envProxySetFn = envProxySet
+	}
+	return &proxyFallbackTransport{
+		systemProxyFn:   systemProxyFn,
+		envProxySetFn:   envProxySetFn,
+		systemTransport: newBaseTransport(systemProxyFn),
+		directTransport: newBaseTransport(nil),
+		envTransport:    newBaseTransport(http.ProxyFromEnvironment),
+	}
+}
+
+// NewProxyHTTPClient returns an *http.Client backed by Thaw's go-ieproxy
+// OS-proxy-with-direct-fallback transport, suitable for injecting into Wails
+// v3's github.Config.HTTPClient (serving both metadata checks and streaming
+// artifact downloads).
+func NewProxyHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: newProxyFallbackTransport(nil, nil),
+	}
+}
+
+func (t *proxyFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resolved, _ := t.systemProxyFn(req)
 
 	var attempts []proxyAttempt
 	if resolved != nil {
 		attempts = []proxyAttempt{
-			{name: "system proxy", proxy: systemProxy},
-			{name: "direct", proxy: nil},
+			{name: "system proxy", transport: t.systemTransport},
+			{name: "direct", transport: t.directTransport},
 		}
 	} else {
-		attempts = []proxyAttempt{{name: "direct", proxy: nil}}
-		// Belt-and-suspenders: if env vars are set but system detection returned
-		// nothing, try the env-var proxy explicitly as a fallback.
-		if envProxySet() {
-			attempts = append(attempts, proxyAttempt{name: "env proxy", proxy: http.ProxyFromEnvironment})
+		attempts = []proxyAttempt{
+			{name: "direct", transport: t.directTransport},
+		}
+		// Belt-and-suspenders: if env vars are set but system detection
+		// returned nothing, try the env-var proxy explicitly as a fallback.
+		if t.envProxySetFn() {
+			attempts = append(attempts, proxyAttempt{name: "env proxy", transport: t.envTransport})
 		}
 	}
 
 	var lastErr error
-	for _, a := range attempts {
-		client := &http.Client{
-			Timeout:   httpTimeout,
-			Transport: &http.Transport{Proxy: a.proxy},
+	for i, a := range attempts {
+		// Only retry across strategies for idempotent/bodyless requests (all
+		// GitHub release & download requests are GET with nil body).
+		if i > 0 && req.Body != nil && req.GetBody == nil {
+			break
 		}
-		// Clone the request per attempt so a partially-consumed request from a
-		// failed attempt can't corrupt the next one.
-		resp, err := client.Do(req.Clone(ctx))
+		cloned := req.Clone(req.Context())
+		if cloned.Header.Get("User-Agent") == "" {
+			cloned.Header.Set("User-Agent", userAgent)
+		}
+		if i > 0 && req.GetBody != nil {
+			body, err := req.GetBody()
+			if err != nil {
+				return nil, err
+			}
+			cloned.Body = body
+		}
+		resp, err := a.transport.RoundTrip(cloned)
 		if err == nil {
-			logger.L.Info("update check connected", "path", a.name)
+			logger.L.Debug("updater http connected", "path", a.name, "host", cloned.URL.Host)
 			return resp, nil
 		}
-		logger.L.Warn("update check attempt failed", "path", a.name, "err", err)
+		logger.L.Warn("updater http attempt failed", "path", a.name, "host", cloned.URL.Host, "err", err)
 		lastErr = err
+		if req.Context().Err() != nil {
+			break
+		}
 	}
 	return nil, lastErr
 }

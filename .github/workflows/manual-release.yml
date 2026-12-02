@@ -596,7 +596,6 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.release.outputs.version }}
           UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
-          UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           go run scripts/sign_release.go sign \
@@ -604,7 +603,7 @@ jobs:
             -fragments-dir checksum-fragments \
             -out-dir release-verification \
             -key-env UPDATER_SIGNING_KEY \
-            -expected-pub-env UPDATER_PUBLIC_KEY \
+            -expected-pub-file updater.key.pub \
             -out-pub "$RUNNER_TEMP/updater.key.pub"
 
       - name: Verify SHA256SUMS & Ed25519 signatures (Go + OpenSSL)
@@ -616,6 +615,10 @@ jobs:
             -version "$RELEASE_VERSION" \
             -dir release-verification \
             -pub-file "$RUNNER_TEMP/updater.key.pub"
+          go run scripts/sign_release.go verify \
+            -version "$RELEASE_VERSION" \
+            -dir release-verification \
+            -pub-file updater.key.pub
           openssl pkeyutl -verify -pubin \
             -inkey "$RUNNER_TEMP/updater.key.pub" \
             -rawin \

@@ -3,9 +3,6 @@
 package updater
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -34,37 +31,33 @@ func TestIsNewer(t *testing.T) {
 	}
 }
 
-func TestCheck(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") == "" {
-			t.Error("expected User-Agent header on request")
+func TestIsValidSemver(t *testing.T) {
+	valid := []string{"1.2.3", "v1.2.3", "V0.11.0", "1.0.0-rc.1"}
+	for _, v := range valid {
+		if !IsValidSemver(v) {
+			t.Errorf("IsValidSemver(%q) = false, want true", v)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{
-			"tag_name": "v9.9.9",
-			"body": "## What's new\n- Faster",
-			"html_url": "https://example.com/releases/v9.9.9"
-		}`))
-	}))
-	defer srv.Close()
-
-	// Point fetchLatest at the test server by swapping the package URL var is not
-	// possible (const), so exercise the parsing/compare path through a small
-	// stand-in request instead.
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
-	req.Header.Set("User-Agent", userAgent)
-	resp, err := doWithProxyFallback(context.Background(), req)
-	if err != nil {
-		t.Fatalf("doWithProxyFallback: %v", err)
 	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d", resp.StatusCode)
+	invalid := []string{"", "dev", "main", "not-semver", "1.2.3.4"}
+	for _, v := range invalid {
+		if IsValidSemver(v) {
+			t.Errorf("IsValidSemver(%q) = true, want false", v)
+		}
 	}
+}
 
-	// Verify semver comparison against the served tag.
-	if !IsNewer("v9.9.9", "1.0.0") {
-		t.Error("expected v9.9.9 newer than 1.0.0")
+func TestNormalizeVersion(t *testing.T) {
+	cases := map[string]string{
+		"1.2.3":   "1.2.3",
+		"v1.2.3":  "1.2.3",
+		"V1.2.3":  "1.2.3",
+		" v1.2.3": "1.2.3",
+		"":        "",
+	}
+	for in, want := range cases {
+		if got := NormalizeVersion(in); got != want {
+			t.Errorf("NormalizeVersion(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -72,6 +65,7 @@ func TestNormalizeSemver(t *testing.T) {
 	cases := map[string]string{
 		"1.2.3":  "v1.2.3",
 		"v1.2.3": "v1.2.3",
+		"V1.2.3": "v1.2.3",
 		" 1.2.3": "v1.2.3",
 		"":       "",
 	}

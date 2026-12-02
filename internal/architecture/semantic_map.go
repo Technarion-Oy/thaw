@@ -30,6 +30,7 @@ func GetCodebaseSemanticMap() string {
         "frontend/bindings/",
         "frontend/src/components/connection/ConnectModal.tsx",
         "frontend/src/components/help/UpdateNotification.tsx",
+        "frontend/src/components/help/updateUtils.ts",
         "frontend/src/components/layout/DetachedWindowBar.tsx",
         "frontend/src/components/settings/FileWatchingModal.tsx",
         "frontend/src/components/settings/LoggingPreferencesModal.tsx",

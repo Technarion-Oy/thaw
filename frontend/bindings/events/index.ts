@@ -409,6 +409,41 @@ export const TrayOpenConnect = "tray:open-connect";
 export const UpdateAvailable = "update:available";
 
 /**
+ * Name of the custom event "wails:updater:download-complete".
+ */
+export const WailsUpdaterDownloadComplete = "wails:updater:download-complete";
+
+/**
+ * Name of the custom event "wails:updater:download-progress".
+ */
+export const WailsUpdaterDownloadProgress = "wails:updater:download-progress";
+
+/**
+ * Name of the custom event "wails:updater:download-started".
+ */
+export const WailsUpdaterDownloadStarted = "wails:updater:download-started";
+
+/**
+ * Name of the custom event "wails:updater:error".
+ */
+export const WailsUpdaterError = "wails:updater:error";
+
+/**
+ * Name of the custom event "wails:updater:installing".
+ */
+export const WailsUpdaterInstalling = "wails:updater:installing";
+
+/**
+ * Name of the custom event "wails:updater:update-ready".
+ */
+export const WailsUpdaterUpdateReady = "wails:updater:update-ready";
+
+/**
+ * Name of the custom event "wails:updater:verifying".
+ */
+export const WailsUpdaterVerifying = "wails:updater:verifying";
+
+/**
  * Name of the custom event "window:open-sql".
  */
 export const WindowOpenSql = "window:open-sql";

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"thaw/internal/ddl"
 	"thaw/internal/filesystem"
@@ -101,7 +102,14 @@ var registeredEventSamples = map[string]any{
 	"git:oauth-url":    "https://github.com/login/oauth/authorize",
 	"terminal:data":    "aGVsbG8=",
 	"terminal:exit":    nil,
-	"update:available": updater.CheckResult{Available: true, CurrentVersion: "0.10.0", LatestVersion: "0.11.0"},
+	"update:available":                updater.CheckResult{Available: true, CurrentVersion: "0.10.0", LatestVersion: "0.11.0"},
+	"wails:updater:download-started":  &wailsupdater.Release{Version: "0.11.0"},
+	"wails:updater:download-progress": wailsupdater.Progress{Written: 1024, Total: 4096, Rate: 512, Provider: "github"},
+	"wails:updater:download-complete": &wailsupdater.Release{Version: "0.11.0"},
+	"wails:updater:verifying":         &wailsupdater.Release{Version: "0.11.0"},
+	"wails:updater:installing":        &wailsupdater.Release{Version: "0.11.0"},
+	"wails:updater:update-ready":      &wailsupdater.Release{Version: "0.11.0"},
+	"wails:updater:error":             wailsupdater.ErrorInfo{Stage: wailsupdater.StageVerify, Message: "signature mismatch", Provider: "github"},
 
 	// Migration events
 	migration.AnalyzeProgressEvent: migration.MigrationAnalyzeProgress{Done: 1, Total: 5},
