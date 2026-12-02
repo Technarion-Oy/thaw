@@ -57,7 +57,7 @@ export type UpdaterUIAction =
   | { type: "closeModal" }
   | { type: "dismissBanner" }
   | { type: "restartStart" }
-  | { type: "restartCancelled" };
+  | { type: "restartCanceled" };
 
 /**
  * Pure state reducer driving UpdateNotification across check, download
@@ -168,7 +168,7 @@ export function reduceUpdaterUIState(
       return { ...state, bannerVisible: false };
     case "restartStart":
       return { ...state, restarting: true, error: null };
-    case "restartCancelled":
+    case "restartCanceled":
       return { ...state, restarting: false };
     default:
       return state;

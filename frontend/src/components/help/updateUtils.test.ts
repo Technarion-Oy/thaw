@@ -101,7 +101,7 @@ describe("reduceUpdaterUIState", () => {
     // Restart initiated, then user declines ShouldQuit running-query guard.
     s = reduceUpdaterUIState(s, { type: "restartStart" });
     expect(s.restarting).toBe(true);
-    s = reduceUpdaterUIState(s, { type: "restartCancelled" });
+    s = reduceUpdaterUIState(s, { type: "restartCanceled" });
     expect(s.restarting).toBe(false);
     expect(s.phase).toBe("ready");
   });

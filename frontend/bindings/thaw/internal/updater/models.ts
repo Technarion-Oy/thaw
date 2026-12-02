@@ -99,10 +99,10 @@ export interface RestartResult {
     "restarting": boolean;
 
     /**
-     * Cancelled is true when the user declined the running-query or unsaved
+     * Canceled is true when the user declined the running-query or unsaved
      * detached-tab confirmation prompt before the swap helper was spawned.
      */
-    "cancelled": boolean;
+    "canceled": boolean;
 }
 
 /**

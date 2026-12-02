@@ -259,7 +259,7 @@ func TestUpdaterServiceRestartHonorsShouldQuitAndRollsBackOnError(t *testing.T) 
 		}
 	})
 
-	t.Run("running-query-cancelled-blocks-restart-without-spawning-helper", func(t *testing.T) {
+	t.Run("running-query-canceled-blocks-restart-without-spawning-helper", func(t *testing.T) {
 		a, fake, prompts := newReadyApp(t, "Cancel", nil)
 		a.tabSessions.Store("tab-1", &tabSession{queryDone: make(chan struct{})})
 
@@ -267,14 +267,14 @@ func TestUpdaterServiceRestartHonorsShouldQuitAndRollsBackOnError(t *testing.T) 
 		if err != nil {
 			t.Fatalf("RestartToUpdate: %v", err)
 		}
-		if res.Restarting || !res.Cancelled {
-			t.Fatalf("RestartToUpdate = %+v, want {Restarting:false Cancelled:true}", res)
+		if res.Restarting || !res.Canceled {
+			t.Fatalf("RestartToUpdate = %+v, want {Restarting:false Canceled:true}", res)
 		}
 		if *prompts != 1 || fake.restartCalls != 0 {
 			t.Fatalf("prompts=%d restartCalls=%d, want 1 and 0", *prompts, fake.restartCalls)
 		}
 		if a.windowMgr.quitting.Load() {
-			t.Fatal("quitting flag must remain false when cancelled")
+			t.Fatal("quitting flag must remain false when canceled")
 		}
 	})
 
@@ -286,8 +286,8 @@ func TestUpdaterServiceRestartHonorsShouldQuitAndRollsBackOnError(t *testing.T) 
 		if err != nil {
 			t.Fatalf("RestartToUpdate: %v", err)
 		}
-		if !res.Restarting || res.Cancelled {
-			t.Fatalf("RestartToUpdate = %+v, want {Restarting:true Cancelled:false}", res)
+		if !res.Restarting || res.Canceled {
+			t.Fatalf("RestartToUpdate = %+v, want {Restarting:true Canceled:false}", res)
 		}
 		if *prompts != 1 || fake.restartCalls != 1 {
 			t.Fatalf("prompts=%d restartCalls=%d, want 1 and 1", *prompts, fake.restartCalls)

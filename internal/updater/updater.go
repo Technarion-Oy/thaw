@@ -102,9 +102,9 @@ type StatusSnapshot struct {
 // RestartResult reports the outcome of UpdaterService.RestartToUpdate.
 type RestartResult struct {
 	Restarting bool `json:"restarting"`
-	// Cancelled is true when the user declined the running-query or unsaved
+	// Canceled is true when the user declined the running-query or unsaved
 	// detached-tab confirmation prompt before the swap helper was spawned.
-	Cancelled bool `json:"cancelled"`
+	Canceled bool `json:"canceled"`
 }
 
 // IsNewer reports whether latest is a strictly newer semantic version than

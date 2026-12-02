@@ -178,10 +178,10 @@ export default function UpdateNotification() {
     dispatch({ type: "restartStart" });
     RestartToUpdate()
       .then((res) => {
-        if (res?.cancelled) {
+        if (res?.canceled) {
           // User declined the ShouldQuit running-query or unsaved-tab guard;
           // stay ready so they can restart once their work finishes.
-          dispatch({ type: "restartCancelled" });
+          dispatch({ type: "restartCanceled" });
         }
       })
       .catch((err: unknown) => {

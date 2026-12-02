@@ -428,7 +428,7 @@ func (s *UpdaterService) RestartToUpdate() (updater.RestartResult, error) {
 
 	if s.app != nil && s.app.windowMgr != nil {
 		if !s.app.windowMgr.handleShouldQuit() {
-			return updater.RestartResult{Restarting: false, Cancelled: true}, nil
+			return updater.RestartResult{Restarting: false, Canceled: true}, nil
 		}
 	}
 
