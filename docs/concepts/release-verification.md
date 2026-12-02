@@ -45,7 +45,8 @@ All entries in `SHA256SUMS` and `SHA256SUMS.ed25519` are deterministically sorte
 ### Single release publisher vs dry-run workflow
 
 - **`.github/workflows/manual-release.yml` (sole release publisher):** runs `semantic-release` (`environment: release`), builds and signs all 6 targets, uploads binaries to the GitHub Release, GPG-signs `checksums.txt` (`checksums` job), and runs `release-verification` (`environment: release`) to sign and attach `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.ed25519`.
-- **`.github/workflows/build.yml` (dry-run only):** triggers exclusively on `workflow_dispatch`, uses read-only `permissions: contents: read`, never pushes to GitHub Releases, and never accesses `secrets.UPDATER_SIGNING_KEY` (it runs `scripts/sign_release.go sign -ephemeral` and uploads `SHA256SUMS.ephemeral.pub` as a workflow artifact). Keeping `build.yml` dry-run only eliminates the dual-publish race where a tag push from `manual-release.yml` could otherwise trigger a second concurrent build uploading non-byte-identical binaries and conflicting manifests to the same release.
+  - **Two-approval release cadence:** Because both `release` and `release-verification` declare `environment: release`, each release prompts required reviewers **twice** — first before `semantic-release` tags the release, and a second time after the 6 build matrix legs finish so `UPDATER_SIGNING_KEY` is released to sign `SHA256SUMS`. Per-target checksum fragments are retained for **14 days** (`retention-days: 14`) so waiting for the second approval or re-running `release-verification` never loses fragments.
+- **`.github/workflows/build.yml` (dry-run only):** triggers exclusively on `workflow_dispatch`, uses read-only `permissions: contents: read`, never pushes to GitHub Releases, and never accesses `secrets.UPDATER_SIGNING_KEY` (it runs `scripts/sign_release.go sign -ephemeral` and uploads `SHA256SUMS.ephemeral.pub` as a workflow artifact; Windows Azure Trusted Signing and Linux GPG signing remain unchanged from `main`). Keeping `build.yml` dry-run only eliminates the dual-publish race where a tag push from `manual-release.yml` could otherwise trigger a second concurrent build uploading non-byte-identical binaries and conflicting manifests to the same release.
 
 ### Two-stage verification pipeline
 
@@ -110,6 +111,8 @@ Because shipped clients pin the public key at build time (`updater.Config.Public
 ---
 
 ## Manual verification
+
+> **Public key availability:** The release Ed25519 public key (`updater.key.pub`) will be committed to the repository and pinned in the application binary in PR 2 of #463 (at which point CI can also verify against the reviewed in-repo file via `-expected-pub-file`). Unified `SHA256SUMS*` assets are published starting with the first release after `v0.10.1`; earlier releases ship Linux GPG `checksums.txt` only.
 
 ### Verify `SHA256SUMS` with OpenSSL 3 + `sha256sum` / `shasum`
 

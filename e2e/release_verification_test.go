@@ -65,12 +65,12 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 			assertOrdered(t, rel, wf, "Notarize and staple (macOS)", "Generate per-arch checksums (macOS)")
 		}
 
-		// Inspect the release-verification job section in isolation.
-		idx := strings.Index(wf, "\n  release-verification:\n")
-		if idx < 0 {
+		// Inspect the release-verification job section in isolation (bounded by
+		// the next top-level job key so future jobs added below cannot skew checks).
+		jobBlock, ok := extractYAMLJobBlock(wf, "release-verification")
+		if !ok {
 			t.Fatalf("%s missing top-level release-verification job", rel)
 		}
-		jobBlock := wf[idx:]
 
 		if strings.Contains(jobBlock, "cancelled()") { //nolint:misspell // GitHub Actions status function uses British spelling
 			t.Errorf("%s release-verification job must NOT override status with !cancelled() — it must fail closed unless all 6 build targets succeed", rel) //nolint:misspell // GitHub Actions status function uses British spelling
@@ -118,8 +118,52 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 			if !strings.Contains(jobBlock, "secrets.UPDATER_SIGNING_KEY") {
 				t.Errorf("%s release-verification job must reference secrets.UPDATER_SIGNING_KEY", rel)
 			}
+			// Checksum fragments must outlive the manual approval pause on
+			// `environment: release` (never expire after 1 day).
+			if strings.Contains(wf, "retention-days: 1\n") {
+				t.Errorf("%s must retain checksum fragments longer than 1 day so manual approval on `environment: release` cannot expire them", rel)
+			}
+			if strings.Count(wf, "retention-days: 14") < 3 {
+				t.Errorf("%s expected all 3 checksum fragment upload steps (macOS, Windows, Linux) to set retention-days: 14", rel)
+			}
 		}
 	}
+}
+
+// extractYAMLJobBlock returns the lines of a single top-level job under `jobs:`
+// (2-space indented key), stopping at the next 2-space indented sibling key or
+// 0-space indented top-level key.
+func extractYAMLJobBlock(wf, jobName string) (string, bool) {
+	lines := strings.Split(wf, "\n")
+	header := "  " + jobName + ":"
+	start := -1
+	for i, line := range lines {
+		if strings.TrimRight(line, " \t") == header {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return "", false
+	}
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		// Any 0-space top-level key or another 2-space job key ends the job block.
+		if !strings.HasPrefix(line, " ") {
+			end = i
+			break
+		}
+		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.HasSuffix(trimmed, ":") {
+			end = i
+			break
+		}
+	}
+	return strings.Join(lines[start:end], "\n"), true
 }
 
 func assertOrdered(t *testing.T, label, content, first, second string) {

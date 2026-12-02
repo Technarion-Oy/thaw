@@ -370,7 +370,9 @@ jobs:
         with:
           name: release-checksums-darwin-${{ matrix.arch }}
           path: build/bin/checksums-darwin-${{ matrix.arch }}.txt
-          retention-days: 1
+          # Retained for 14 days because release-verification pauses for manual
+          # approval on the `release` environment after the build matrix finishes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Rename Windows binaries
@@ -408,7 +410,7 @@ jobs:
         with:
           name: release-checksums-windows-${{ matrix.arch }}
           path: build/bin/checksums-windows-${{ matrix.arch }}.txt
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: error
 
       - name: Validate & rename Linux artifacts
@@ -453,7 +455,7 @@ jobs:
         with:
           name: linux-checksums-${{ matrix.arch }}
           path: build/bin/checksums-linux-${{ matrix.arch }}.txt
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: error
 
       # ── Attach binaries to GitHub Release ──────────────────────────────────
