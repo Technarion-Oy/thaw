@@ -39,9 +39,12 @@ env:
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
-  # Verifies the Wails app compiles and links (Go backend + embedded frontend).
-  # Builds linux/amd64 only — the self-hosted runners are Linux containers.
-  # Cross-platform release binaries are produced by build.yml / manual-release.yml.
+  # Verifies the Wails app compiles and links (Go backend + embedded frontend):
+  # native linux/amd64 build + .deb/.rpm packaging, plus pure-Go Windows
+  # cross-compilation (amd64 & arm64, matching build/windows/Taskfile.yml) so
+  # missing Windows go.sum entries or compile errors fail PRs instead of release
+  # builds. Cross-platform release binaries are produced by build.yml /
+  # manual-release.yml.
   #
   # The "Install base tools" + "Install system dependencies" + "Install Wails
   # CLI" steps below re-run on every build (~3-7 min total). These could be
@@ -108,6 +111,16 @@ jobs:
           wails3 task linux:create:rpm ARCH=amd64
           dpkg-deb -I build/bin/thaw-amd64.deb
           dpkg-deb -c build/bin/thaw-amd64.deb
+
+      # Windows builds use CGO_ENABLED=0 (see build/windows/Taskfile.yml), so we
+      # can compile-check both shipped Windows architectures right here in the
+      # Linux container and catch missing Windows-only go.sum entries or compile
+      # regressions on PRs before they reach manual-release.yml.
+      - name: Verify Windows cross-compilation (amd64 & arm64)
+        run: |
+          set -euo pipefail
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -buildvcs=false -o /dev/null .
+          GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -tags production -buildvcs=false -o /dev/null .
 
       # Runs here rather than in unit-tests.yml because this test needs the full
       # frontend toolchain: go + npm + an installed frontend/node_modules (all

@@ -179,7 +179,7 @@ gosec -exclude=G104,G115,G122,G201,G204,G301,G304,G306,G703 \
       -exclude-dir=frontend -exclude-dir=internal/integration ./...
 ```
 
-These also run in CI on every pull request and on pushes to `main` (plus a weekly cron). A Wails build check (`build-check.yml`) verifies the app compiles, links, and bundles on each PR and `main` push (`linux/amd64` with `THAW_FAST_BUILD=1`), and the real-app E2E smoke workflow (`e2e-smoke.yml`) launches the compiled binary under Xvfb/openbox to verify startup, native menu event delivery, live IPC round-trips, and window state restore on PRs and Wails bumps (plus a guard asserting release/signing workflows never compile with Wails's `mcp` tag). The Snowflake integration tests run weekly or on manual dispatch only. See `.github/workflows/`.
+These also run in CI on every pull request and on pushes to `main` (plus a weekly cron). A Wails build check (`build-check.yml`) verifies the app compiles, links, and bundles on each PR and `main` push (`linux/amd64` with `THAW_FAST_BUILD=1`, plus `windows/amd64` and `windows/arm64` cross-compilation checks), and the real-app E2E smoke workflow (`e2e-smoke.yml`) launches the compiled binary under Xvfb/openbox to verify startup, native menu event delivery, live IPC round-trips, and window state restore on PRs and Wails bumps (plus a guard asserting release/signing workflows never compile with Wails's `mcp` tag). The Snowflake integration tests run weekly or on manual dispatch only. See `.github/workflows/`.
 
 ### Dependency updates (Renovate)
 
