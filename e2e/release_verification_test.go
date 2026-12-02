@@ -19,8 +19,9 @@ import (
 )
 
 // TestReleaseVerificationWorkflowInvariants enforces the PR 1 security and
-// completeness invariants for unified SHA256SUMS + Ed25519 signing in both
-// build.yml and manual-release.yml (issue #463).
+// completeness invariants for unified SHA256SUMS + Ed25519 signing across
+// build.yml (dry-run only) and manual-release.yml (sole release publisher)
+// (issue #463).
 func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 	root := repoRoot(t)
 
@@ -45,6 +46,7 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 			"pattern: linux-checksums-*",
 			"go run scripts/sign_release.go sign",
 			"go run scripts/sign_release.go verify",
+			"-pub-file \"$RUNNER_TEMP/updater.key.pub\"",
 			"openssl pkeyutl -verify -pubin",
 			"release-verification/SHA256SUMS",
 			"release-verification/SHA256SUMS.sig",
@@ -79,37 +81,42 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 		if !strings.Contains(jobBlock, "cache: false") {
 			t.Errorf("%s release-verification setup-go must set cache: false to avoid Go cache poisoning in the signing job", rel)
 		}
-		if !strings.Contains(jobBlock, "contents: write") {
-			t.Errorf("%s release-verification job must declare explicit contents: write permission", rel)
-		}
 		for _, forbidden := range []string{"issues: write", "pull-requests: write", "packages: write", "id-token: write", "write-all"} {
 			if strings.Contains(jobBlock, forbidden) {
 				t.Errorf("%s release-verification job must not request oversized permission %q", rel, forbidden)
 			}
 		}
 
-		// In build.yml, production signing secret must only be wired on tag runs;
-		// non-tag workflow_dispatch runs must use -ephemeral.
 		if strings.HasSuffix(rel, "build.yml") {
+			// build.yml must stay dry-run only so it can never race with
+			// manual-release.yml on the same GitHub Release or touch production
+			// signing secrets.
+			for _, forbidden := range []string{
+				"tags:",
+				"softprops/action-gh-release",
+				"contents: write",
+				"secrets.UPDATER_SIGNING_KEY",
+			} {
+				if strings.Contains(wf, forbidden) {
+					t.Errorf("%s must remain dry-run only and must not contain %q", rel, forbidden)
+				}
+			}
 			if !strings.Contains(jobBlock, "-ephemeral") {
-				t.Errorf("%s release-verification must use -ephemeral on non-tag dry-run builds", rel)
+				t.Errorf("%s release-verification must use -ephemeral for dry-run builds", rel)
 			}
-			// Verify UPDATER_SIGNING_KEY appears only in the tag-gated step.
-			sigStepIdx := strings.Index(jobBlock, "Aggregate & Ed25519-sign SHA256SUMS (tag release)")
-			dryStepIdx := strings.Index(jobBlock, "Aggregate & Ed25519-sign SHA256SUMS (dry-run ephemeral key)")
-			if sigStepIdx < 0 || dryStepIdx < 0 || sigStepIdx >= dryStepIdx {
-				t.Fatalf("%s release-verification missing distinct tag vs dry-run signing steps", rel)
+		} else {
+			// manual-release.yml is the sole release publisher; its signing job
+			// must be gated by the protected `release` environment so
+			// UPDATER_SIGNING_KEY is stored as an environment secret (not a
+			// repository secret readable by arbitrary branches).
+			if !strings.Contains(jobBlock, "environment: release") {
+				t.Errorf("%s release-verification job must declare `environment: release`", rel)
 			}
-			tagStep := jobBlock[sigStepIdx:dryStepIdx]
-			if !strings.Contains(tagStep, "if: github.ref_type == 'tag'") {
-				t.Errorf("%s tag signing step must be gated by if: github.ref_type == 'tag'", rel)
+			if !strings.Contains(jobBlock, "contents: write") {
+				t.Errorf("%s release-verification job must declare explicit contents: write permission", rel)
 			}
-			if !strings.Contains(tagStep, "secrets.UPDATER_SIGNING_KEY") {
-				t.Errorf("%s tag signing step must reference secrets.UPDATER_SIGNING_KEY", rel)
-			}
-			restAfterDry := jobBlock[dryStepIdx:]
-			if strings.Contains(restAfterDry, "secrets.UPDATER_SIGNING_KEY") {
-				t.Errorf("%s must not expose secrets.UPDATER_SIGNING_KEY outside the tag-gated signing step", rel)
+			if !strings.Contains(jobBlock, "secrets.UPDATER_SIGNING_KEY") {
+				t.Errorf("%s release-verification job must reference secrets.UPDATER_SIGNING_KEY", rel)
 			}
 		}
 	}
@@ -211,18 +218,8 @@ func runSignReleaseScript(t *testing.T, root string, extraEnv []string, args ...
 	return string(out), err
 }
 
-// TestSignReleaseEndToEndAndWailsUpdaterCompat exercises scripts/sign_release.go
-// across all supported key encodings (PKCS#8 PEM, base64 PEM, base64 raw 64B,
-// base64 32B seed, and ephemeral dry-run), checks expected-public-key pinning,
-// verifies against artifact files on disk, and confirms every generated
-// signature matches Wails v3 pkg/updater's raw-digest Ed25519 verifier.
-func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go binary not found on PATH")
-	}
-	root := repoRoot(t)
-	fix := buildReleaseFixture(t, "1.2.3")
-
+func generateTestEd25519PEM(t *testing.T) (ed25519.PublicKey, []byte, []byte) {
+	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -237,19 +234,30 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 		t.Fatal(err)
 	}
 	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
+	return pub, privPEM, pubPEM
+}
 
-	keyVariants := []struct {
+// TestSignReleaseEndToEndAndWailsUpdaterCompat exercises scripts/sign_release.go
+// with PKCS#8 PEM keys (as generated by `wails3 updater genkey`), expected
+// public-key pinning (both PKIX PEM and raw 32-byte base64), `-check-files`,
+// `-ephemeral` dry-run mode, and confirms every generated signature matches
+// Wails v3 pkg/updater's raw-digest Ed25519 verifier.
+func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go binary not found on PATH")
+	}
+	root := repoRoot(t)
+	fix := buildReleaseFixture(t, "1.2.3")
+	pub, privPEM, pubPEM := generateTestEd25519PEM(t)
+
+	for _, expPub := range []struct {
 		name  string
 		value string
 	}{
-		{"pkcs8-pem", string(privPEM)},
-		{"base64-pkcs8-pem", base64.StdEncoding.EncodeToString(privPEM)},
-		{"base64-raw-64b", base64.StdEncoding.EncodeToString(priv)},
-		{"base64-seed-32b", base64.StdEncoding.EncodeToString(priv.Seed())},
-	}
-
-	for _, kv := range keyVariants {
-		t.Run(kv.name, func(t *testing.T) {
+		{"pkix-pem", string(pubPEM)},
+		{"raw-base64", base64.StdEncoding.EncodeToString(pub)},
+	} {
+		t.Run("sign-and-verify-"+expPub.name, func(t *testing.T) {
 			outDir := t.TempDir()
 			pubOut := filepath.Join(outDir, "derived.pub")
 
@@ -257,8 +265,8 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 				t,
 				root,
 				[]string{
-					"UPDATER_SIGNING_KEY=" + kv.value,
-					"UPDATER_PUBLIC_KEY=" + base64.StdEncoding.EncodeToString(pub),
+					"UPDATER_SIGNING_KEY=" + string(privPEM),
+					"UPDATER_PUBLIC_KEY=" + expPub.value,
 				},
 				"sign",
 				"-version", fix.version,
@@ -269,19 +277,28 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 				"-out-pub", pubOut,
 			)
 			if err != nil {
-				t.Fatalf("sign (%s) failed: %v\n%s", kv.name, err, out)
+				t.Fatalf("sign (%s) failed: %v\n%s", expPub.name, err, out)
 			}
 
-			// Verify with derived PEM public key.
-			out, err = runSignReleaseScript(
+			// Verify via -pub-file and via -pub-env.
+			if out, err := runSignReleaseScript(
 				t, root, nil,
 				"verify",
 				"-version", fix.version,
 				"-dir", outDir,
-				"-pub", pubOut,
-			)
-			if err != nil {
-				t.Fatalf("verify (%s) failed: %v\n%s", kv.name, err, out)
+				"-pub-file", pubOut,
+			); err != nil {
+				t.Fatalf("verify -pub-file (%s) failed: %v\n%s", expPub.name, err, out)
+			}
+			if out, err := runSignReleaseScript(
+				t, root,
+				[]string{"VERIFY_PUB=" + expPub.value},
+				"verify",
+				"-version", fix.version,
+				"-dir", outDir,
+				"-pub-env", "VERIFY_PUB",
+			); err != nil {
+				t.Fatalf("verify -pub-env (%s) failed: %v\n%s", expPub.name, err, out)
 			}
 
 			// Verify SHA256SUMS + SHA256SUMS.sig + SHA256SUMS.ed25519 directly
@@ -325,7 +342,6 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 	}
 
 	t.Run("check-files-on-disk", func(t *testing.T) {
-		// Copy signed verification files alongside the dummy artifacts and run -check-files.
 		pubPath := filepath.Join(t.TempDir(), "updater.key.pub")
 		if err := os.WriteFile(pubPath, pubPEM, 0o644); err != nil {
 			t.Fatal(err)
@@ -347,7 +363,7 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 			"verify",
 			"-version", fix.version,
 			"-dir", fix.artifactsDir,
-			"-pub", pubPath,
+			"-pub-file", pubPath,
 			"-check-files",
 		)
 		if err != nil {
@@ -376,7 +392,7 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 			"verify",
 			"-version", dryFix.version,
 			"-dir", outDir,
-			"-pub", pubOut,
+			"-pub-file", pubOut,
 		)
 		if err != nil {
 			t.Fatalf("ephemeral verify failed: %v\n%s", err, out)
@@ -385,23 +401,16 @@ func TestSignReleaseEndToEndAndWailsUpdaterCompat(t *testing.T) {
 }
 
 // TestSignReleaseTamperResistanceAndFailClosed proves that missing secrets,
-// mismatched public keys, missing/extra/spoofed matrix fragments, and tampered
-// signatures or manifests all fail closed.
+// non-PEM keys, mismatched public keys, missing/extra/spoofed matrix fragments,
+// and tampered signatures or manifests all fail closed.
 func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go binary not found on PATH")
 	}
 	root := repoRoot(t)
 
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	privB64 := base64.StdEncoding.EncodeToString(priv)
+	_, privPEM, _ := generateTestEd25519PEM(t)
+	otherPub, _, _ := generateTestEd25519PEM(t)
 	otherPubB64 := base64.StdEncoding.EncodeToString(otherPub)
 
 	t.Run("empty-signing-key-fails-closed", func(t *testing.T) {
@@ -420,12 +429,28 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("non-pem-signing-key-fails-closed", func(t *testing.T) {
+		fix := buildReleaseFixture(t, "1.2.3")
+		out, err := runSignReleaseScript(
+			t, root,
+			[]string{"UPDATER_SIGNING_KEY=not-a-pem-key"},
+			"sign",
+			"-version", fix.version,
+			"-fragments-dir", fix.fragmentsDir,
+			"-out-dir", t.TempDir(),
+			"-key-env", "UPDATER_SIGNING_KEY",
+		)
+		if err == nil {
+			t.Fatalf("expected failure with non-PEM UPDATER_SIGNING_KEY, got success:\n%s", out)
+		}
+	})
+
 	t.Run("mismatched-expected-public-key-fails-closed", func(t *testing.T) {
 		fix := buildReleaseFixture(t, "1.2.3")
 		out, err := runSignReleaseScript(
 			t, root,
 			[]string{
-				"UPDATER_SIGNING_KEY=" + privB64,
+				"UPDATER_SIGNING_KEY=" + string(privPEM),
 				"UPDATER_PUBLIC_KEY=" + otherPubB64,
 			},
 			"sign",
@@ -460,7 +485,6 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 
 	t.Run("cross-target-spoof-fails-closed", func(t *testing.T) {
 		fix := buildReleaseFixture(t, "1.2.3")
-		// Inject a darwin entry into linux-amd64 fragment.
 		linuxPath := filepath.Join(fix.fragmentsDir, "checksums-linux-amd64.txt")
 		orig := readFileString(t, linuxPath)
 		spoofed := orig + strings.Repeat("0", 64) + "  thaw-1.2.3-darwin-arm64.zip\n"
@@ -486,7 +510,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		pubOut := filepath.Join(outDir, "pub.pem")
 		if out, err := runSignReleaseScript(
 			t, root,
-			[]string{"UPDATER_SIGNING_KEY=" + privB64},
+			[]string{"UPDATER_SIGNING_KEY=" + string(privPEM)},
 			"sign",
 			"-version", fix.version,
 			"-fragments-dir", fix.fragmentsDir,
@@ -499,13 +523,14 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 
 		// 1. Wrong public key must fail verify.
 		if out, err := runSignReleaseScript(
-			t, root, nil,
-			"verify", "-version", fix.version, "-dir", outDir, "-pub", otherPubB64,
+			t, root,
+			[]string{"WRONG_PUB=" + otherPubB64},
+			"verify", "-version", fix.version, "-dir", outDir, "-pub-env", "WRONG_PUB",
 		); err == nil {
 			t.Fatalf("expected verify to fail with wrong public key, got success:\n%s", out)
 		}
 
-		// 2. Flip 1 byte in SHA256SUMS.ed25519 (swap first two signatures) must fail.
+		// 2. Swapping two per-artifact signatures in SHA256SUMS.ed25519 must fail.
 		edPath := filepath.Join(outDir, "SHA256SUMS.ed25519")
 		origEd := readFileString(t, edPath)
 		lines := strings.Split(strings.TrimSpace(origEd), "\n")
@@ -518,7 +543,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		}
 		if out, err := runSignReleaseScript(
 			t, root, nil,
-			"verify", "-version", fix.version, "-dir", outDir, "-pub", pubOut,
+			"verify", "-version", fix.version, "-dir", outDir, "-pub-file", pubOut,
 		); err == nil {
 			t.Fatalf("expected verify to reject swapped per-artifact Ed25519 signatures, got success:\n%s", out)
 		}
@@ -539,7 +564,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		}
 		if out, err := runSignReleaseScript(
 			t, root, nil,
-			"verify", "-version", fix.version, "-dir", outDir, "-pub", pubOut,
+			"verify", "-version", fix.version, "-dir", outDir, "-pub-file", pubOut,
 		); err == nil {
 			t.Fatalf("expected verify to reject tampered SHA256SUMS.sig, got success:\n%s", out)
 		}
@@ -559,7 +584,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		}
 		if out, err := runSignReleaseScript(
 			t, root, nil,
-			"verify", "-version", fix.version, "-dir", outDir, "-pub", pubOut,
+			"verify", "-version", fix.version, "-dir", outDir, "-pub-file", pubOut,
 		); err == nil {
 			t.Fatalf("expected verify to reject tampered SHA256SUMS, got success:\n%s", out)
 		}
@@ -569,7 +594,6 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		fix := buildReleaseFixture(t, "1.2.3")
 		linuxPath := filepath.Join(fix.fragmentsDir, "checksums-linux-arm64.txt")
 		lines := strings.Split(strings.TrimSpace(readFileString(t, linuxPath)), "\n")
-		// Drop the last asset (.rpm).
 		if err := os.WriteFile(linuxPath, []byte(strings.Join(lines[:len(lines)-1], "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -611,7 +635,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		pubOut := filepath.Join(t.TempDir(), "pub.pem")
 		if out, err := runSignReleaseScript(
 			t, root,
-			[]string{"UPDATER_SIGNING_KEY=" + privB64},
+			[]string{"UPDATER_SIGNING_KEY=" + string(privPEM)},
 			"sign",
 			"-version", fix.version,
 			"-fragments-dir", fix.fragmentsDir,
@@ -621,7 +645,6 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 		); err != nil {
 			t.Fatalf("sign failed: %v\n%s", err, out)
 		}
-		// Corrupt one release binary on disk.
 		victim := filepath.Join(fix.artifactsDir, "thaw-1.2.3-darwin-arm64.zip")
 		if err := os.WriteFile(victim, []byte("corrupted-payload"), 0o644); err != nil {
 			t.Fatal(err)
@@ -631,7 +654,7 @@ func TestSignReleaseTamperResistanceAndFailClosed(t *testing.T) {
 			"verify",
 			"-version", fix.version,
 			"-dir", fix.artifactsDir,
-			"-pub", pubOut,
+			"-pub-file", pubOut,
 			"-check-files",
 		); err == nil {
 			t.Fatalf("expected verify -check-files to reject corrupted artifact, got success:\n%s", out)

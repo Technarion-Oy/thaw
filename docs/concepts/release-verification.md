@@ -6,21 +6,21 @@ Thaw publishes cryptographically signed SHA-256 verification manifests for every
 
 ## Published verification artifacts
 
-Every release attaches two complementary verification sets:
+Every GitHub Release (published exclusively by `.github/workflows/manual-release.yml`) attaches two complementary verification sets:
 
 | File | Scope | Signing scheme | Consumers |
 |------|-------|----------------|-----------|
 | `SHA256SUMS` | All 14 release assets across all 6 platform/arch targets | — | Wails v3 `providers/github` (`ChecksumAsset: "SHA256SUMS"`), `sha256sum -c`, `shasum -a 256 -c` |
-| `SHA256SUMS.sig` | Exact bytes of `SHA256SUMS` | Raw 64-byte detached Ed25519 signature | Authenticates the manifest and filename-to-digest bindings (`crypto/ed25519`, OpenSSL 3 `pkeyutl -verify -rawin`) |
-| `SHA256SUMS.ed25519` | Each of the 14 assets individually (`<base64-sig>  <filename>`) | Raw Ed25519 over each asset's raw 32-byte SHA-256 digest | Wails v3 `pkg/updater` fail-closed `ed25519Verifier` with build-time pinned `updater.Config.PublicKey` |
+| `SHA256SUMS.sig` | Exact bytes of `SHA256SUMS` | Raw 64-byte detached Ed25519 signature | Thaw's PR 2 signing-aware provider wrapper (verifies manifest authenticity before trusting any entry); manual verification via OpenSSL 3 `pkeyutl -verify -rawin` or `scripts/sign_release.go verify` |
+| `SHA256SUMS.ed25519` | Each of the 14 assets individually (`<base64-sig>  <filename>`) | Raw Ed25519 over each asset's raw 32-byte SHA-256 digest | Thaw's PR 2 signing-aware provider wrapper (populates `Release.Verification.Signature` + `SignatureAlgo: "ed25519"` for Wails v3 `pkg/updater`'s fail-closed `ed25519Verifier` + pinned `updater.Config.PublicKey`) |
 | `checksums.txt` + `checksums.txt.sig` | All 8 Linux assets (`amd64` + `arm64`) | Armored detached GPG (`releases@technarion.com`) | Preserved for backwards compatibility with existing Linux manual verification scripts |
 
 ### Covered release matrix (6 targets, 14 assets)
 
-Checksums are computed strictly **after** platform code signing, notarization/stapling, and packaging so every digest covers the exact shipped bytes:
+In `.github/workflows/manual-release.yml` (production releases), checksums are computed strictly **after** platform code signing, notarization/stapling, and packaging so every digest covers the exact shipped bytes (in `.github/workflows/build.yml` dry-run builds, macOS `.app` bundles are ad-hoc signed only and never published to GitHub Releases):
 
-| Target | Runner | Assets in `SHA256SUMS` | Computed after |
-|--------|--------|------------------------|----------------|
+| Target | Runner | Assets in `SHA256SUMS` | Computed after (`manual-release.yml`) |
+|--------|--------|------------------------|---------------------------------------|
 | `darwin/arm64` | `macos-latest` | `thaw-<V>-darwin-arm64.zip` | Developer ID `codesign` + `notarytool` + `stapler` + `ditto` |
 | `darwin/amd64` | `macos-15-large` | `thaw-<V>-darwin-amd64.zip` | Developer ID `codesign` + `notarytool` + `stapler` + `ditto` |
 | `windows/amd64` | `windows-latest` | `thaw-<V>-windows-amd64-installer.exe`, `thaw-<V>-windows-amd64-portable.exe` | Azure Trusted Signing of `thaw.exe`, NSIS packaging, and Azure Trusted Signing of installer |
@@ -30,17 +30,24 @@ Checksums are computed strictly **after** platform code signing, notarization/st
 
 All entries in `SHA256SUMS` and `SHA256SUMS.ed25519` are deterministically sorted by ASCII filename (`LC_ALL=C`) with LF line endings and two-space field separators (`<value>  <filename>`).
 
-### Why both `SHA256SUMS.sig` and `SHA256SUMS.ed25519` exist
+### Why both `SHA256SUMS.sig` and `SHA256SUMS.ed25519` exist (and how PR 2 consumes them)
 
-1. **Native Wails v3 fail-closed enforcement:** When `updater.Config.PublicKey` is pinned in the application binary, Wails v3's `pkg/updater/verify.go` (`ed25519Verifier`) enforces fail-closed verification of `ed25519.Verify(pub, computedSHA256Digest, rel.Verification.Signature)`. `SHA256SUMS.ed25519` provides the exact per-asset signature over each asset's raw 32-byte SHA-256 digest without cluttering the GitHub Release page with 14 separate `.sig` files (and Wails's `github.DefaultAssetMatcher` automatically skips any `SHA256SUMS.*` sidecar).
-2. **Manifest & filename-binding authenticity:** Signing only raw binary digests cannot by itself prevent a compromised release host from swapping a legitimately signed artifact across architectures or versions. `SHA256SUMS.sig` signs the full `SHA256SUMS` manifest (which embeds the versioned, platform/arch-qualified filename next to every digest). Verifying `SHA256SUMS.sig` before trusting any line in `SHA256SUMS` binds each filename to its exact digest.
+1. **Stock `providers/github` limitation in Wails v3.1.0:** Wails v3.1.0's built-in `pkg/updater/providers/github` only populates `Release.Verification.Digest` from `ChecksumAsset` (`SHA256SUMS`); it does **not** fetch signatures or populate `Release.Verification.Signature`. When `updater.Config.PublicKey` is pinned, Wails's `runVerification` fails closed and rejects any release without a `Signature`.
+2. **Thaw's signing-aware provider wrapper (PR 2):** `SHA256SUMS.ed25519` is Thaw's own compact sidecar format whose cryptographic primitive (`ed25519.Sign(priv, sha256Digest)`) directly matches Wails v3's `ed25519Verifier` (`ed25519.Verify(pub, computedSHA256Digest, sig)`), while keeping the GitHub Release asset list clean (and Wails's `github.DefaultAssetMatcher` automatically ignores all `SHA256SUMS.*` files). PR 2 must wrap `providers/github` so that during `Check`:
+   - It fetches `SHA256SUMS` and `SHA256SUMS.sig` and **verifies `SHA256SUMS.sig` under the pinned public key before trusting any line in `SHA256SUMS`**. Because per-asset signatures cover only the raw 32-byte digest, verifying `SHA256SUMS.sig` first is essential to bind every versioned, platform/arch-qualified filename to its digest and prevent cross-architecture or older-release replay swaps.
+   - It populates `Release.Verification` with the verified asset's `Digest` (`"sha256"`) and `Signature` (`"ed25519"`) from `SHA256SUMS.ed25519`, allowing Wails v3's own `runVerification` + fail-closed `updater.Config.PublicKey` to verify the streaming download bytes natively before installation.
 3. **Domain separation:** `SHA256SUMS` is always a multi-line ASCII manifest (~1.3 KB), whereas per-asset digest signatures sign strictly 32-byte SHA-256 digests, preventing cross-context signature reuse.
 
 ---
 
 ## CI pipeline architecture & security invariants
 
-Both `.github/workflows/build.yml` and `.github/workflows/manual-release.yml` follow the same two-stage pipeline:
+### Single release publisher vs dry-run workflow
+
+- **`.github/workflows/manual-release.yml` (sole release publisher):** runs `semantic-release` (`environment: release`), builds and signs all 6 targets, uploads binaries to the GitHub Release, GPG-signs `checksums.txt` (`checksums` job), and runs `release-verification` (`environment: release`) to sign and attach `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.ed25519`.
+- **`.github/workflows/build.yml` (dry-run only):** triggers exclusively on `workflow_dispatch`, uses read-only `permissions: contents: read`, never pushes to GitHub Releases, and never accesses `secrets.UPDATER_SIGNING_KEY` (it runs `scripts/sign_release.go sign -ephemeral` and uploads `SHA256SUMS.ephemeral.pub` as a workflow artifact). Keeping `build.yml` dry-run only eliminates the dual-publish race where a tag push from `manual-release.yml` could otherwise trigger a second concurrent build uploading non-byte-identical binaries and conflicting manifests to the same release.
+
+### Two-stage verification pipeline
 
 1. **Per-target fragment upload (inside `build`):**
    - macOS legs upload `release-checksums-darwin-<arch>` (`checksums-darwin-<arch>.txt` via `shasum -a 256`).
@@ -50,13 +57,13 @@ Both `.github/workflows/build.yml` and `.github/workflows/manual-release.yml` fo
    - **`checksums` (Linux GPG, unchanged):** runs with `if: ${{ !cancelled() }}` so an unrelated macOS/Windows failure never drops GPG-signed Linux checksums (`checksums.txt` + `checksums.txt.sig`). Only receives `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE`.
    - **`release-verification` (unified `SHA256SUMS` + Ed25519):**
      - **Strict completeness gate:** depends on `build` with **no** `!cancelled()` override — if any of the 6 platform/arch legs fails, no incomplete `SHA256SUMS` is ever signed or attached.
-     - **Least-privilege permissions:** declares only `permissions: contents: write` and sets `persist-credentials: false` on checkout.
+     - **Environment-scoped signing secret:** in `manual-release.yml`, `release-verification` declares `environment: release`, ensuring `UPDATER_SIGNING_KEY` is stored as a protected environment secret rather than a repository secret accessible from unreviewed branches.
+     - **Least-privilege permissions:** `manual-release.yml` declares only `permissions: contents: write` on `release-verification` (and `build.yml` stays `contents: read` throughout); checkout sets `persist-credentials: false`.
      - **Zero third-party signing dependencies:** `scripts/sign_release.go` uses only the Go standard library (`crypto/ed25519`, `crypto/x509`, `crypto/sha256`, `encoding/pem`), and `actions/setup-go` sets `cache: false` so untrusted Go module caches are never restored into the signing job.
      - **Cross-target tamper resistance:** `scripts/sign_release.go` reads only the 6 named fragment files and asserts each fragment contributes **exactly** its own platform/arch assets (preventing one matrix runner from injecting or spoofing another runner's checksum) and that all 14 assets are present with valid lowercase 64-hex digests and zero duplicates.
-     - **Dual verification before publish:** `scripts/sign_release.go sign` self-verifies all 3 output files from disk, followed by an independent `scripts/sign_release.go verify` pass and an OpenSSL 3 cross-check (`openssl pkeyutl -verify -pubin -rawin`).
-     - **Dry-run secret isolation:** on non-tag `workflow_dispatch` runs of `build.yml`, `secrets.UPDATER_SIGNING_KEY` is never referenced or injected; the job runs `scripts/sign_release.go sign -ephemeral` with an in-memory throwaway keypair and attaches `SHA256SUMS.ephemeral.pub` alongside the workflow artifact so dry-run builds exercise the full pipeline without risking production signatures over unreviewed branch code.
+     - **Dual verification before publish:** `scripts/sign_release.go sign` self-verifies all 3 output files from disk, followed by an independent `scripts/sign_release.go verify -pub-file ...` pass and an OpenSSL 3 cross-check (`openssl pkeyutl -verify -pubin -rawin`).
 
-Guard tests in `e2e/release_verification_test.go` (run on every `go test ./...`) enforce these workflow invariants and test `scripts/sign_release.go` against missing secrets, key mismatches, missing/spoofed fragments, and tampered manifests/signatures.
+Guard tests in `e2e/release_verification_test.go` (run on every `go test ./...`) enforce these workflow invariants (including single-publisher isolation and `environment: release` scoping) and test `scripts/sign_release.go` against missing secrets, non-PEM keys, key mismatches, missing/spoofed fragments, and tampered manifests/signatures.
 
 ---
 
@@ -74,20 +81,19 @@ This creates:
 - `updater.key` (`0600`, PKCS#8 PEM) — **private signing key**. Never commit this file to git. Back it up immediately in the organization's hardware-backed password manager / secret vault (losing it prevents shipped apps from auto-updating).
 - `updater.key.pub` (PKIX PEM) — **public verification key**. Safe to publish and pin inside Thaw's binary (`updater.Config.PublicKey`).
 
-### 2. Configure GitHub Actions secrets & variables
+### 2. Configure GitHub Actions `release` environment secrets & variables
 
-In **Repository → Settings → Secrets and variables → Actions**:
+In **Repository → Settings → Environments → `release`** (NOT repository-wide secrets — a repository secret can be read by any branch workflow in the repo):
 
-| Kind | Name | Value | Required |
-|------|------|-------|----------|
-| Secret | `UPDATER_SIGNING_KEY` | Contents of `updater.key` (PKCS#8 PEM, or base64-encoded PKCS#8 PEM / raw 64-byte Ed25519 private key / 32-byte seed) | **Yes** for tag / release builds (job fails closed if unset) |
-| Variable | `UPDATER_PUBLIC_KEY` | Contents of `updater.key.pub` (PKIX PEM) or raw 32-byte base64 public key | Recommended — when set, `scripts/sign_release.go` refuses to sign unless `UPDATER_SIGNING_KEY` derives this exact public key |
+| Scope | Kind | Name | Value | Required |
+|-------|------|------|-------|----------|
+| Environment `release` | Secret | `UPDATER_SIGNING_KEY` | Raw PKCS#8 PEM contents of `updater.key` (`-----BEGIN PRIVATE KEY-----...`) | **Yes** before the next release dispatch (job fails closed if unset) |
+| Environment `release` (or Repository) | Variable | `UPDATER_PUBLIC_KEY` | PKIX PEM contents of `updater.key.pub` or raw 32-byte base64 public key | Recommended — when set, `scripts/sign_release.go` refuses to sign unless `UPDATER_SIGNING_KEY` derives this exact public key |
 
 ### 3. Protect signing access
 
-- **Release environment approval:** Keep `Required reviewers` (repo admins) enabled on the `release` environment in `manual-release.yml` so every release dispatch requires explicit approval.
-- **Tag protection ruleset:** Configure a GitHub repository tag ruleset protecting `v*` tags so only maintainers and the release GitHub App (`manual-release.yml`) can create or push `v*` tags. Because `build.yml` gates `secrets.UPDATER_SIGNING_KEY` behind `if: github.ref_type == 'tag'`, protecting `v*` tags prevents unreviewed branches from ever invoking the production signing key.
-- **Never share keys across environments:** Use `build.yml` `workflow_dispatch` (which automatically uses `-ephemeral`) for branch dry-runs.
+- **Protected `release` environment:** Keep **Required reviewers** (repo admins) and **Deployment branches and tags** (restricted to `main` / `v*` tags) configured on the `release` environment so unreviewed branches can never obtain `UPDATER_SIGNING_KEY`.
+- **Never share keys across environments:** Use `build.yml` (`workflow_dispatch`, which only runs `-ephemeral`) for branch dry-runs.
 
 ### 4. Key rotation & compromise response
 
@@ -96,9 +102,9 @@ Because shipped clients pin the public key at build time (`updater.Config.Public
 - **Planned rotation:**
   1. Generate a new Ed25519 keypair (`updater-v2.key` / `updater-v2.key.pub`).
   2. Ship a transition release signed by the **old** key that embeds the **new** public key (or supports both keys in a transition window if needed) so existing users upgrade cleanly onto the new trust root.
-  3. Update `UPDATER_SIGNING_KEY` and `UPDATER_PUBLIC_KEY` in GitHub Actions once the transition release is published.
+  3. Update `UPDATER_SIGNING_KEY` and `UPDATER_PUBLIC_KEY` on the `release` environment once the transition release is published.
 - **Suspected private key compromise:**
-  1. Immediately revoke/replace `UPDATER_SIGNING_KEY` in GitHub Actions and audit recent releases/tags.
+  1. Immediately revoke/replace `UPDATER_SIGNING_KEY` on the `release` environment and audit recent releases/tags.
   2. Replace the pinned public key in source (`main`), publish a security advisory instructing users to download the new release manually from GitHub Releases, and sign all subsequent releases with the new key.
 
 ---
@@ -130,7 +136,7 @@ shasum -a 256 --ignore-missing -c SHA256SUMS
 go run scripts/sign_release.go verify \
   -version <version> \
   -dir <download-dir> \
-  -pub updater.key.pub \
+  -pub-file updater.key.pub \
   -check-files
 ```
 

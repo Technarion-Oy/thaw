@@ -32,7 +32,7 @@
 //	go run scripts/sign_release.go verify \
 //	  -version 1.2.3 \
 //	  -dir release-verification \
-//	  -pub /tmp/updater.key.pub
+//	  -pub-file /tmp/updater.key.pub
 package main
 
 import (
@@ -155,11 +155,11 @@ func runSign(args []string) error {
 	version := fs.String("version", "", "release version string (e.g. 1.2.3)")
 	fragmentsDir := fs.String("fragments-dir", "", "directory containing per-target checksum fragments")
 	outDir := fs.String("out-dir", ".", "output directory for SHA256SUMS, SHA256SUMS.sig, and SHA256SUMS.ed25519")
-	keyEnv := fs.String("key-env", "UPDATER_SIGNING_KEY", "environment variable holding the Ed25519 private key")
-	keyFile := fs.String("key-file", "", "path to an Ed25519 private key file (overrides -key-env)")
+	keyEnv := fs.String("key-env", "UPDATER_SIGNING_KEY", "environment variable holding the PKCS#8 PEM Ed25519 private key")
+	keyFile := fs.String("key-file", "", "path to a PKCS#8 PEM Ed25519 private key file (overrides -key-env)")
 	ephemeral := fs.Bool("ephemeral", false, "generate an ephemeral in-memory Ed25519 keypair (dry-run only)")
-	expectedPub := fs.String("expected-pub", "", "optional expected Ed25519 public key (file path, PEM, or base64)")
-	expectedPubEnv := fs.String("expected-pub-env", "", "optional env var holding expected Ed25519 public key")
+	expectedPubFile := fs.String("expected-pub-file", "", "optional path to expected Ed25519 public key file (PKIX PEM or base64)")
+	expectedPubEnv := fs.String("expected-pub-env", "", "optional env var holding expected Ed25519 public key value (PKIX PEM or base64)")
 	outPub := fs.String("out-pub", "", "optional path to write the derived PKIX PEM public key")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -173,6 +173,9 @@ func runSign(args []string) error {
 	}
 	if *ephemeral && *keyFile != "" {
 		return errors.New("-ephemeral and -key-file are mutually exclusive")
+	}
+	if strings.TrimSpace(*expectedPubFile) != "" && strings.TrimSpace(*expectedPubEnv) != "" {
+		return errors.New("-expected-pub-file and -expected-pub-env are mutually exclusive")
 	}
 
 	entries, err := loadAndValidateFragments(*fragmentsDir, *version)
@@ -190,18 +193,12 @@ func runSign(args []string) error {
 	}
 
 	if !*ephemeral {
-		expRaw := strings.TrimSpace(*expectedPub)
-		if expRaw == "" && strings.TrimSpace(*expectedPubEnv) != "" {
-			expRaw = strings.TrimSpace(os.Getenv(*expectedPubEnv))
+		expPub, hasExpected, err := resolveOptionalPublicKey(*expectedPubFile, *expectedPubEnv)
+		if err != nil {
+			return fmt.Errorf("parse expected public key: %w", err)
 		}
-		if expRaw != "" {
-			expPub, err := parseEd25519PublicKey(expRaw)
-			if err != nil {
-				return fmt.Errorf("parse expected public key: %w", err)
-			}
-			if !bytes.Equal(pub, expPub) {
-				return errors.New("signing private key does not match expected public key")
-			}
+		if hasExpected && !bytes.Equal(pub, expPub) {
+			return errors.New("signing private key does not match expected public key")
 		}
 	}
 
@@ -261,24 +258,23 @@ func runSign(args []string) error {
 func runVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	dir := fs.String("dir", ".", "directory containing SHA256SUMS, SHA256SUMS.sig, and SHA256SUMS.ed25519")
-	pubFlag := fs.String("pub", "", "Ed25519 public key (file path, PKIX PEM, or base64)")
-	pubEnv := fs.String("pub-env", "", "environment variable holding the Ed25519 public key")
+	pubFile := fs.String("pub-file", "", "path to an Ed25519 public key file (PKIX PEM or base64)")
+	pubEnv := fs.String("pub-env", "", "environment variable holding the Ed25519 public key value (PKIX PEM or base64)")
 	version := fs.String("version", "", "optional release version to enforce full 14-asset completeness")
 	checkFiles := fs.Bool("check-files", false, "also hash and verify all listed release artifact files in -dir")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	pubSpec := strings.TrimSpace(*pubFlag)
-	if pubSpec == "" && strings.TrimSpace(*pubEnv) != "" {
-		pubSpec = strings.TrimSpace(os.Getenv(*pubEnv))
+	if strings.TrimSpace(*pubFile) != "" && strings.TrimSpace(*pubEnv) != "" {
+		return errors.New("-pub-file and -pub-env are mutually exclusive")
 	}
-	if pubSpec == "" {
-		return errors.New("public key is required via -pub or -pub-env")
-	}
-	pub, err := parseEd25519PublicKey(pubSpec)
+	pub, hasPub, err := resolveOptionalPublicKey(*pubFile, *pubEnv)
 	if err != nil {
 		return err
+	}
+	if !hasPub {
+		return errors.New("public key is required via -pub-file or -pub-env")
 	}
 	if *version != "" {
 		if err := validateVersion(*version); err != nil {
@@ -609,95 +605,66 @@ func resolvePrivateKey(ephemeral bool, keyFile, keyEnv string) (ed25519.PrivateK
 }
 
 func parseEd25519PrivateKey(raw []byte) (ed25519.PrivateKey, error) {
-	if priv, ok, err := tryParsePKCS8PrivateKey(raw); ok || err != nil {
-		return priv, err
-	}
-
-	// Support base64-encoded PKCS#8 PEM/DER, raw 64-byte private key, or 32-byte seed
-	// (matching Wails v3 `wails3 updater genkey` and common GitHub Actions secret encodings).
-	trimmed := strings.TrimSpace(string(raw))
-	decoded, err := base64.StdEncoding.DecodeString(trimmed)
-	if err == nil {
-		if priv, ok, perr := tryParsePKCS8PrivateKey(decoded); ok || perr != nil {
-			return priv, perr
-		}
-		switch len(decoded) {
-		case ed25519.PrivateKeySize:
-			return ed25519.PrivateKey(decoded), nil
-		case ed25519.SeedSize:
-			return ed25519.NewKeyFromSeed(decoded), nil
-		}
-		if keyAny, perr := x509.ParsePKCS8PrivateKey(decoded); perr == nil {
-			priv, ok := keyAny.(ed25519.PrivateKey)
-			if !ok {
-				return nil, fmt.Errorf("private key holds %T; expected Ed25519", keyAny)
-			}
-			return priv, nil
-		}
-	}
-
-	return nil, errors.New("unrecognized Ed25519 private key format (generate one with `wails3 updater genkey`)")
-}
-
-func tryParsePKCS8PrivateKey(raw []byte) (ed25519.PrivateKey, bool, error) {
 	block, _ := pem.Decode(raw)
 	if block == nil {
-		return nil, false, nil
+		return nil, errors.New("signing private key must be a PKCS#8 PEM block (generate one with `wails3 updater genkey`)")
 	}
 	keyAny, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, true, fmt.Errorf("parse PKCS#8 private key: %w", err)
+		return nil, fmt.Errorf("parse PKCS#8 private key: %w", err)
 	}
 	priv, ok := keyAny.(ed25519.PrivateKey)
 	if !ok {
-		return nil, true, fmt.Errorf("PEM private key holds %T; expected Ed25519", keyAny)
+		return nil, fmt.Errorf("PEM private key holds %T; expected Ed25519", keyAny)
 	}
-	return priv, true, nil
+	return priv, nil
 }
 
-func parseEd25519PublicKey(pathOrKey string) (ed25519.PublicKey, error) {
-	raw := []byte(pathOrKey)
-	if !strings.Contains(pathOrKey, "\n") {
-		if b, err := os.ReadFile(pathOrKey); err == nil {
-			raw = b
+func resolveOptionalPublicKey(pubFile, pubEnv string) (ed25519.PublicKey, bool, error) {
+	if path := strings.TrimSpace(pubFile); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, false, fmt.Errorf("read public key file: %w", err)
 		}
+		pub, err := parseEd25519PublicKeyBytes(raw)
+		if err != nil {
+			return nil, false, err
+		}
+		return pub, true, nil
 	}
-	if pub, ok, err := tryParsePKIXPublicKey(raw); ok || err != nil {
-		return pub, err
+	if envName := strings.TrimSpace(pubEnv); envName != "" {
+		val := strings.TrimSpace(os.Getenv(envName))
+		if val == "" {
+			return nil, false, nil
+		}
+		pub, err := parseEd25519PublicKeyBytes([]byte(val))
+		if err != nil {
+			return nil, false, err
+		}
+		return pub, true, nil
 	}
+	return nil, false, nil
+}
 
-	trimmed := strings.TrimSpace(string(raw))
-	if decoded, err := base64.StdEncoding.DecodeString(trimmed); err == nil {
-		if pub, ok, perr := tryParsePKIXPublicKey(decoded); ok || perr != nil {
-			return pub, perr
+// parseEd25519PublicKeyBytes parses a PKIX PEM public key or raw 32-byte base64
+// public key (the two formats printed by `wails3 updater genkey`), never probing
+// the filesystem.
+func parseEd25519PublicKeyBytes(raw []byte) (ed25519.PublicKey, error) {
+	if block, _ := pem.Decode(raw); block != nil {
+		pubAny, err := x509.ParsePKIXPublicKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("parse PKIX public key: %w", err)
 		}
+		pub, ok := pubAny.(ed25519.PublicKey)
+		if !ok {
+			return nil, fmt.Errorf("PEM public key holds %T; expected Ed25519", pubAny)
+		}
+		return pub, nil
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw))); err == nil {
 		if len(decoded) == ed25519.PublicKeySize {
 			return ed25519.PublicKey(decoded), nil
 		}
-		if pubAny, perr := x509.ParsePKIXPublicKey(decoded); perr == nil {
-			pub, ok := pubAny.(ed25519.PublicKey)
-			if !ok {
-				return nil, fmt.Errorf("public key holds %T; expected Ed25519", pubAny)
-			}
-			return pub, nil
-		}
 	}
-
-	return nil, errors.New("unrecognized Ed25519 public key format (expected PKIX PEM file/string or base64)")
-}
-
-func tryParsePKIXPublicKey(raw []byte) (ed25519.PublicKey, bool, error) {
-	block, _ := pem.Decode(raw)
-	if block == nil {
-		return nil, false, nil
-	}
-	pubAny, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return nil, true, fmt.Errorf("parse PKIX public key: %w", err)
-	}
-	pub, ok := pubAny.(ed25519.PublicKey)
-	if !ok {
-		return nil, true, fmt.Errorf("PEM public key holds %T; expected Ed25519", pubAny)
-	}
-	return pub, true, nil
+	return nil, errors.New("unrecognized Ed25519 public key format (expected PKIX PEM or base64 raw 32-byte key)")
 }

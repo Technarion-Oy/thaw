@@ -54,7 +54,7 @@ export default {
     [
       "@semantic-release/github",
       {
-        // Binaries are attached by build.yml via softprops/action-gh-release.
+        // Binaries are attached by manual-release.yml via softprops/action-gh-release.
         // semantic-release only creates the GitHub Release (notes + tag).
         assets: [],
         // Don't post "released in vX" comments on referenced issues/PRs.

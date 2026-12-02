@@ -557,6 +557,9 @@ jobs:
     # SHA256SUMS so an incomplete manifest can never be published.
     if: ${{ needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
+    # Scope UPDATER_SIGNING_KEY to the protected `release` environment (required
+    # reviewers + branch policy) so branches outside main can never read it.
+    environment: release
     permissions:
       contents: write
 
@@ -610,7 +613,7 @@ jobs:
           go run scripts/sign_release.go verify \
             -version "$RELEASE_VERSION" \
             -dir release-verification \
-            -pub "$RUNNER_TEMP/updater.key.pub"
+            -pub-file "$RUNNER_TEMP/updater.key.pub"
           openssl pkeyutl -verify -pubin \
             -inkey "$RUNNER_TEMP/updater.key.pub" \
             -rawin \
