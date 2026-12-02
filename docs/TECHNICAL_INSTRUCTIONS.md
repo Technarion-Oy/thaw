@@ -11,6 +11,7 @@ detailed material and links out to the canonical docs rather than duplicating th
 | Engineering patterns (thin delegators, stores, feature flags, sidebar keys) | [`docs/concepts/patterns.md`](concepts/patterns.md) |
 | Critical traps to read before debugging | [`docs/concepts/gotchas.md`](concepts/gotchas.md) |
 | Testing (unit, race, frontend, integration) | [`docs/concepts/testing.md`](concepts/testing.md) |
+| Release verification & updater Ed25519 key management | [`docs/concepts/release-verification.md`](concepts/release-verification.md) |
 | Branching, commits, PRs, docs-with-code rule | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Full user-facing feature list | [`FEATURES.md`](../FEATURES.md) |
 | Per-package reference | `internal/<pkg>/README.md` |
@@ -42,7 +43,10 @@ the obfuscator's memory usage.
 **CI release builds** are triggered by running the release pipeline, which automatically
 creates and pushes the version tag. Artifacts for macOS (`arm64`/`amd64`), Windows
 (`amd64`/`arm64`), and Linux (`amd64`/`arm64`: AppImage, `.deb`, `.rpm`, and standalone
-binary with unified GPG-signed `checksums.txt`) are produced and named after the tag.
+binary) are produced and named after the tag, accompanied by unified cross-platform
+Ed25519-signed `SHA256SUMS` (`SHA256SUMS.sig`, `SHA256SUMS.ed25519` — see
+[`docs/concepts/release-verification.md`](concepts/release-verification.md)) and
+Linux GPG-signed `checksums.txt` (`checksums.txt.sig`).
 
 ### Regenerating the Wails bindings
 

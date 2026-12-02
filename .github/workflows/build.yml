@@ -184,6 +184,26 @@ jobs:
           cd build/bin
           ditto -c -k --keepParent thaw.app "thaw-${{ steps.prep.outputs.version }}-darwin-${{ matrix.arch }}.zip"
 
+      - name: Generate per-arch checksums (macOS)
+        if: matrix.platform == 'darwin'
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          cd build/bin
+          shasum -a 256 "thaw-${RELEASE_VERSION}-darwin-${TARGET_ARCH}.zip" > "checksums-darwin-${TARGET_ARCH}.txt"
+          cat "checksums-darwin-${TARGET_ARCH}.txt"
+
+      - name: Upload per-arch checksums (macOS)
+        if: matrix.platform == 'darwin'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-checksums-darwin-${{ matrix.arch }}
+          path: build/bin/checksums-darwin-${{ matrix.arch }}.txt
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Rename Windows binaries
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -191,6 +211,37 @@ jobs:
         run: |
           Move-Item build/bin/thaw.exe "build/bin/thaw-${{ steps.prep.outputs.version }}-windows-${{ matrix.arch }}-portable.exe"
           Move-Item "build/bin/thaw-${{ matrix.arch }}-installer.exe" "build/bin/thaw-${{ steps.prep.outputs.version }}-windows-${{ matrix.arch }}-installer.exe"
+
+      - name: Generate per-arch checksums (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:RELEASE_VERSION
+          $arch = $env:TARGET_ARCH
+          $files = @(
+            "thaw-$ver-windows-$arch-installer.exe",
+            "thaw-$ver-windows-$arch-portable.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path "build/bin/$f").Hash.ToLowerInvariant()
+            "$hash  $f"
+          }
+          $outPath = Join-Path (Get-Location) "build/bin/checksums-windows-$arch.txt"
+          [System.IO.File]::WriteAllText($outPath, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content $outPath
+
+      - name: Upload per-arch checksums (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-checksums-windows-${{ matrix.arch }}
+          path: build/bin/checksums-windows-${{ matrix.arch }}.txt
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Validate & rename Linux artifacts
         if: matrix.platform == 'linux'
@@ -367,3 +418,134 @@ jobs:
           files: |
             checksums.txt
             checksums.txt.sig
+
+  release-verification:
+    name: Unified SHA256SUMS & Ed25519 signing
+    needs: build
+    # Strict completeness gate (no !cancelled()): every platform/arch target
+    # must succeed before aggregating and signing SHA256SUMS so an incomplete
+    # manifest can never be signed or attached to a release.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # cache: false avoids restoring untrusted Go module caches in the signing
+      # job — scripts/sign_release.go uses only the Go standard library.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Prepare version string
+        id: prep
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            VERSION="${REF_NAME//\//-}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Download macOS & Windows checksum fragments
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: release-checksums-*
+          path: checksum-fragments
+          merge-multiple: true
+
+      - name: Download Linux checksum fragments
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: linux-checksums-*
+          path: checksum-fragments
+          merge-multiple: true
+
+      # Production tag runs fail closed if UPDATER_SIGNING_KEY is unset.
+      # Non-tag workflow_dispatch runs never access the production signing key;
+      # they exercise the identical sign + verify pipeline with an ephemeral key.
+      - name: Aggregate & Ed25519-sign SHA256SUMS (tag release)
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+          UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
+          UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          go run scripts/sign_release.go sign \
+            -version "$RELEASE_VERSION" \
+            -fragments-dir checksum-fragments \
+            -out-dir release-verification \
+            -key-env UPDATER_SIGNING_KEY \
+            -expected-pub-env UPDATER_PUBLIC_KEY \
+            -out-pub "$RUNNER_TEMP/updater.key.pub"
+
+      - name: Aggregate & Ed25519-sign SHA256SUMS (dry-run ephemeral key)
+        if: github.ref_type != 'tag'
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run scripts/sign_release.go sign \
+            -version "$RELEASE_VERSION" \
+            -fragments-dir checksum-fragments \
+            -out-dir release-verification \
+            -ephemeral \
+            -out-pub "$RUNNER_TEMP/updater.key.pub"
+          cp "$RUNNER_TEMP/updater.key.pub" release-verification/SHA256SUMS.ephemeral.pub
+          {
+            echo "### 🔑 Dry-run release verification (ephemeral Ed25519 key)"
+            echo ""
+            echo "Non-tag \`workflow_dispatch\` runs never access \`UPDATER_SIGNING_KEY\`."
+            echo "All 14 platform/arch release assets were aggregated into \`SHA256SUMS\` and verified with an ephemeral Ed25519 keypair."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify SHA256SUMS & Ed25519 signatures (Go + OpenSSL)
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run scripts/sign_release.go verify \
+            -version "$RELEASE_VERSION" \
+            -dir release-verification \
+            -pub "$RUNNER_TEMP/updater.key.pub"
+          openssl pkeyutl -verify -pubin \
+            -inkey "$RUNNER_TEMP/updater.key.pub" \
+            -rawin \
+            -in release-verification/SHA256SUMS \
+            -sigfile release-verification/SHA256SUMS.sig
+          cat release-verification/SHA256SUMS
+
+      - name: Upload verification artifact (non-tag runs)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: thaw-${{ steps.prep.outputs.version }}-release-verification
+          path: |
+            release-verification/SHA256SUMS
+            release-verification/SHA256SUMS.sig
+            release-verification/SHA256SUMS.ed25519
+            release-verification/SHA256SUMS.ephemeral.pub
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload SHA256SUMS & Ed25519 signatures to GitHub Release (tag runs)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          append_body: false
+          fail_on_unmatched_files: true
+          files: |
+            release-verification/SHA256SUMS
+            release-verification/SHA256SUMS.sig
+            release-verification/SHA256SUMS.ed25519

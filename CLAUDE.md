@@ -12,6 +12,7 @@ This file is a concise index. Detailed documentation lives in dedicated files â€
 | [`docs/concepts/patterns.md`](docs/concepts/patterns.md) | Thin delegators, IPC methods, feature flags, stores, sidebar keys, the SQL editor |
 | [`docs/concepts/gotchas.md`](docs/concepts/gotchas.md) | **Critical traps â€” read before debugging** |
 | [`docs/concepts/testing.md`](docs/concepts/testing.md) | Unit, race, frontend, integration tests |
+| [`docs/concepts/release-verification.md`](docs/concepts/release-verification.md) | Unified `SHA256SUMS`, Ed25519 signing, key management, manual verification |
 | `internal/<pkg>/README.md` | What a backend package does, its types, builders, parsers, gotchas |
 | `frontend/src/<dir>/README.md` | What a frontend folder's components/stores do |
 | `FEATURES.md` | The full user-facing feature list |

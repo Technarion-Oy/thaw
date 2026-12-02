@@ -50,7 +50,7 @@ Snowflake account. **Outbound HTTPS** access to your Snowflake account is requir
 
 ### Installing on Linux
 
-All Linux release artifacts (`amd64` and `arm64`) are listed in `checksums.txt` with a detached GPG signature (`checksums.txt.sig`, signed by `releases@technarion.com`):
+Every GitHub Release ships unified cross-platform checksums (`SHA256SUMS`) with Ed25519 signatures (`SHA256SUMS.sig` and `SHA256SUMS.ed25519` — see [`docs/concepts/release-verification.md`](docs/concepts/release-verification.md)), as well as the Linux-specific GPG-signed `checksums.txt` (`checksums.txt.sig`, signed by `releases@technarion.com`):
 
 ```bash
 # Verify integrity and signature (optional but recommended)
