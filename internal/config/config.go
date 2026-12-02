@@ -487,6 +487,22 @@ func ValidateNotificationConfig(nc NotificationConfig) NotificationConfig {
 	return nc
 }
 
+// SystemTrayConfig holds user preferences for the optional OS system tray
+// (macOS menu bar / Windows taskbar / Linux StatusNotifierItem) icon and
+// quick-actions menu. Off by default (opt-in) so Thaw never adds an unwanted
+// tray icon without user consent.
+type SystemTrayConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+// DefaultSystemTrayConfig returns the out-of-the-box system tray settings
+// (disabled by default — opt-in).
+func DefaultSystemTrayConfig() SystemTrayConfig {
+	return SystemTrayConfig{
+		Enabled: false,
+	}
+}
+
 // FeatureFlags holds toggles for optional or experimental features.
 //
 // Adding a new flag:
@@ -761,6 +777,7 @@ type AppConfig struct {
 	LogPrefs               LogPrefs                        `json:"logPrefs"`
 	FileWatch              FileWatchConfig                 `json:"fileWatch"`
 	Notifications          NotificationConfig              `json:"notifications"`
+	SystemTray             SystemTrayConfig                `json:"systemTray"`
 	MCPCredentials         map[string]MCPSessionCredential `json:"mcpCredentials,omitempty"`
 	UpdateCheck            UpdateCheckState                `json:"updateCheck"`
 	// LicenseAccepted records whether the user has accepted the in-app license

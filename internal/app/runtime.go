@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -670,4 +671,152 @@ func (a *App) initNativeDock(ctx context.Context) dockBadger {
 		return nil
 	}
 	return &wailsDockBadger{svc: svc}
+}
+
+// wailsSystemTray wraps Wails v3's *application.SystemTray behind osSystemTray
+// so tray.go stays outside the Wails shell-import boundary.
+type wailsSystemTray struct {
+	tray        *application.SystemTray
+	hasApplied  bool
+	lastLabel   string
+	lastTooltip string
+}
+
+func (w *wailsSystemTray) Apply(snap traySnapshot) {
+	if w.tray == nil {
+		return
+	}
+	if !w.hasApplied || snap.Label != w.lastLabel {
+		w.tray.SetLabel(snap.Label)
+		w.lastLabel = snap.Label
+	}
+	if !w.hasApplied || snap.Tooltip != w.lastTooltip {
+		w.tray.SetTooltip(snap.Tooltip)
+		w.lastTooltip = snap.Tooltip
+	}
+	// trayController.worker already diffs snapshots with traySnapshotEqual
+	// before calling Apply, so reaching here means the menu changed.
+	w.tray.SetMenu(buildWailsTrayMenu(snap.Menu))
+	w.hasApplied = true
+}
+
+func (w *wailsSystemTray) Destroy() {
+	if w.tray == nil {
+		return
+	}
+	tray := w.tray
+	w.tray = nil
+	if goruntime.GOOS == "windows" {
+		// On Windows, SystemTray.Destroy() calls w32.DestroyWindow(hwnd)
+		// without InvokeSync; run it on the UI thread that owns the HWND.
+		// Live toggle-off invokes Destroy() from the tray worker goroutine
+		// (off the UI thread); app shutdown skips Destroy() and lets Wails's
+		// cleanup() tear down remaining trays on the UI thread.
+		application.InvokeSync(func() {
+			tray.Destroy()
+		})
+		return
+	}
+	tray.Destroy()
+}
+
+func buildWailsTrayMenu(items []trayMenuItemSpec) *application.Menu {
+	m := application.NewMenu()
+	populateWailsTrayMenu(m, items)
+	return m
+}
+
+func populateWailsTrayMenu(m *application.Menu, items []trayMenuItemSpec) {
+	for _, spec := range items {
+		if spec.Separator {
+			m.AddSeparator()
+			continue
+		}
+		if len(spec.Submenu) > 0 {
+			sub := m.AddSubmenu(spec.Label)
+			populateWailsTrayMenu(sub, spec.Submenu)
+			continue
+		}
+		item := m.Add(spec.Label)
+		if spec.Disabled {
+			item.SetEnabled(false)
+		}
+		if spec.OnClick != nil {
+			cb := spec.OnClick
+			item.OnClick(func(_ *application.Context) {
+				// Always dispatch tray actions off the OS UI main thread so
+				// InvokeSync, confirmDialog, Connect/Disconnect, and Quit
+				// cannot deadlock AppKit, Win32, or GTK4.
+				go cb()
+			})
+		}
+	}
+}
+
+// initNativeSystemTray reports whether the host environment can display a
+// Wails v3 system tray and returns a factory invoked on opt-in. Because the
+// Wails event loop is already running when the factory runs, SystemTray.New()
+// creates and starts the native status item immediately and the icon, click
+// handler, and initial menu are applied right after.
+func (a *App) initNativeSystemTray() (factory osSystemTrayFactory, available bool, unavailableReason string) {
+	if a.wailsApp == nil {
+		return nil, false, "Wails desktop runtime is not active."
+	}
+	if goruntime.GOOS == "linux" && !linuxSessionBusAvailable(os.Getenv, os.Stat, os.Getuid()) {
+		logger.L.Info("native system tray unavailable: no Linux D-Bus session bus detected")
+		return nil, false, "System tray requires a running desktop D-Bus session bus."
+	}
+	factory = func(icons TrayIcons, onPrimaryClick func()) (osSystemTray, string) {
+		if a.wailsApp == nil {
+			return nil, "Wails desktop runtime is not active."
+		}
+		if goruntime.GOOS == "linux" && !linuxSessionBusAvailable(os.Getenv, os.Stat, os.Getuid()) {
+			return nil, "System tray requires a running desktop D-Bus session bus."
+		}
+		if goruntime.GOOS == "darwin" {
+			// Use a direct AppKit NSStatusItem with statusItem.menu permanently
+			// attached on macOS so left-click opens the menu even when another
+			// app is active (working around Wails v3.1.0's local NSEvent monitor
+			// + synthesized mouseDown: path that fails on macOS 27 when unfocused).
+			if nativeTray, ok := newNativeDarwinSystemTray(icons); ok {
+				return nativeTray, ""
+			}
+		}
+		tray := a.wailsApp.SystemTray.New()
+		if tray == nil {
+			return nil, "System tray could not be initialized on this system."
+		}
+		switch goruntime.GOOS {
+		case "darwin":
+			if len(icons.Template) > 0 {
+				tray.SetTemplateIcon(icons.Template)
+			}
+		case "windows":
+			if len(icons.Light) > 0 {
+				tray.SetIcon(icons.Light)
+			}
+			if len(icons.Dark) > 0 {
+				tray.SetDarkModeIcon(icons.Dark)
+			}
+		default:
+			// Use the white glyph on Linux: GNOME Shell and Ubuntu top bars
+			// remain dark regardless of the desktop app color-scheme portal
+			// setting (which also returns false when unset or unreachable).
+			if len(icons.Dark) > 0 {
+				tray.SetIcon(icons.Dark)
+			} else if len(icons.Light) > 0 {
+				tray.SetIcon(icons.Light)
+			}
+		}
+		// On Windows and Linux, a primary (left) click focuses Thaw while
+		// right-click opens the tray menu. On macOS, leaving clickHandler nil
+		// preserves native NSMenu tracking and highlight without activating the app.
+		if goruntime.GOOS != "darwin" && onPrimaryClick != nil {
+			tray.OnClick(func() {
+				go onPrimaryClick()
+			})
+		}
+		return &wailsSystemTray{tray: tray}, ""
+	}
+	return factory, true, ""
 }

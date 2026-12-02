@@ -53,6 +53,7 @@ type AppConfig struct {
     LogPrefs        LogPrefs           // runtime log level + SQL-to-file logging switches
     FileWatch       FileWatchConfig    // user-tunable FS-watcher controls (exclude globs, dir cap, FD-limit raise)
     Notifications   NotificationConfig // native desktop notifications + optional macOS Dock badge
+    SystemTray      SystemTrayConfig   // opt-in OS system tray / menu-bar icon & quick actions (default false)
     UpdateCheck     UpdateCheckState   // cached last update-check result (throttles the startup GitHub check)
     LicenseAccepted bool               // first-launch license gate: false (fresh install or key absent) → prompt to accept
     // ...
@@ -99,6 +100,12 @@ type NotificationConfig struct {
 func DefaultNotificationConfig() NotificationConfig
 func NotificationConfigWithDefaults(nc NotificationConfig) NotificationConfig
 func ValidateNotificationConfig(nc NotificationConfig) NotificationConfig
+
+// config.go — opt-in system tray icon & quick actions (see internal/app/tray.go)
+type SystemTrayConfig struct {
+    Enabled bool // opt-in system tray / menu-bar icon (default false)
+}
+func DefaultSystemTrayConfig() SystemTrayConfig
 
 // config.go:386 / 416
 func Load() (*AppConfig, error)

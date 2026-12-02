@@ -331,6 +331,7 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 		ts.queryErr = err
 		ts.queryMu.Unlock()
 		close(done)
+		s.app.notifyTrayStateChanged()
 
 		canceled := ctx.Err() != nil || errors.Is(err, context.Canceled)
 		work.Finish(WorkOutcome{
@@ -370,9 +371,20 @@ func (s *QueryService) StartQuery(tabId string, sql string) (string, error) {
 	}
 	ts.queryDone = done
 	ts.queryMu.Unlock()
+	s.app.notifyTrayStateChanged()
 
 	logger.L.Info("query started", "queryID", queryID)
 	return queryID, nil
+}
+
+// HasRunningQueries reports whether any tab in any open window currently has a
+// SQL query in flight. Used by ConnectModal before switching connections so
+// running queries in other tabs/windows are never canceled silently.
+func (s *QueryService) HasRunningQueries() bool {
+	if s.app == nil {
+		return false
+	}
+	return s.app.isQueryRunning()
 }
 
 // CancelQuery cancels the query currently in flight for tabId (started by
@@ -402,6 +414,7 @@ func (s *QueryService) CancelQuery(tabId string) {
 			}
 		}()
 	}
+	s.app.notifyTrayStateChanged()
 }
 
 // WaitForQueryResult blocks until the query submitted by StartQuery for tabId
@@ -462,6 +475,7 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 			if stuckWork != nil {
 				stuckWork.Finish(WorkOutcome{Canceled: true})
 			}
+			s.app.notifyTrayStateChanged()
 			// Update log entry for the stuck-canceled query.
 			if stuckLogID > 0 {
 				durationMs := time.Since(stuckLogStart).Milliseconds()
@@ -504,6 +518,7 @@ func (s *QueryService) WaitForQueryResult(tabId string) (*snowflake.QueryResult,
 	ts.queryLogEntryID = 0
 	ts.queryWorkHandle = nil
 	ts.queryMu.Unlock()
+	s.app.notifyTrayStateChanged()
 
 	if result != nil && queryID != "" {
 		result.QueryID = queryID

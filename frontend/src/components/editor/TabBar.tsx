@@ -334,25 +334,37 @@ export default function TabBar() {
   // Session ID cache for tab tooltips (fetched lazily on hover).
   // Only caches non-empty results; tabs without sessions are re-checked on hover.
   const isConnected = useConnectionStore((s) => s.isConnected);
+  const connectionVersion = useConnectionStore((s) => s.connectionVersion);
+  const connVersionRef = useRef(connectionVersion);
+  connVersionRef.current = connectionVersion;
   const [sessionIds, setSessionIds] = useState<Record<string, string>>({});
   const sessionIdsRef = useRef(sessionIds);
   sessionIdsRef.current = sessionIds;
-  // Clear stale session IDs when disconnecting (old IDs are invalid after reconnect).
-  useEffect(() => {
-    if (!isConnected) setSessionIds({});
-  }, [isConnected]);
   const fetchingRef = useRef<Set<string>>(new Set());
+  // Clear stale session IDs on disconnect or in-place profile switch (old IDs
+  // belong to closed tab sessions from the previous connection).
+  useEffect(() => {
+    setSessionIds({});
+    fetchingRef.current.clear();
+  }, [isConnected, connectionVersion]);
   const fetchTab = useCallback((tabId: string) => {
     if (!isConnected) return;
     if (sessionIdsRef.current[tabId]) return; // already have a session ID
     if (fetchingRef.current.has(tabId)) return; // in-flight
+    const reqVersion = connVersionRef.current;
     fetchingRef.current.add(tabId);
     GetTabSessionID(tabId)
       .then((id) => {
-        if (id) setSessionIds((prev) => ({ ...prev, [tabId]: id }));
+        if (id && connVersionRef.current === reqVersion) {
+          setSessionIds((prev) => ({ ...prev, [tabId]: id }));
+        }
       })
       .catch(() => {})
-      .finally(() => fetchingRef.current.delete(tabId));
+      .finally(() => {
+        if (connVersionRef.current === reqVersion) {
+          fetchingRef.current.delete(tabId);
+        }
+      });
   }, [isConnected]);
 
   // Close a set of tabs directly (no confirmation).

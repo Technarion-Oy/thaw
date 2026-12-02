@@ -3,7 +3,7 @@
 // @thaw-domain: Core IPC & App Lifecycle
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Divider, Tooltip, Modal, Popconfirm, Switch, Collapse, message } from "antd";
+import { App as AntApp, Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Divider, Tooltip, Modal, Popconfirm, Switch, Collapse, message } from "antd";
 import { CloudServerOutlined, FolderOpenOutlined, SaveOutlined, CopyOutlined, DeleteOutlined, StarOutlined, PlusOutlined, EditOutlined } from "@ant-design/icons";
 import UserAgreementModal from "./UserAgreementModal";
 import {
@@ -19,10 +19,10 @@ import {
   ClearDefaultProfile,
   RenameProfile,
 } from "../../../bindings/thaw/internal/app/connectionservice";
+import { HasRunningQueries } from "../../../bindings/thaw/internal/app/queryservice";
 import { PickPrivateKeyFile } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as sfconfig from "../../../bindings/thaw/internal/sfconfig/models";
 import { useConnectionStore, type ConnectionParams } from "../../store/connectionStore";
-import { invalidateModelsCache } from "../model/ModelSourcePicker";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useDeepLinkStore } from "../../store/deepLinkStore";
 import { describeDeepLink } from "../../utils/deepLink";
@@ -119,10 +119,19 @@ const AUTH_SPECIFIC_FIELDS = [
 const needsPassword = (auth: string) => !PASSWORDLESS_AUTH.has(auth);
 const needsUsername = (auth: string) => !USERLESS_AUTH.has(auth);
 
-export default function ConnectModal({ onClose }: { onClose?: () => void }) {
+export default function ConnectModal({
+  onClose,
+  initialProfile,
+  initialError,
+}: {
+  onClose?: () => void;
+  initialProfile?: string;
+  initialError?: string;
+}) {
+  const { modal } = AntApp.useApp();
   const [form] = Form.useForm<ConnectionParams>();
   const [loading, setLoading]   = useState(false);
-  const [error, setError]       = useState<string | null>(null);
+  const [error, setError]       = useState<string | null>(initialError || null);
   const [auth, setAuth]         = useState("username_password_mfa");
   // Drives conditional WIF sub-fields (Entra resource for Azure; impersonation
   // path for AWS/GCP).
@@ -131,7 +140,6 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
   // Proxy panel is collapsed by default; auto-expands when a loaded profile
   // carries proxy settings so they are visible rather than silently applied.
   const [proxyOpen, setProxyOpen] = useState(false);
-  const setConnected            = useConnectionStore((s) => s.setConnected);
   const profileManagerEnabled   = useFeatureFlagsStore((s) => s.flags.snowflakeCLIProfileManager);
   const pendingDeepLink         = useDeepLinkStore((s) => s.pendingAfterConnect);
 
@@ -143,6 +151,53 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
   const [nameModalValue, setNameModalValue] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
   const profileBusyRef = useRef(false);
+  const appliedInitialProfileRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
+
+  const applyConnectionRecord = useCallback((conn: sfconfig.Connection) => {
+    setSelectedProfile(conn.name);
+    const authValue = (conn.authenticator || "username_password_mfa").toLowerCase();
+    setAuth(authValue);
+
+    form.setFieldsValue({
+      account:                           conn.account,
+      user:                              conn.user,
+      password:                          conn.password,
+      role:                              conn.role,
+      warehouse:                         conn.warehouse,
+      database:                          conn.database,
+      schema:                            conn.schema,
+      authenticator:                     authValue,
+      passcode:                          conn.passcode,
+      oktaUrl:                           conn.oktaUrl,
+      privateKeyPath:                    conn.privateKeyPath,
+      privateKeyPassphrase:              conn.privateKeyPassphrase,
+      token:                             conn.token,
+      tokenFilePath:                     conn.tokenFilePath,
+      oauthClientId:                     conn.oauthClientId,
+      oauthClientSecret:                 conn.oauthClientSecret,
+      oauthTokenRequestUrl:              conn.oauthTokenRequestUrl,
+      oauthAuthorizationUrl:             conn.oauthAuthorizationUrl,
+      oauthRedirectUri:                  conn.oauthRedirectUri,
+      oauthScope:                        conn.oauthScope,
+      enableSingleUseRefreshTokens:      conn.enableSingleUseRefreshTokens,
+      workloadIdentityProvider:          conn.workloadIdentityProvider,
+      workloadIdentityEntraResource:     conn.workloadIdentityEntraResource,
+      workloadIdentityImpersonationPath: conn.workloadIdentityImpersonationPath,
+      proxyHost:                         conn.proxyHost,
+      proxyPort:                         conn.proxyPort,
+      proxyUser:                         conn.proxyUser,
+      proxyPassword:                     conn.proxyPassword,
+      proxyProtocol:                     conn.proxyProtocol || "http",
+      noProxy:                           conn.noProxy,
+    });
+    setProxyOpen(!!conn.proxyHost);
+  }, [form]);
 
   const refreshCliConfig = useCallback((selectAfter?: string) => {
     LoadSnowflakeCLIConfig()
@@ -164,8 +219,21 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
   // Load Snowflake CLI config and path once on mount.
   useEffect(() => {
     GetSnowflakeCLIConfigPath().then(setCliConfigPath);
-    refreshCliConfig();
-  }, [refreshCliConfig]);
+    refreshCliConfig(initialProfile);
+  }, [refreshCliConfig, initialProfile]);
+
+  // When opened from the system tray for a specific profile, populate the form
+  // fields as soon as cliConfig is loaded so the user only needs to enter
+  // missing credentials or adjust settings.
+  useEffect(() => {
+    if (!initialProfile || !cliConfig?.connections?.length) return;
+    if (appliedInitialProfileRef.current === initialProfile) return;
+    const conn = cliConfig.connections.find((c) => c.name === initialProfile);
+    if (conn) {
+      appliedInitialProfileRef.current = initialProfile;
+      applyConnectionRecord(conn);
+    }
+  }, [initialProfile, cliConfig, applyConnectionRecord]);
 
   // The TCC scoped-access caveat on the private-key field only applies on macOS.
   const [platformOS, setPlatformOS] = useState<string | null>(getCachedPlatformOS());
@@ -208,43 +276,7 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
     setSelectedProfile(name);
     const conn = cliConfig?.connections?.find((c) => c.name === name);
     if (!conn) return;
-
-    const authValue = (conn.authenticator || "username_password_mfa").toLowerCase();
-    setAuth(authValue);
-
-    form.setFieldsValue({
-      account:                           conn.account,
-      user:                              conn.user,
-      password:                          conn.password,
-      role:                              conn.role,
-      warehouse:                         conn.warehouse,
-      database:                          conn.database,
-      schema:                            conn.schema,
-      authenticator:                     authValue,
-      passcode:                          conn.passcode,
-      oktaUrl:                           conn.oktaUrl,
-      privateKeyPath:                    conn.privateKeyPath,
-      privateKeyPassphrase:              conn.privateKeyPassphrase,
-      token:                             conn.token,
-      tokenFilePath:                     conn.tokenFilePath,
-      oauthClientId:                     conn.oauthClientId,
-      oauthClientSecret:                 conn.oauthClientSecret,
-      oauthTokenRequestUrl:              conn.oauthTokenRequestUrl,
-      oauthAuthorizationUrl:             conn.oauthAuthorizationUrl,
-      oauthRedirectUri:                  conn.oauthRedirectUri,
-      oauthScope:                        conn.oauthScope,
-      enableSingleUseRefreshTokens:      conn.enableSingleUseRefreshTokens,
-      workloadIdentityProvider:          conn.workloadIdentityProvider,
-      workloadIdentityEntraResource:     conn.workloadIdentityEntraResource,
-      workloadIdentityImpersonationPath: conn.workloadIdentityImpersonationPath,
-      proxyHost:                         conn.proxyHost,
-      proxyPort:                         conn.proxyPort,
-      proxyUser:                         conn.proxyUser,
-      proxyPassword:                     conn.proxyPassword,
-      proxyProtocol:                     conn.proxyProtocol || "http",
-      noProxy:                           conn.noProxy,
-    });
-    setProxyOpen(!!conn.proxyHost);
+    applyConnectionRecord(conn);
   };
 
   const profileNameIsValid = (name: string) =>
@@ -398,14 +430,40 @@ export default function ConnectModal({ onClose }: { onClose?: () => void }) {
   };
 
   const onFinish = async (values: ConnectionParams) => {
-    setLoading(true);
     setError(null);
+    if (useConnectionStore.getState().isConnected) {
+      let running = false;
+      try {
+        running = await HasRunningQueries();
+      } catch {
+        running = false;
+      }
+      if (running) {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          modal.confirm({
+            title: "Switch connection while query is running?",
+            content:
+              "A query is currently running. Switching connections will cancel it and discard any pending results.",
+            okText: "Switch anyway",
+            okButtonProps: { danger: true },
+            cancelText: "Cancel",
+            onOk: () => resolve(true),
+            onCancel: () => resolve(false),
+          });
+        });
+        if (!confirmed) return;
+      }
+    }
+    setLoading(true);
     try {
+      // ConnectionService.Connect authenticates the new client before tearing
+      // down any previous connection, so a mistyped password keeps the existing
+      // working session intact. Connect emits sanitized "connection:changed",
+      // which App.tsx handles as the single source of truth (updating
+      // connectionStore without putting raw credentials in memory, invalidating
+      // the models cache, and refreshing MCP status once).
       await Connect(values);
-      // The model picker caches SHOW MODELS IN ACCOUNT at module scope; drop it so
-      // a new connection doesn't keep offering the previous account's models.
-      invalidateModelsCache();
-      setConnected(values);
+      onClose?.();
     } catch (e) {
       setError(String(e));
     } finally {

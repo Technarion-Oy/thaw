@@ -858,6 +858,9 @@ func (a *App) finishColdLaunch() {
 func (a *App) onMainWindowRuntimeReady() {
 	a.finishColdLaunch()
 	a.markRuntimeInitialized()
+	if a.trayCtrl != nil {
+		a.trayCtrl.onRuntimeReady()
+	}
 }
 
 // markRuntimeInitialized starts draining any second-instance launches buffered

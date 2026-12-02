@@ -4,6 +4,7 @@ import { useEffect, useState, lazy, Suspense } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Modal, theme, message, notification } from "antd";
 import AppLayout from "./components/layout/AppLayout";
 import { useConnectionStore, type ConnectionParams } from "./store/connectionStore";
+import { invalidateModelsCache } from "./components/model/ModelSourcePicker";
 import ConnectModal from "./components/connection/ConnectModal";
 import LayoutSettingsModal from "./components/settings/LayoutSettingsModal";
 import AISettingsModal from "./components/settings/AISettingsModal";
@@ -14,6 +15,7 @@ import FeatureFlagsModal from "./components/settings/FeatureFlagsModal";
 import LoggingPreferencesModal from "./components/settings/LoggingPreferencesModal";
 import FileWatchingModal from "./components/settings/FileWatchingModal";
 import NotificationsModal from "./components/settings/NotificationsModal";
+import SystemTrayModal from "./components/settings/SystemTrayModal";
 import NotebookPrefsModal from "./components/notebook/NotebookPrefsModal";
 import SessionManagementModal from "./components/settings/SessionManagementModal";
 import MCPSessionsModal from "./components/settings/MCPSessionsModal";
@@ -45,12 +47,14 @@ export default function App() {
   const uiFont        = useThemeStore((s) => s.uiFont);
 
   const [connectModalOpen, setConnectModalOpen]         = useState(false);
+  const [connectRequest, setConnectRequest]             = useState<{ profileName?: string; error?: string } | null>(null);
   const [layoutModalOpen, setLayoutModalOpen]         = useState(false);
   const [aiModalOpen, setAiModalOpen]                 = useState(false);
   const [editorPrefsOpen, setEditorPrefsOpen]         = useState(false);
   const [loggingPrefsOpen, setLoggingPrefsOpen]       = useState(false);
   const [fileWatchingOpen, setFileWatchingOpen]       = useState(false);
   const [notificationsOpen, setNotificationsOpen]     = useState(false);
+  const [systemTrayOpen, setSystemTrayOpen]           = useState(false);
   const [snowparkCheckOpen, setSnowparkCheckOpen]       = useState(false);
   const [snowparkSetupOpen, setSnowparkSetupOpen]       = useState(false);
   const [featureFlagsOpen, setFeatureFlagsOpen]         = useState(false);
@@ -124,6 +128,11 @@ export default function App() {
       });
 
     const off = EventsOn("connection:changed", (payload) => {
+      // Every connect, direct profile switch, or disconnect (including those
+      // initiated from the system tray) invalidates the account-scoped models
+      // cache and refreshes MCP session status across all open windows.
+      invalidateModelsCache();
+      window.dispatchEvent(new Event("thaw:mcp-changed"));
       if (payload?.connected) {
         if (payload.params) {
           setConnected(payload.params as unknown as ConnectionParams);
@@ -266,6 +275,25 @@ export default function App() {
   // Listen for "Notifications…" menu event.
   useEffect(() => {
     const off = EventsOn("menu:notifications", () => setNotificationsOpen(true));
+    return () => off();
+  }, []);
+
+  // Listen for "System Tray…" menu event.
+  useEffect(() => {
+    const off = EventsOn("menu:system-tray", () => setSystemTrayOpen(true));
+    return () => off();
+  }, []);
+
+  // Listen for "tray:open-connect" emitted when the user selects Open
+  // Connection Dialog… or an interactive/failed profile from the system tray.
+  useEffect(() => {
+    const off = EventsOn("tray:open-connect", (payload) => {
+      setConnectRequest({
+        profileName: payload?.profileName || undefined,
+        error: payload?.error || undefined,
+      });
+      setConnectModalOpen(true);
+    });
     return () => off();
   }, []);
 
@@ -535,8 +563,11 @@ export default function App() {
         )}
         {connectModalOpen && (
           <ConnectModal
+            initialProfile={connectRequest?.profileName}
+            initialError={connectRequest?.error}
             onClose={() => {
               setConnectModalOpen(false);
+              setConnectRequest(null);
               if (!useConnectionStore.getState().isConnected) {
                 useDeepLinkStore.getState().setPendingAfterConnect(null);
               }
@@ -558,6 +589,9 @@ export default function App() {
         )}
         {notificationsOpen && (
           <NotificationsModal onClose={() => setNotificationsOpen(false)} />
+        )}
+        {systemTrayOpen && (
+          <SystemTrayModal onClose={() => setSystemTrayOpen(false)} />
         )}
         {snowparkCheckOpen && (
           <SnowparkCheckModal

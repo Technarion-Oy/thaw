@@ -83,6 +83,7 @@ declare module "@wailsio/runtime" {
             "menu:snowpark-open-notebook": void;
             "menu:snowpark-setup": void;
             "menu:streamlit-template": void;
+            "menu:system-tray": void;
             "menu:tag-management": void;
             "menu:theme": string;
             "mfa:enable-caching-hint": void;
@@ -107,6 +108,7 @@ declare module "@wailsio/runtime" {
             "snowpark:streamlit-stopped": void;
             "terminal:data": string;
             "terminal:exit": void;
+            "tray:open-connect": app$0.TrayOpenConnectPayload;
             "update:available": updater$0.CheckResult;
             "window:open-sql": app$0.WindowOpenSQLPayload;
             "window:reattach": app$0.WindowReattachPayload;

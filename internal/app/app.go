@@ -60,6 +60,8 @@ type App struct {
 	windowMgr    *WindowManager
 	launch       *launchCoordinator
 	workNotifier *workNotifier
+	trayCtrl     *trayController
+	trayIcons    TrayIcons
 
 	// coldLaunchDir, coldLaunchExtraDirs, coldLaunchFiles, and
 	// coldLaunchDeepLinks capture validated CLI arguments parsed from os.Args
@@ -185,6 +187,7 @@ func NewApp(thirdPartyNotices, licenseText string) *App {
 	}
 	a.windowMgr = newWindowManager(a, a.workdirOverridden)
 	a.workNotifier = newWorkNotifier(a)
+	a.trayCtrl = newTrayController(a)
 	a.filesystemSvc = NewFilesystemService(a)
 	a.gitSvc = NewGitService(a)
 	a.settingsSvc = NewSettingsService(a)
@@ -397,6 +400,14 @@ func (a *App) startup(ctx context.Context) {
 		a.workNotifier.configure(a.settingsSvc.GetNotificationConfig(), notif, unavailableReason, dock)
 	}
 
+	// Configure the opt-in OS system tray controller. The tray icon itself is
+	// materialized on WindowRuntimeReady (or when toggled on in Settings) so it
+	// never races Wails startup or GTK4 activation, and costs nothing while off.
+	if a.trayCtrl != nil {
+		factory, available, unavailableReason := a.initNativeSystemTray()
+		a.trayCtrl.configure(a.settingsSvc.GetSystemTrayConfig(), a.trayIcons, factory, available, unavailableReason)
+	}
+
 	// Kick off the non-blocking background update check (delayed, silent on
 	// failure; skipped for dev builds).
 	a.updaterSvc.startUpdateChecker()
@@ -404,14 +415,56 @@ func (a *App) startup(ctx context.Context) {
 
 // isQueryRunning reports whether any tab has a query submitted by StartQuery still in flight.
 func (a *App) isQueryRunning() bool {
-	found := false
+	return a.runningQueryCount() > 0
+}
+
+// runningQueryCount returns the number of tabs with a query submitted by
+// StartQuery still in flight.
+func (a *App) runningQueryCount() int {
+	count := 0
 	a.tabSessions.Range(func(_, val any) bool {
 		if isTabSessionRunning(val.(*tabSession)) {
-			found = true
+			count++
 		}
-		return !found
+		return true
 	})
-	return found
+	return count
+}
+
+// cancelAllRunningQueries cancels every in-flight tab query (both local context
+// and server-side SYSTEM$CANCEL_QUERY).
+func (a *App) cancelAllRunningQueries() {
+	if a.querySvc == nil {
+		return
+	}
+	var tabIDs []string
+	a.tabSessions.Range(func(key, val any) bool {
+		if isTabSessionRunning(val.(*tabSession)) {
+			tabIDs = append(tabIDs, key.(string))
+		}
+		return true
+	})
+	for _, tid := range tabIDs {
+		a.querySvc.CancelQuery(tid)
+	}
+}
+
+func (a *App) notifyTrayStateChanged() {
+	if a.trayCtrl != nil {
+		a.trayCtrl.notifyStateChanged()
+	}
+}
+
+func (a *App) notifyTrayProfilesChanged() {
+	if a.trayCtrl != nil {
+		a.trayCtrl.invalidateProfiles()
+	}
+}
+
+func (a *App) notifyTrayConnectionChanged(connected bool) {
+	if a.trayCtrl != nil {
+		a.trayCtrl.onConnectionChanged(connected)
+	}
 }
 
 // getOrInitTabSession returns the existing tab session for tabId, or lazily
@@ -595,6 +648,10 @@ func (a *App) shutdown(_ context.Context) {
 
 	if a.workNotifier != nil {
 		a.workNotifier.Shutdown()
+	}
+
+	if a.trayCtrl != nil {
+		a.trayCtrl.Shutdown()
 	}
 
 	// Persist geometry for every open window if WindowClosing/ShouldQuit did

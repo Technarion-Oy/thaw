@@ -164,6 +164,7 @@ export default function DetachedTabView({
   const editorFontSize = useThemeStore((s) => s.editorFontSize);
   const featureFlags = useFeatureFlagsStore((s) => s.flags);
   const isConnected = useConnectionStore((s) => s.isConnected);
+  const connectionVersion = useConnectionStore((s) => s.connectionVersion);
   const disconnect = useConnectionStore((s) => s.disconnect);
   const sessionError = useSessionStore((s) => s.error);
   const clearSessionError = useSessionStore((s) => s.clearError);
@@ -217,18 +218,21 @@ export default function DetachedTabView({
     if (useConnectionStore.getState().isConnected) {
       store.loadContext(activeTabId);
     }
-  }, [activeTabId, isConnected]);
+  }, [activeTabId, isConnected, connectionVersion]);
 
-  // Keep user & region badge populated when connected.
+  // Keep user & region badge populated when connected (and refreshed on
+  // in-place profile switches where isConnected stays true).
   useEffect(() => {
     if (!isConnected) {
       setCurrentUser(null);
       setCurrentRegion(null);
       return;
     }
-    GetCurrentUser().then((u) => setCurrentUser(u || null)).catch(() => {});
-    GetCurrentRegion().then((r) => setCurrentRegion(r || null)).catch(() => {});
-  }, [isConnected]);
+    let active = true;
+    GetCurrentUser().then((u) => { if (active) setCurrentUser(u || null); }).catch(() => {});
+    GetCurrentRegion().then((r) => { if (active) setCurrentRegion(r || null); }).catch(() => {});
+    return () => { active = false; };
+  }, [isConnected, connectionVersion]);
 
   // Sync toolbar session switches into the notebook's Python kernel.
   useEffect(() => {
