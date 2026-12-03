@@ -4,7 +4,14 @@
 
 package e2e_test
 
-import "os"
+import (
+	"os"
+	"os/exec"
+)
+
+func configureProcessGroup(_ *exec.Cmd) {}
+
+func killProcessGroup(_ int) {}
 
 func sendQuitSignal(_ *os.Process) bool {
 	return false
