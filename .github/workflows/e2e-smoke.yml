@@ -118,14 +118,19 @@ jobs:
       # Run the real compiled app under a virtual X11 display + lightweight WM
       # (openbox) so GTK4 window sizing and geometry restore behave identically
       # to a real Linux desktop session. Start xvfb-run outside dbus-run-session
-      # so any D-Bus service inherits DISPLAY, and disable GTK4 desktop portals
-      # (GDK_DEBUG=no-portals) to prevent 25s headless portal timeouts.
+      # so any D-Bus service inherits DISPLAY, disable GTK4 desktop portals
+      # (GDK_DEBUG=no-portals) and accessibility (GTK_A11Y=none; GTK4 ignores
+      # GTK3's NO_AT_BRIDGE=1), and strip D-Bus auto-activation units for portal
+      # and AT-SPI daemons in this ephemeral container so Wails's godbus theme
+      # monitor gets an immediate ServiceUnknown instead of cold-spawning broken
+      # FUSE/PipeWire portal daemons under CI load.
       - name: Run real-app E2E smoke suite
         env:
           THAW_E2E_BINARY: ${{ github.workspace }}/build/bin/thaw-wails-e2e
           GDK_BACKEND: x11
           GDK_DEBUG: no-portals
           GTK_USE_PORTAL: "0"
+          GTK_A11Y: none
           GSK_RENDERER: cairo
           LIBGL_ALWAYS_SOFTWARE: "1"
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
@@ -134,12 +139,16 @@ jobs:
           XDG_RUNTIME_DIR: /tmp/xdg-runtime
         run: |
           mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+          rm -f \
+            /usr/share/dbus-1/services/org.freedesktop.portal.*.service \
+            /usr/share/dbus-1/services/org.freedesktop.impl.portal.*.service \
+            /usr/share/dbus-1/services/org.a11y.Bus.service
           xvfb-run -a -s "-screen 0 1920x1080x24 -ac" dbus-run-session -- bash -c '
             openbox &
             WM_PID=$!
             trap "kill $WM_PID 2>/dev/null || true" EXIT
             sleep 0.5
-            go test -tags wails_e2e -v -count=1 -timeout 180s ./e2e/...
+            go test -tags wails_e2e -v -count=1 -timeout 300s ./e2e/...
           '
 
       - name: Unlock permissions for host runner agent

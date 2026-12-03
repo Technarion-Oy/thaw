@@ -40,7 +40,7 @@ type syncBuffer struct {
 	overflow bool
 }
 
-const maxCapturedLogBytes = 256 * 1024
+const maxCapturedLogBytes = 512 * 1024
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
@@ -63,7 +63,7 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.overflow {
-		return b.buf.String() + "\n... [output truncated at 256 KiB]"
+		return b.buf.String() + "\n... [output truncated at 512 KiB]"
 	}
 	return b.buf.String()
 }
@@ -256,10 +256,12 @@ func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...strin
 	}()
 
 	t.Cleanup(func() {
-		inst.forceStop()
 		if t.Failed() {
+			inst.dumpStackAndStop()
 			t.Logf("--- Thaw E2E process output ---\n%s\n--- end output ---", inst.logs.String())
+			return
 		}
+		inst.forceStop()
 	})
 
 	// 1. Discover the ephemeral Wails app-control URL from stderr/stdout.
@@ -288,7 +290,7 @@ func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...strin
 	}
 
 	// 3. Wait for main window and mounted React root (#root has children).
-	inst.waitForAppReady(45 * time.Second)
+	inst.waitForAppReady(90 * time.Second)
 	return inst
 }
 
@@ -314,6 +316,11 @@ func (w *wailsE2EInstance) waitForAppReady(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
+		select {
+		case err := <-w.waitCh:
+			w.t.Fatalf("Thaw exited while waiting for React root to mount (err=%v, lastErr=%v)", err, lastErr)
+		default:
+		}
 		windows, err := w.windowsList()
 		if err == nil && len(windows) > 0 && windows[0].Width > 0 && windows[0].Height > 0 {
 			raw, evalErr := w.callToolRaw("js_eval", map[string]any{
@@ -346,6 +353,25 @@ func (w *wailsE2EInstance) closeAndWait(timeout time.Duration) error {
 		w.forceStop()
 		return fmt.Errorf("timed out after %s waiting for Thaw to exit cleanly", timeout)
 	}
+}
+
+// dumpStackAndStop sends SIGQUIT on Unix when the child is still alive so the
+// Go runtime writes all goroutine stacks into w.logs before forceStop tears the
+// process down, making CI timeouts directly diagnosable.
+func (w *wailsE2EInstance) dumpStackAndStop() {
+	select {
+	case <-w.waitCh:
+		return
+	default:
+	}
+	if w.cmd.Process != nil && sendQuitSignal(w.cmd.Process) {
+		select {
+		case <-w.waitCh:
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+	w.forceStop()
 }
 
 func (w *wailsE2EInstance) forceStop() {
