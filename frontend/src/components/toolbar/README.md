@@ -24,7 +24,7 @@ tab-specific handlers and optional extension slots.
 |------|------|-------|
 | `isRunning` | `boolean` | Switches Run button to Cancel. |
 | `isCancelling` | `boolean` | Shows cancelling state on the Stop button. |
-| `selectedSql` | `string` | Used to label the Run button ("Run Selection" vs "Run"). |
+| `hasSelection` | `boolean` | Used to label the Run hint ("⌘↵ · running selection" vs "⌘↵ to run"). |
 | `currentUser` | `string \| null` | Displayed as a tag. |
 | `currentRegion` | `string \| null` | Displayed next to the account info. |
 | `onRun` | `() => void` | Executes the current query. |

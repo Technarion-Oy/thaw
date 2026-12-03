@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { identifierRangeAt, starMenuEligible, normId, byteColToUtf16Col, gitDiffLines, aiSchemaTables, statementTextInRanges, colCacheKey, setFKCache, clearFKCache } from "./sqlEditorUtils";
+import { identifierRangeAt, starMenuEligible, normId, byteColToUtf16Col, gitDiffLines, aiSchemaTables, statementTextInRanges, colCacheKey, setFKCache, clearFKCache, OCCURRENCE_MAX_LEN, OCCURRENCE_MAX_LINES, isOccurrenceLineSpanEligible, isOccurrenceTextEligible } from "./sqlEditorUtils";
 
 // identifierRangeAt(line, idx0) → 1-based Monaco {start, end} (end exclusive) of the
 // dotted identifier at 0-based char index idx0, quote-aware. Substring is
@@ -243,5 +243,23 @@ describe("statementTextInRanges", () => {
     expect(statementTextInRanges(sql, 1, null)).toBe("");
     expect(statementTextInRanges(sql, 1, undefined)).toBe("");
     expect(statementTextInRanges(sql, 1, [])).toBe("");
+  });
+});
+
+describe("occurrence highlight eligibility", () => {
+  it("accepts single-line and short multi-line spans within OCCURRENCE_MAX_LINES", () => {
+    expect(isOccurrenceLineSpanEligible(1, 1)).toBe(true);
+    expect(isOccurrenceLineSpanEligible(10, 10 + OCCURRENCE_MAX_LINES - 1)).toBe(true);
+    expect(isOccurrenceLineSpanEligible(10, 10 + OCCURRENCE_MAX_LINES)).toBe(false);
+    expect(isOccurrenceLineSpanEligible(5, 3)).toBe(false);
+  });
+
+  it("enforces min trimmed length and max raw length", () => {
+    expect(isOccurrenceTextEligible("")).toBe(false);
+    expect(isOccurrenceTextEligible("a")).toBe(false);
+    expect(isOccurrenceTextEligible("   a   ")).toBe(false);
+    expect(isOccurrenceTextEligible("id")).toBe(true);
+    expect(isOccurrenceTextEligible("a".repeat(OCCURRENCE_MAX_LEN))).toBe(true);
+    expect(isOccurrenceTextEligible("a".repeat(OCCURRENCE_MAX_LEN + 1))).toBe(false);
   });
 });

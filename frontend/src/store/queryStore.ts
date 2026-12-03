@@ -3,23 +3,33 @@
 // @thaw-domain: SQL Editor & Diagnostics
 
 import { create } from "zustand";
-import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { ExecuteQuery } from "../../bindings/thaw/internal/app/queryservice";
 import { isDetachedWindow, windowStorageKey } from "../utils/windowContext";
 
 // Wraps localStorage to swallow QuotaExceededError on setItem.
 // Persistence is best-effort — the in-memory store remains authoritative.
 //
-// The write is DEBOUNCED (#762): zustand's `persist` serializes the partialized
-// state and calls setItem synchronously on *every* `set()`, and a keystroke does
-// one `set()` (setSql) plus, on selection change, another (setSelectedSql). A
-// synchronous localStorage write in WKWebView blocks the main thread and makes
-// letters appear slowly as open scratch-tab content grows. Coalescing the writes
-// keeps only the latest value and flushes it after a short typing pause; the
-// in-memory store stays authoritative, so a dropped/late write only affects what
-// is restored after a reload — which persistence is explicitly best-effort about.
+// Both JSON.stringify and localStorage.setItem are DEBOUNCED (#762): zustand's
+// `persist` calls storage.setItem synchronously on *every* `set()` (typing via
+// setSql, selection changes via setSelectedSql). Using a custom PersistStorage
+// (instead of createJSONStorage, which stringifies before calling setItem)
+// keeps JSON.stringify AND synchronous WKWebView localStorage writes completely
+// off the typing and selection hot paths, flushing once after a 500ms pause.
+// The in-memory store stays authoritative, so a dropped/late write only
+// affects what is restored after a reload — which persistence is explicitly
+// best-effort about.
+interface PersistedQueryState {
+  tabs: Tab[];
+  activeTabId: string;
+  sql: string;
+  result: null;
+  error: string | null;
+  currentFile: string | null;
+}
+
 const PERSIST_DEBOUNCE_MS = 500;
-const pendingWrites = new Map<string, string>();
+const pendingWrites = new Map<string, StorageValue<PersistedQueryState>>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function flushPendingWrites(): void {
@@ -29,7 +39,7 @@ function flushPendingWrites(): void {
   }
   for (const [name, value] of pendingWrites) {
     try {
-      localStorage.setItem(name, value);
+      localStorage.setItem(name, JSON.stringify(value));
     } catch {
       // QuotaExceededError — silently drop; data lives in memory.
     }
@@ -47,7 +57,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-const safeLocalStorage: StateStorage = {
+const safeLocalStorage: PersistStorage<PersistedQueryState> = {
   getItem: (name) => {
     // Ephemeral detached windows keep their single tab in memory only so they
     // never read stale tabs or pollute localStorage with per-window keys.
@@ -55,7 +65,13 @@ const safeLocalStorage: StateStorage = {
     // A read must see the newest value even if its write is still pending —
     // otherwise a rehydrate racing an in-flight debounce would read stale data.
     const pending = pendingWrites.get(name);
-    return pending !== undefined ? pending : localStorage.getItem(name);
+    if (pending !== undefined) return pending;
+    try {
+      const raw = localStorage.getItem(name);
+      return raw ? (JSON.parse(raw) as StorageValue<PersistedQueryState>) : null;
+    } catch {
+      return null;
+    }
   },
   setItem: (name, value) => {
     if (isDetachedWindow()) return;
@@ -285,7 +301,7 @@ const initialTab = makeScratchTab([], { sql: INITIAL_SQL, savedSql: INITIAL_SQL 
 
 export const useQueryStore = create<QueryState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
   tabs: [initialTab],
   activeTabId: initialTab.id,
   splitTabId: null,
@@ -676,7 +692,10 @@ export const useQueryStore = create<QueryState>()(
       return { sql, tabs: patchTab(state.tabs, state.activeTabId, patch) };
     }),
 
-  setSelectedSql: (selectedSql) => set({ selectedSql }),
+  setSelectedSql: (selectedSql) => {
+    if (get().selectedSql === selectedSql) return;
+    set({ selectedSql });
+  },
 
   setResult: (result) =>
     set((state) => ({
@@ -853,7 +872,7 @@ export const useQueryStore = create<QueryState>()(
 }),
 {
   name: windowStorageKey("thaw-query-store"),
-  storage: createJSONStorage(() => safeLocalStorage),
+  storage: safeLocalStorage,
   // Persist the canonical tab state and the flat active-tab aliases.
   // isRunning and selectedSql are intentionally excluded so they always
   // reset to safe defaults (false / "") after a page reload.

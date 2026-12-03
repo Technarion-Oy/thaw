@@ -27,7 +27,7 @@ The find-widget tooltip fix (`utils/monacoTooltipFix.ts`) is separate: a global 
 
 Two workarounds in `SqlEditor.tsx`'s `handleMount`, both load-bearing — don't "simplify" them away:
 
-1. The `onDidChangeCursorSelection` handler defers its `setSelectedSql` store write via `setTimeout(0)`. Running it synchronously makes the Zustand re-render land mid-keystroke and the first character typed over a keyboard/double-click selection is dropped. `refreshOccurrences` stays synchronous so occurrence highlights update live during a drag.
+1. The `onDidChangeCursorSelection` handler defers its `setSelectedSql` store write via `setTimeout` (`0` ms for keyboard/click, `120` ms while mouse-dragging + `setTimeout(0)` flush on `mouseup`). Running it synchronously makes the Zustand re-render land mid-keystroke and the first character typed over a keyboard/double-click selection is dropped. `refreshOccurrences` is debounced while dragging (`120` ms, `80` ms for keyboard) and flushed immediately on `mouseup` so dragging stays 60 fps while occurrence highlights still appear live on pause and immediately on release.
 2. A capture-phase `mouseup`/`keydown` pair (`onDragMouseUp`/`onDragKeyDown`) intercepts the first printable key after a **mouse drag-select** and re-issues it via `editor.trigger("keyboard", "type", …)`. WKWebView wedges Monaco's hidden-`<textarea>` input deduction after a drag — the model never sees the first input — so without this the character is silently lost until the second press. Using `trigger("type")` (not `executeEdits`) preserves auto-surround/auto-close and undo coalescing.
 
 ## Multi-statement execution

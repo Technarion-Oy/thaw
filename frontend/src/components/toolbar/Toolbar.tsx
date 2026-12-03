@@ -24,8 +24,8 @@ export interface ToolbarProps {
   isRunning: boolean;
   /** Whether cancellation has been requested. */
   isCancelling: boolean;
-  /** The currently selected SQL text (if any). */
-  selectedSql: string;
+  /** Whether a non-empty SQL selection is active in the editor. */
+  hasSelection: boolean;
   /** Current username display. */
   currentUser: string | null;
   /** Current region display. */
@@ -67,7 +67,7 @@ export interface ToolbarProps {
 export default function Toolbar({
   isRunning,
   isCancelling,
-  selectedSql,
+  hasSelection,
   currentUser,
   currentRegion,
   onRun,
@@ -143,7 +143,7 @@ export default function Toolbar({
           <Text type="secondary" className="thaw-tb-hint">
             {isRunning
               ? "Esc to cancel"
-              : selectedSql.trim()
+              : hasSelection
               ? "\u2318\u21B5 \u00B7 running selection"
               : "\u2318\u21B5 to run"}
           </Text>

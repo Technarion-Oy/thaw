@@ -36,7 +36,7 @@ import { AnalyzeSqlSyntax, ParseJoinTableRefs, ComputeJoinOnConditions, AnalyzeS
 import { getSnowflakeSnippets, SNIPPET_CATEGORIES } from "./snowflakeSnippets";
 import { FUNCTION_CATEGORIES } from "./snowflakeSql";
 import { getOrCreateMenuId } from "./monacoMenu";
-import { UC, quoteIfNecessary, colCacheKey, normId, aiSchemaTables, statementTextInRanges, getFKs, getFKsCached, setFKCache, clearFKCache, currentCacheGeneration, bumpCacheGeneration, FKEntry, buildVariableSuggestions, identifierRangeAt, starMenuEligible, byteColToUtf16Col, gitDiffLines } from "./sqlEditorUtils";
+import { UC, quoteIfNecessary, colCacheKey, normId, aiSchemaTables, statementTextInRanges, getFKs, getFKsCached, setFKCache, clearFKCache, currentCacheGeneration, bumpCacheGeneration, FKEntry, buildVariableSuggestions, identifierRangeAt, starMenuEligible, byteColToUtf16Col, gitDiffLines, OCCURRENCE_MAX_MATCHES, isOccurrenceLineSpanEligible, isOccurrenceTextEligible } from "./sqlEditorUtils";
 import ExplainModal from "../results/ExplainModal";
 import { DEFAULT_EDITOR_PREFS, EditorPrefs, formatSQL } from "../../utils/sqlFormatter";
 import { kindSupportsDdl } from "../../utils/objectDdl";
@@ -98,10 +98,19 @@ function toUtf16Markers(markers: DiagMarker[], model: monacoLib.editor.ITextMode
 // and don't accumulate duplicate providers on editor remounts.
 const DDL_CACHE_TTL = 60_000; // ms — stale entries are re-fetched after this
 const hoverDDLCache = new Map<string, { ddl: string; ts: number }>();
+let completionProviderDisposable: { dispose(): void } | null = null;
 let hoverProviderDisposable: { dispose(): void } | null = null;
 let inlineCompletionsDisposable: { dispose(): void } | null = null;
 let signatureHelpDisposable: { dispose(): void } | null = null;
 let codeActionProviderDisposable: { dispose(): void } | null = null;
+
+// Maps each mounted editor's Monaco model to its owning tabId so singleton
+// module-level providers (completion, inline completions) resolve against that
+// pane's own session context rather than closing over one mount (#717).
+const modelTabIdMap = new WeakMap<monacoLib.editor.ITextModel, string | undefined>();
+function sessionForModel(model: monacoLib.editor.ITextModel | null | undefined): { database: string; schema: string } {
+  return sessionForTab(model ? modelTabIdMap.get(model) : undefined);
+}
 
 // Module-level editor preferences — updated whenever the user saves new prefs.
 let editorPrefsRef: EditorPrefs = { ...DEFAULT_EDITOR_PREFS };
@@ -762,14 +771,24 @@ let _expandWildcardRegistered = false;
 })();
 
 export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {}) {
-  const activeSql       = useQueryStore((s) => s.sql);
   const activeSqlSetter = useQueryStore((s) => s.setSql);
-  const tabs            = useQueryStore((s) => s.tabs);
   const setSqlForTab    = useQueryStore((s) => s.setSqlForTab);
   const setSelectedSql  = useQueryStore((s) => s.setSelectedSql);
+  const activeTabId     = useQueryStore((s) => s.activeTabId);
 
-  const activeTabId = useQueryStore((s) => s.activeTabId);
-  const sql    = tabId ? (tabs.find((t) => t.id === tabId)?.sql ?? "") : activeSql;
+  // Select only primitive fields for THIS tab (not the whole `tabs` array), so
+  // editing in one split pane or a background query completing never triggers
+  // unnecessary re-renders here.
+  const sql = useQueryStore((s) =>
+    tabId ? (s.tabs.find((t) => t.id === tabId)?.sql ?? "") : s.sql,
+  );
+  const activeKind = useQueryStore((s) =>
+    s.tabs.find((t) => t.id === (tabId ?? s.activeTabId))?.kind,
+  );
+  const activeFilePath = useQueryStore((s) =>
+    s.tabs.find((t) => t.id === (tabId ?? s.activeTabId))?.path ?? null,
+  );
+
   // Memoize so `setSql`'s identity is stable across the per-keystroke re-renders
   // (SqlEditor re-renders on every edit). Without this, the split/secondary pane
   // (mounted with a tabId) got a fresh arrow every render, which churned
@@ -784,8 +803,6 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
   // THIS editor's own per-tab session context (see sessionForTab, #717).
   const editorSession = () => sessionForTab(tabId);
 
-  const activeTab      = tabs.find((t) => t.id === (tabId ?? activeTabId));
-  const activeKind     = activeTab?.kind;
   const editorLanguage = activeKind === "python" ? "python"
     : activeKind === "yaml"   ? "yaml"
     : activeKind === "markdown" ? "markdown"
@@ -793,8 +810,8 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     : "sql";
 
   const yamlModelPath = editorLanguage === "yaml"
-    ? (activeTab?.path
-        ? monacoLib.Uri.file(activeTab.path).toString()
+    ? (activeFilePath
+        ? monacoLib.Uri.file(activeFilePath).toString()
         : `file:///untitled-${tabId ?? activeTabId}.yml`)
     : undefined;
   const resolved          = useThemeStore((s) => s.resolved);
@@ -807,6 +824,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const activeStmtDecRef = useRef<any>(null);
+  const activeStmtHasDecRef = useRef(false);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const fnDecRef          = useRef<any>(null);
@@ -817,7 +835,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
   // so that the stable handleMount closure always reads the latest value.
   const activeFilePathRef    = useRef<string | null>(null);
   const refreshGitGutterRef  = useRef<(() => Promise<void>) | null>(null);
-  activeFilePathRef.current  = activeTab?.path ?? null;
+  activeFilePathRef.current  = activeFilePath;
   const fnDecTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
   const diagTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Monotonic run token: a newer runDiagnostics supersedes an in-flight older one
@@ -887,7 +905,6 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
   }, [tooltipCtxMenu]);
 
   // ── Git gutter: clear HEAD cache and re-run when the shown tab OR file changes ──
-  const activeFilePath = activeTab?.path ?? null;
   // Depend on activeFilePath too, not just the tab id: a recycled preview tab (and a
   // Save-As) keeps the same id while swapping the file underneath it, so keying on id
   // alone would leave the previous file's gutter markers up until the 400ms-debounced
@@ -934,6 +951,18 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
   };
 
   const handleMount: OnMount = (editor, monaco) => {
+    const initialModel = editor.getModel();
+    if (initialModel) modelTabIdMap.set(initialModel, tabId);
+    editor.onDidChangeModel(() => {
+      const m = editor.getModel();
+      if (m) modelTabIdMap.set(m, tabId);
+    });
+
+    // Track left-button drag state inside the editor so hover IPCs, occurrence
+    // scans, selection-store syncs, and context-menu gates stay off the drag
+    // hot path and flush immediately on mouseup.
+    let isEditorMouseDown = false;
+
     if (!tabId) {
       setEditorInstance(editor);
       editor.onDidDispose(() => setEditorInstance(null));
@@ -979,6 +1008,15 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       editorPrefsRef = (e as CustomEvent<EditorPrefs>).detail;
     };
     window.addEventListener("thaw:editor-prefs-changed", handlePrefsChanged);
+    editor.onDidDispose(() => {
+      window.removeEventListener("thaw:editor-prefs-changed", handlePrefsChanged);
+      if (fnDecTimerRef.current) clearTimeout(fnDecTimerRef.current);
+      if (diagTimerRef.current) clearTimeout(diagTimerRef.current);
+      if (gitGutterTimerRef.current) clearTimeout(gitGutterTimerRef.current);
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      if (hoverHideTimerRef.current) clearTimeout(hoverHideTimerRef.current);
+      if (yamlHoverAdjustTimerRef.current) clearTimeout(yamlHoverAdjustTimerRef.current);
+    });
 
     if (!fnNamesLoaded) {
       GetAllFunctionNames().then((fns) => {
@@ -1358,7 +1396,8 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.UpArrow,   () => trigger("editor.action.insertCursorAbove"));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.DownArrow, () => trigger("editor.action.insertCursorBelow"));
 
-    monaco.languages.registerCompletionItemProvider("sql", {
+    if (!completionProviderDisposable) {
+    completionProviderDisposable = monaco.languages.registerCompletionItemProvider("sql", {
       triggerCharacters: ["."],
       provideCompletionItems: async (model: any, position: any) => {
         await ensureKeywordsLoaded();
@@ -1493,7 +1532,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                   sql: model.getValue(),
                   cursorOffset: model.getOffsetAt(position),
                   storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
-                  session: editorSession(),
+                  session: sessionForModel(model),
                   lineUpToWord,
                 } as any);
 
@@ -1604,7 +1643,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           sql: model.getValue(),
           cursorOffset,
           storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
-          session: editorSession(),
+          session: sessionForModel(model),
           lineUpToWord,
         } as any);
         const declaredVars: string[] = ctx?.scripting?.variables ?? [];
@@ -1645,7 +1684,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         if ((wordIsOn || isInJoinOnClause) && schemaAutocompleteEnabled && ctxTableRefs.length >= 2) {
           const rawRefs = await ParseJoinTableRefs(textToCursor);
           if (rawRefs && (rawRefs as any[]).length >= 2) {
-            const resolvedRefs = await ResolveTableRefs(rawRefs as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, editorSession() as any);
+            const resolvedRefs = await ResolveTableRefs(rawRefs as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
             if (resolvedRefs && resolvedRefs.length >= 2) {
               for (const ref of resolvedRefs) {
                 warmUpFKsForSchema(ref.db, ref.schema).catch(() => {});
@@ -1684,7 +1723,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           const hasTriggerC = !!rawRefsC && (rawRefsC as any[]).length >= 2;
 
           if (hasTriggerC) {
-            const resolvedC = await ResolveTableRefs(rawRefsC as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, editorSession() as any);
+            const resolvedC = await ResolveTableRefs(rawRefsC as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
             if (resolvedC && resolvedC.length >= 2) {
               const fkEntriesC: any[] = [];
               const colEntriesC: any[] = [];
@@ -1714,7 +1753,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         if ((usingInCtx || usingPartialInCtx) && schemaAutocompleteEnabled) {
           const usingRefs = ctxTableRefs.length >= 2 ? ctxTableRefs : (await ParseJoinTableRefs(textToCursor) || []);
           if (usingRefs.length >= 2) {
-            const resolvedUsing = await ResolveTableRefs(usingRefs as any[], objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, (ctx?.useContext ?? { database: "", schema: "" }) as any, editorSession() as any);
+            const resolvedUsing = await ResolveTableRefs(usingRefs as any[], objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, (ctx?.useContext ?? { database: "", schema: "" }) as any, sessionForModel(model) as any);
             if (resolvedUsing && resolvedUsing.length >= 2) {
               // Get columns for the last two refs (the JOIN pair)
               const lastTwo = resolvedUsing.slice(-2);
@@ -1922,6 +1961,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         };
       },
     });
+    }
 
     // ── Quick-Fix CodeActionProvider ──────────────────────────────────────────
     if (codeActionProviderDisposable) {
@@ -2131,6 +2171,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           }
         }
       }
+      if (isEditorMouseDown) return false;
       const coords = positionTooltip(pos, ddl ? 320 : 40);
       if (!coords) return false;
       if (hoverHideTimerRef.current) { clearTimeout(hoverHideTimerRef.current); hoverHideTimerRef.current = null; }
@@ -2142,7 +2183,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     // only for kinds whose DDL can actually be shown (don't promise what we can't render).
     const evaluateCmdLink = (pos: any) => {
       const m = editor.getModel();
-      if (!cmdModHeld || !pos || !m || m.getLanguageId() !== "sql" ||
+      if (isEditorMouseDown || !cmdModHeld || !pos || !m || m.getLanguageId() !== "sql" ||
           !useFeatureFlagsStore.getState().flags.ddlHoverTooltips) { clearCmdLink(); return; }
       // Position recorded against a since-swapped document (tab switch) → not ours.
       if (posIsStale()) { clearCmdLink(); return; }
@@ -2176,7 +2217,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     const showDdlAtLastPos = () => {
       const pos = lastSqlMousePos;
       const m = editor.getModel();
-      if (!pos || !m || m.getLanguageId() !== "sql" ||
+      if (isEditorMouseDown || !pos || !m || m.getLanguageId() !== "sql" ||
           !useFeatureFlagsStore.getState().flags.ddlHoverTooltips) return;
       if (posIsStale()) return;    // pos belongs to a since-swapped document (tab switch)
       if (markerAt(pos)) return;   // diagnostic marker wins at this position (match mouse-move flow)
@@ -2230,8 +2271,15 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     editor.onMouseMove((e: any) => {
       currentMouseYRef.current = (e.event as any).posy ?? 0;
 
+      // Never run hover DOM queries or Wails IPCs while a mouse button is held
+      // (dragging to select text). Check `buttons` (held-button bitmask), NOT
+      // `leftButton` (which is computed from `e.button === 0` and is always true
+      // on mousemove).
+      const buttonsDown = isEditorMouseDown || ((e.event as any)?.buttons ?? 0) !== 0;
+
       const model = editor.getModel();
       if (model?.getLanguageId() === "yaml") {
+        if (buttonsDown) return;
         if (yamlHoverSetTopRef.current !== null) {
           const dom = editor.getDomNode();
           const hoverEl = (
@@ -2295,9 +2343,16 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
 
       if (model && model.getLanguageId() !== "sql") return;
 
-      cmdModHeld = !!((e.event as any)?.ctrlKey || (e.event as any)?.metaKey);
       lastSqlMousePos = e.target?.position ?? null;
       lastSqlMouseVersion = model?.getVersionId() ?? null;
+
+      if (buttonsDown) {
+        if (hoverTimerRef.current) { clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
+        clearCmdLink();
+        return;
+      }
+
+      cmdModHeld = !!((e.event as any)?.ctrlKey || (e.event as any)?.metaKey);
       evaluateCmdLink(lastSqlMousePos);
 
       if (!useFeatureFlagsStore.getState().flags.ddlHoverTooltips) {
@@ -2306,19 +2361,21 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         return;
       }
 
-      void (async () => {
+      // Cheap synchronous hit-test on raw mouse-move (ZERO IPCs while sweeping
+      // across the editor). The authoritative full-document tokenization
+      // (`identifierAt` → `GetIdentifierAtColumn`, #920) runs only after the
+      // 200 ms hover pause below.
       const pos = e.target?.position;
-      const idParts = (pos && model) ? await identifierAt(pos) : null;
-      const parts = partTexts(idParts);
-
       const diagMarkerAtPos = (pos && model)
         ? (monaco.editor.getModelMarkers({ owner: "thaw-sql", resource: model.uri }).find((m: any) =>
             pos.lineNumber >= m.startLineNumber && pos.lineNumber <= m.endLineNumber &&
             pos.column    >= m.startColumn      && pos.column    <= m.endColumn,
           ) ?? null)
         : null;
+      const lineText = (pos && model) ? lineContentAt(model, pos) : null;
+      const identRng = (pos && lineText !== null) ? identifierRangeAt(lineText, pos.column - 1) : null;
 
-      if ((!parts || parts.length === 0) && !diagMarkerAtPos) {
+      if (!identRng && !diagMarkerAtPos) {
         lastHoverWordRef.current = null;
         if (hoverTimerRef.current) { clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
         if (!isOnTooltipRef.current) scheduleHide();
@@ -2328,53 +2385,63 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       cancelHide();
       currentHoverPosRef.current = pos;
 
-      const wordKey = (parts && parts.length > 0)
-        ? parts.join("\0")
-        : `marker:${diagMarkerAtPos!.startLineNumber}:${diagMarkerAtPos!.startColumn}`;
+      // Key on the diagnostic marker (which takes precedence) or the hovered
+      // identifier's line:start:end span so moving across characters of the same
+      // word does not reset the 200 ms timer or re-fire IPCs.
+      const wordKey = diagMarkerAtPos
+        ? `marker:${diagMarkerAtPos.startLineNumber}:${diagMarkerAtPos.startColumn}`
+        : `${pos.lineNumber}:${identRng!.start}:${identRng!.end}`;
       if (wordKey === lastHoverWordRef.current) return;
       lastHoverWordRef.current = wordKey;
 
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
 
       hoverTimerRef.current = setTimeout(async () => {
-        if (lastHoverWordRef.current !== wordKey) return;
-        const pos = currentHoverPosRef.current;
-        if (!pos) return;
+        if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
+        const hoverPos = currentHoverPosRef.current;
+        if (!hoverPos) return;
 
-        {
-          const mModel = editor.getModel();
-          if (mModel) {
-            // ── Syntax / validation markers (plain message) ─────────────────
-            const diagMarker = monaco.editor.getModelMarkers({ owner: "thaw-sql", resource: mModel.uri }).find((m: any) =>
-              pos.lineNumber >= m.startLineNumber && pos.lineNumber <= m.endLineNumber &&
-              pos.column    >= m.startColumn      && pos.column    <= m.endColumn,
-            );
-            if (diagMarker) {
-              const coords = positionTooltip(pos, 80);
-              if (coords) {
-                if (hoverHideTimerRef.current) { clearTimeout(hoverHideTimerRef.current); hoverHideTimerRef.current = null; }
-                setDdlHover({
-                  kind: diagMarker.severity === 8 ? "ERROR" : "WARNING",
-                  db: "", schema: "",
-                  name: diagMarker.message,
-                  ddl: "",
-                  x: coords.x, y: coords.y,
-                });
-              }
-              return;
-            }
+        const mModel = editor.getModel();
+        if (!mModel) return;
+
+        // ── Syntax / validation markers (plain message, no IPC needed) ────
+        const diagMarker = monaco.editor.getModelMarkers({ owner: "thaw-sql", resource: mModel.uri }).find((m: any) =>
+          hoverPos.lineNumber >= m.startLineNumber && hoverPos.lineNumber <= m.endLineNumber &&
+          hoverPos.column    >= m.startColumn      && hoverPos.column    <= m.endColumn,
+        );
+        if (diagMarker) {
+          const coords = positionTooltip(hoverPos, 80);
+          if (coords) {
+            if (hoverHideTimerRef.current) { clearTimeout(hoverHideTimerRef.current); hoverHideTimerRef.current = null; }
+            setDdlHover({
+              kind: diagMarker.severity === 8 ? "ERROR" : "WARNING",
+              db: "", schema: "",
+              name: diagMarker.message,
+              ddl: "",
+              x: coords.x, y: coords.y,
+            });
           }
+          return;
         }
 
-        if (!parts || parts.length === 0) return;
+        // Authoritative tokenizer-based identifier lookup (#920): excludes
+        // comments, string literals, and non-scripting dollar-quoted bodies.
+        const idParts = await identifierAt(hoverPos);
+        if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
+        const parts = partTexts(idParts);
+        if (!parts || parts.length === 0) {
+          if (!isOnTooltipRef.current) scheduleHide();
+          return;
+        }
 
         if (parts.length === 2) {
           const matchedTable = await matchTableAlias(parts);
+          if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
           if (matchedTable) {
             const cacheKey = `${UC(matchedTable.db)}\0${UC(matchedTable.schema)}\0${UC(matchedTable.name)}`;
             const cols = colInfoCache.get(cacheKey);
             const col = cols?.find((c) => c.name.toUpperCase() === parts[1].toUpperCase());
-            const coords = col ? positionTooltip(pos, 320) : null;
+            const coords = col ? positionTooltip(hoverPos, 320) : null;
             if (col && coords) {
               if (hoverHideTimerRef.current) { clearTimeout(hoverHideTimerRef.current); hoverHideTimerRef.current = null; }
               setDdlHover({
@@ -2399,9 +2466,10 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
 
         // Any object in the store (any kind). Plain hover → identity tooltip
         // (kind + name); with the modifier held → full DDL. No click needed.
-        const obj = idParts ? await resolveStoreObject(idParts, editorSession(), await useContextAt(pos)) : null;
+        const obj = idParts ? await resolveStoreObject(idParts, editorSession(), await useContextAt(hoverPos)) : null;
+        if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
         if (obj) {
-          const shown = await showObjectTooltip(pos, obj, cmdModHeld);
+          const shown = await showObjectTooltip(hoverPos, obj, cmdModHeld);
           // Modifier held over a DDL-capable kind but the fetch failed → unpin the
           // word so jittering the mouse re-runs the fetch instead of deduping out.
           if (cmdModHeld && kindSupportsDdl(obj.kind) && !shown) lastHoverWordRef.current = null;
@@ -2413,9 +2481,11 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           try {
             // Prevent keywords (REPLACE, LEFT, RIGHT) from showing function tooltips
             // when they are being used as SQL keywords rather than function calls.
-            const wordInfo = model?.getWordAtPosition(pos);
-            if (wordInfo) {
-              const textAfterWord = model?.getLineContent(pos.lineNumber).substring(wordInfo.endColumn - 1);
+            const liveModel = editor.getModel();
+            const liveLine = liveModel ? lineContentAt(liveModel, hoverPos) : null;
+            const wordInfo = liveModel && liveLine !== null ? liveModel.getWordAtPosition(hoverPos) : null;
+            if (wordInfo && liveLine !== null) {
+              const textAfterWord = liveLine.substring(wordInfo.endColumn - 1);
               const isFollowedByParen = /^\s*\(/.test(textAfterWord || "");
 
               // Snowflake has a few parameterless context functions that don't need parentheses
@@ -2428,12 +2498,13 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
               }
             }
             const fns = await GetFunctionTooltip(parts[0]);
+            if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
             if (fns && fns.length > 0) {
               const sigs = fns.map((fn: any) => fn.functionSignature).join("\n");
               const desc = fns.find((fn: any) => fn.description)?.description ?? "";
               const fnDdl = desc ? `${sigs}\n\n${desc}` : sigs;
               const fnKind = fns[0].functionType === "UDF" ? "UDF" : "FUNCTION";
-              const coords = positionTooltip(pos, 320);
+              const coords = positionTooltip(hoverPos, 320);
               if (coords) {
                 if (hoverHideTimerRef.current) { clearTimeout(hoverHideTimerRef.current); hoverHideTimerRef.current = null; }
                 setDdlHover({ ddl: fnDdl, kind: fnKind, db: "", schema: "", name: parts[0].toUpperCase(), x: coords.x, y: coords.y });
@@ -2447,7 +2518,6 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
 
         setDdlHover(null);
       }, 200);
-      })();
     });
 
     editor.onMouseLeave(() => {
@@ -2482,7 +2552,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           const resolveRefs = async (sql: string): Promise<ResolvedRef[]> => {
             const raw = await ParseJoinTableRefs(sql);
             if (!raw || (raw as any[]).length === 0) return [];
-            return (await ResolveTableRefs(raw as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, editorSession() as any)) ?? [];
+            return (await ResolveTableRefs(raw as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any)) ?? [];
           };
 
           const lastJoinSeg = (prefixFull.split(/\bJOIN\b/i).pop() ?? "").trim();
@@ -2592,65 +2662,104 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     }
 
     const occurrences = editor.createDecorationsCollection([]);
+    let hasOccurrences = false;
+    let occTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearOccurrences = () => {
+      if (hasOccurrences) {
+        occurrences.clear();
+        hasOccurrences = false;
+      }
+    };
 
     const refreshOccurrences = () => {
+      clearTimeout(occTimer);
+      occTimer = undefined;
       const selection = editor.getSelection();
       const model     = editor.getModel();
 
-      if (!model || !selection || selection.isEmpty()) {
-        occurrences.clear();
+      if (!model || !selection || selection.isEmpty() ||
+          !isOccurrenceLineSpanEligible(selection.startLineNumber, selection.endLineNumber)) {
+        clearOccurrences();
         return;
       }
 
       const selectedText = model.getValueInRange(selection);
 
-      if (selectedText.trim().length < 2) {
-        occurrences.clear();
+      if (!isOccurrenceTextEligible(selectedText)) {
+        clearOccurrences();
         return;
       }
 
       const matches = model.findMatches(
         selectedText,
-        true,   
-        false,  
-        true,   
-        null,   
-        false,  
+        true,
+        false,
+        true,
+        null,
+        false,
+        OCCURRENCE_MAX_MATCHES,
       );
 
-      occurrences.set(
-        matches
-          .filter((m) => !selection.equalsRange(m.range))
-          .map((m) => ({
-            range: m.range,
-            options: {
-              inlineClassName: "sql-occurrence-highlight",
-              overviewRuler: {
-                color: "rgba(173, 214, 255, 0.5)",
-                position: monaco.editor.OverviewRulerLane.Center,
-              },
+      const decos = matches
+        .filter((m) => !selection.equalsRange(m.range))
+        .map((m) => ({
+          range: m.range,
+          options: {
+            inlineClassName: "sql-occurrence-highlight",
+            overviewRuler: {
+              color: "rgba(173, 214, 255, 0.5)",
+              position: monaco.editor.OverviewRulerLane.Center,
             },
-          })),
-      );
+          },
+        }));
+
+      if (decos.length === 0) {
+        clearOccurrences();
+      } else {
+        occurrences.set(decos);
+        hasOccurrences = true;
+      }
     };
 
     // ponytail: defer the setSelectedSql store write (a React re-render) past
     // Monaco's keystroke tick — running it synchronously here drops the first
-    // keystroke when typing over a selection (issue #575). refreshOccurrences
-    // stays synchronous so occurrence highlights still update live during a drag.
+    // keystroke when typing over a selection (issue #575). Both occurrence
+    // highlights and selection sync are debounced while actively dragging so
+    // sweeping the cursor stays 60fps, then flushed immediately on mouseup
+    // (selection sync still deferred via setTimeout(0) to preserve #575).
     let selectionTimer: ReturnType<typeof setTimeout> | undefined;
-    editor.onDidChangeCursorSelection(() => {
-      refreshOccurrences();
+    const syncSelectedSql = () => {
       clearTimeout(selectionTimer);
-      selectionTimer = setTimeout(() => {
-        const selection = editor.getSelection();
-        const selected  = selection && !selection.isEmpty()
-          ? editor.getModel()?.getValueInRange(selection) ?? ""
-          : "";
-        setSelectedSql(selected);
-      }, 0);
+      selectionTimer = undefined;
+      const selection = editor.getSelection();
+      const selected  = selection && !selection.isEmpty()
+        ? editor.getModel()?.getValueInRange(selection) ?? ""
+        : "";
+      setSelectedSql(selected);
+    };
+
+    editor.onDidChangeCursorSelection(() => {
+      const selection = editor.getSelection();
+      clearTimeout(occTimer);
+      if (!selection || selection.isEmpty()) {
+        clearOccurrences();
+      } else {
+        occTimer = setTimeout(refreshOccurrences, isEditorMouseDown ? 120 : 80);
+      }
+
+      clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(syncSelectedSql, isEditorMouseDown ? 120 : 0);
     });
-    editor.onDidDispose(() => clearTimeout(selectionTimer));
+    editor.onDidBlurEditorText(() => {
+      // Flush any pending drag/selection sync when focus leaves the editor (e.g.
+      // user clicks the Toolbar Run button right after a selection).
+      if (selectionTimer !== undefined) syncSelectedSql();
+    });
+    editor.onDidDispose(() => {
+      clearTimeout(occTimer);
+      clearTimeout(selectionTimer);
+    });
 
     // After a mouse drag-select, WKWebView wedges Monaco's hidden-textarea input
     // deduction: the first printable key typed over the selection produces no
@@ -2704,7 +2813,12 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
 
     editor.addCommand(
       monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
-      () => window.dispatchEvent(new CustomEvent("run-query"))
+      () => {
+        // Ensure queryStore.selectedSql reflects the live selection even if
+        // Cmd+Enter is pressed immediately after selecting or mid-drag.
+        syncSelectedSql();
+        window.dispatchEvent(new CustomEvent("run-query"));
+      }
     );
 
     editor.addCommand(
@@ -2733,9 +2847,37 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       starCtxKey.set(!!pos && starMenuEligible(line, pos.column));
       identCtxKey.set(!!pos && identifierRangeAt(line, pos.column - 1) !== null);
     };
-    editor.onDidChangeCursorPosition((e) => updateCtxMenuGates(e.position));
+    editor.onDidChangeCursorPosition((e) => {
+      if (!isEditorMouseDown) updateCtxMenuGates(e.position);
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    editor.onMouseDown((e: any) => { if (e.event?.rightButton) updateCtxMenuGates(e.target?.position); });
+    editor.onMouseDown((e: any) => {
+      if (e.event?.rightButton) {
+        updateCtxMenuGates(e.target?.position);
+      } else if (e.event?.leftButton) {
+        isEditorMouseDown = true;
+        if (hoverTimerRef.current) { clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
+        lastHoverWordRef.current = null;
+        clearCmdLink();
+        if (!isOnTooltipRef.current && !isCtxMenuOpenRef.current) setDdlHover(null);
+      }
+    });
+    const onEditorMouseUp = () => {
+      if (!isEditorMouseDown) return;
+      isEditorMouseDown = false;
+      refreshOccurrences();
+      clearTimeout(selectionTimer);
+      // Still defer past the event tick to preserve the #575 WKWebView fix.
+      selectionTimer = setTimeout(syncSelectedSql, 0);
+      updateCtxMenuGates(editor.getPosition());
+    };
+    const onEditorWindowBlur = () => { isEditorMouseDown = false; };
+    window.addEventListener("mouseup", onEditorMouseUp);
+    window.addEventListener("blur", onEditorWindowBlur);
+    editor.onDidDispose(() => {
+      window.removeEventListener("mouseup", onEditorMouseUp);
+      window.removeEventListener("blur", onEditorWindowBlur);
+    });
     editor.onContextMenu((e) => {
       _activeSnippetEditor = editor;
       _ctxMenuTabId = tabId; // resolve against this pane's own session (#717)
@@ -2932,13 +3074,23 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     const dec = activeStmtDecRef.current;
     if (!dec) return;
     if (activeStmtIdx == null) {
-      dec.clear();
+      if (activeStmtHasDecRef.current) {
+        dec.clear();
+        activeStmtHasDecRef.current = false;
+      }
       return;
     }
     void (async () => {
       const ranges = (await GetSqlStatementRanges(sql)) ?? [];
       const range  = ranges[activeStmtIdx];
-      if (!range) { dec.clear(); return; }
+      if (!range) {
+        if (activeStmtHasDecRef.current) {
+          dec.clear();
+          activeStmtHasDecRef.current = false;
+        }
+        return;
+      }
+      activeStmtHasDecRef.current = true;
       dec.set([{
         range: {
           startLineNumber: range.startLine,

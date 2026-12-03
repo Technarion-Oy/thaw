@@ -61,8 +61,8 @@ mis-firing the "No database/schema selected" diagnostics (#717).
 - `pendingMcpMarkers` — `Map<tabId, DiagMarker[]>` for MCP marker seeding. Written by `QueryPage` when the `mcp:open-sql-tab` Wails event fires; read and cleared by `onDidChangeModelContent` in `SqlEditor`. Markers are applied immediately before the 400ms debounced diagnostics run, so the user sees inline errors as soon as the tab opens.
 
 **Provider registration:** All completion, hover, signature-help, and code-action providers
-are registered once at module level (disposable refs). Never re-register inside the component
-render or `handleMount` — doing so accumulates duplicate providers across editor remounts.
+are registered once at module level (disposable refs, including `completionProviderDisposable`). Never re-register inside the component
+render or `handleMount` — doing so accumulates duplicate providers across editor remounts. Singleton providers resolve per-pane sessions via `modelTabIdMap` (`sessionForModel(model)`) so split panes keep their own tab session (#717).
 
 **Inline completions are debounced (#762):** Monaco calls `provideInlineCompletions` on every
 keystroke, and each call can fire 2–3 Wails round-trips (JOIN ON resolution via
@@ -101,12 +101,9 @@ The whole block is skipped when `aiPrefsStore.schemaContext` is off, so the user
 feature don't pay for resolution the backend would discard anyway.
 
 **SqlEditor re-renders per keystroke (#762):** it reads `sql` for Monaco's controlled `value`,
-so unlike `QueryPage`/`TabBar` it can't be kept off the typing path. To keep that render cheap,
-the `options` object and `onChange` handler are memoized (`useMemo`/`useCallback`) — otherwise
-`@monaco-editor/react` re-applies `editor.updateOptions()` and disposes+re-subscribes the
-content-change listener on every character. Diagnostics, git-gutter, and function-name
-decoration passes are driven by Monaco `onDidChangeModelContent` (debounced 400/400/200 ms) and
-read `model.getValue()` directly, so they never depend on a React re-render.
+so unlike `QueryPage`/`TabBar` it can't be kept off the typing path. It selects only primitive fields for its own tab (`sql`, `activeKind`, `activeFilePath` — not the whole `tabs` array), and its `options` object and `onChange` handler are memoized (`useMemo`/`useCallback`) — otherwise `@monaco-editor/react` re-applies `editor.updateOptions()` and disposes+re-subscribes the content-change listener on every character. Diagnostics, git-gutter, and function-name decoration passes are driven by Monaco `onDidChangeModelContent` (debounced 400/400/200 ms) and read `model.getValue()` directly, so they never depend on a React re-render.
+
+**Smooth drag-selection & hover:** While a mouse button is held (`isEditorMouseDown` / `e.event.buttons !== 0`), `onMouseMove` skips all hover/IPC work and `onDidChangeCursorPosition` skips context-menu gate updates. On plain mouse-move (no button held), `onMouseMove` uses synchronous `identifierRangeAt` + marker hit-testing keyed by `${line}:${start}:${end}` (zero IPC while sweeping the mouse across the editor) and runs the full-document `identifierAt` (`GetIdentifierAtColumn`, #920) only after the 200 ms hover pause. `refreshOccurrences` caps line span (`OCCURRENCE_MAX_LINES`), selection length (`OCCURRENCE_MAX_LEN`), and match count (`OCCURRENCE_MAX_MATCHES` via `findMatches`'s `limitResultCount`), debounces during active drags/key-repeats, and flushes immediately on `mouseup`. `setSelectedSql` is likewise debounced while dragging, flushed on `mouseup` (deferred via `setTimeout(0)` to preserve #575), and flushed synchronously before `Cmd+Enter` (`run-query`) or editor blur.
 
 **Object hover + cmd/ctrl modifier (`ddlHoverTooltips` flag):** `resolveStoreObject(parts,
 session, useCtx)` (module-level) resolves a dotted identifier under the cursor to a store object
@@ -334,10 +331,12 @@ Cmd/Ctrl+V/C/X handler in `App.tsx` (which skips the code buffer via `monaco.edi
   `SqlEditor`, not by per-cell notebook editors.
 - **Typing over a selection — two WKWebView workarounds you must not remove (#575):**
   1. In `onDidChangeCursorSelection`, the `setSelectedSql` store write is deferred via
-     `setTimeout(0)`; running it synchronously drops the first keystroke typed over a
+     `setTimeout` (`0` ms for keyboard/click, `120` ms during mouse drag + `setTimeout(0)`
+     flush on `mouseup`); running it synchronously drops the first keystroke typed over a
      keyboard/double-click selection (the Zustand re-render lands mid-keystroke).
-     `refreshOccurrences` deliberately stays synchronous so occurrence highlights still
-     update live during a drag.
+     `refreshOccurrences` is debounced (`120` ms drag / `80` ms keyboard) and flushed
+     immediately on `mouseup` so drag-selecting stays smooth while highlights still update
+     live on pause and instantly on release.
   2. The `onDragMouseUp`/`onDragKeyDown` capture-phase block intercepts the **first printable
      key after a mouse drag-select** and re-issues it via `editor.trigger("keyboard", "type", …)`.
      WKWebView wedges Monaco's hidden-textarea input deduction after a drag, so without this the

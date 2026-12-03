@@ -331,3 +331,60 @@ describe("queryStore multi-window localStorage partitioning", () => {
     expect(lsSet).not.toHaveBeenCalled();
   });
 });
+
+describe("queryStore selection and debounced persistence", () => {
+  beforeEach(() => stubBrowserGlobals());
+
+  it("setSelectedSql is a no-op when the value is unchanged", async () => {
+    const store = await loadStore();
+    const listener = vi.fn();
+    const unsub = store.subscribe(listener);
+
+    // Initial selectedSql is "" — setting "" again must not notify subscribers.
+    store.getState().setSelectedSql("");
+    expect(listener).not.toHaveBeenCalled();
+
+    store.getState().setSelectedSql("SELECT 1");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Repeating the same selection is also a no-op.
+    store.getState().setSelectedSql("SELECT 1");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsub();
+  });
+
+  it("defers JSON.stringify and localStorage writes until the debounce window elapses", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = await loadStore();
+      const stringifySpy = vi.spyOn(JSON, "stringify");
+      const lsSetSpy = vi.spyOn(globalThis.localStorage, "setItem");
+
+      // Simulate rapid typing/selection updates — neither stringify nor
+      // localStorage.setItem should run synchronously on the hot path.
+      store.getState().setSql("SELECT 1");
+      store.getState().setSql("SELECT 12");
+      store.getState().setSql("SELECT 123");
+      store.getState().setSelectedSql("123");
+      expect(stringifySpy).not.toHaveBeenCalled();
+      expect(lsSetSpy).not.toHaveBeenCalled();
+
+      // Pending write is still visible to getItem before the debounce flushes.
+      const storage = store.persist.getOptions().storage!;
+      const pending = await storage.getItem(store.persist.getOptions().name!);
+      expect((pending as any)?.state?.sql).toBe("SELECT 123");
+
+      // After the 500ms debounce, a single coalesced stringify + write runs.
+      vi.advanceTimersByTime(500);
+      expect(stringifySpy).toHaveBeenCalledTimes(1);
+      expect(lsSetSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(lsSetSpy.mock.calls[0][1]).state.sql).toBe("SELECT 123");
+
+      stringifySpy.mockRestore();
+      lsSetSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -59,22 +59,25 @@ store fires on recycle and drops that tab ID's `tabHistories`/`tabHistoryIds`/
 `tabCompareIds` entries (and its `readSeqRef` file-read guard), mirroring the
 `Tab.result`/`error` reset the store does for the reused tab.
 
-**Typing stays off the re-render path (#762)**
+**Typing & drag-selection stay off the re-render path (#762)**
 
 `QueryPage` renders the whole page — the results grid (`ResultGrid`, a heavy
-TanStack table) included — so it must **not** re-render on every keystroke.
-A keystroke does `setSql`, which rebuilds the `tabs` array and the flat `sql`
-alias. `QueryPage` therefore avoids subscribing to either: it selects only the
-fields it renders (`selectedSql`/`isRunning`/`error` + stable action refs, via
-`useShallow`) and subscribes to the tab-id signature (`tabIdsSig`) rather than
-the `tabs` array. `sql` is read via `useQueryStore.getState()` inside `runQuery`
-(and the save/close callbacks already read `getState().tabs`). `TabBar` uses the
-same signature trick — it subscribes to a signature of only the fields the strip
-shows (id/title/path/kind/diff/mcpOrigin/orphaned/dirty) and snapshots the live
-array with a `useMemo` keyed on it. `SqlEditor` is the only component that
-re-renders per keystroke (it reads `sql` for the controlled Monaco `value`); its
-`options` object and `onChange` handler are memoized so `@monaco-editor/react`
-doesn't re-apply options / re-subscribe the change listener each character.
+TanStack table) included — so it must **not** re-render on every keystroke or
+every character dragged across during a selection. A keystroke does `setSql`,
+which rebuilds the `tabs` array and the flat `sql` alias, and dragging updates
+`selectedSql`. `QueryPage` therefore avoids subscribing to `sql`, `tabs`, or the
+raw `selectedSql` string: it selects only the fields it renders (boolean
+`hasSelection`/`isRunning`/`error` + stable action refs, via `useShallow`) and
+subscribes to the tab-id signature (`tabIdsSig`) rather than the `tabs` array.
+Both `sql` and `selectedSql` are read via `useQueryStore.getState()` inside
+`runQuery` (and the save/close callbacks already read `getState().tabs`).
+`TabBar` uses the same signature trick — it subscribes to a signature of only
+the fields the strip shows (id/title/path/kind/diff/mcpOrigin/orphaned/dirty)
+and snapshots the live array with a `useMemo` keyed on it. `SqlEditor` is the
+only component that re-renders per keystroke (it reads `sql` for the controlled
+Monaco `value`); its `options` object and `onChange` handler are memoized so
+`@monaco-editor/react` doesn't re-apply options / re-subscribe the change
+listener each character.
 
 **Panel layout and split drag**
 
