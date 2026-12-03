@@ -174,7 +174,10 @@ func collectGoDeps(root string) ([]dep, error) {
 // global, so a module resolves to the same version on every platform; the first
 // platform that reports it wins and later ones are no-ops.
 func collectGoDepsFor(root, goos, goarch string, seen map[string]dep) error {
-	cmd := exec.Command("go", "list", "-deps", "-json", "./...")
+	// -buildvcs=false disables git VCS stamping, which is irrelevant to listing
+	// modules and exits 128 in containerized CI runners where the checkout is
+	// owned by a different UID.
+	cmd := exec.Command("go", "list", "-buildvcs=false", "-deps", "-json", "./...")
 	cmd.Dir = root
 	cmd.Stderr = os.Stderr
 	// CGO_ENABLED is pinned because Wails builds every platform with cgo and

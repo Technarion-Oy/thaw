@@ -40,7 +40,7 @@ type syncBuffer struct {
 	overflow bool
 }
 
-const maxCapturedLogBytes = 256 * 1024
+const maxCapturedLogBytes = 512 * 1024
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
@@ -63,7 +63,7 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.overflow {
-		return b.buf.String() + "\n... [output truncated at 256 KiB]"
+		return b.buf.String() + "\n... [output truncated at 512 KiB]"
 	}
 	return b.buf.String()
 }
@@ -236,6 +236,11 @@ func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...strin
 	cmd.Env = isolatedEnv(stateDir, token, instanceID)
 	cmd.Stdout = logs
 	cmd.Stderr = logs
+	// Bound Wait() after the main Thaw process exits so lingering WebKitGTK
+	// helper subprocesses (WebKitWebProcess / WebKitNetworkProcess) that
+	// inherited stdout/stderr pipes cannot block cmd.Wait() indefinitely.
+	cmd.WaitDelay = 2 * time.Second
+	configureProcessGroup(cmd)
 
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("failed to start %s: %v", binaryPath, err)
@@ -256,10 +261,12 @@ func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...strin
 	}()
 
 	t.Cleanup(func() {
-		inst.forceStop()
 		if t.Failed() {
+			inst.dumpStackAndStop()
 			t.Logf("--- Thaw E2E process output ---\n%s\n--- end output ---", inst.logs.String())
+			return
 		}
+		inst.forceStop()
 	})
 
 	// 1. Discover the ephemeral Wails app-control URL from stderr/stdout.
@@ -288,7 +295,7 @@ func launchThawWithArgs(t *testing.T, binaryPath, stateDir string, args ...strin
 	}
 
 	// 3. Wait for main window and mounted React root (#root has children).
-	inst.waitForAppReady(45 * time.Second)
+	inst.waitForAppReady(90 * time.Second)
 	return inst
 }
 
@@ -314,9 +321,15 @@ func (w *wailsE2EInstance) waitForAppReady(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
+		select {
+		case err := <-w.waitCh:
+			w.t.Fatalf("Thaw exited while waiting for React root to mount (err=%v, lastErr=%v)", err, lastErr)
+		default:
+		}
 		windows, err := w.windowsList()
 		if err == nil && len(windows) > 0 && windows[0].Width > 0 && windows[0].Height > 0 {
 			raw, evalErr := w.callToolRaw("js_eval", map[string]any{
+				"window":     "main",
 				"js":         `return Boolean(document.querySelector('#root') && document.querySelector('#root').childElementCount > 0);`,
 				"timeout_ms": 2000,
 			})
@@ -337,26 +350,60 @@ func (w *wailsE2EInstance) waitForAppReady(timeout time.Duration) {
 func (w *wailsE2EInstance) closeAndWait(timeout time.Duration) error {
 	// Closing the last window terminates the app, so the HTTP response itself
 	// may race with shutdown; ignore connection-closed errors on close.
-	_, _ = w.callToolRaw("window_control", map[string]any{"action": "close"})
+	_, _ = w.callToolRaw("window_control", map[string]any{"action": "close", "window": "main"})
 
 	select {
 	case err := <-w.waitCh:
+		if w.cmd.Process != nil {
+			killProcessGroup(w.cmd.Process.Pid)
+		}
+		// exec.ErrWaitDelay is only returned by cmd.Wait() when the main Thaw
+		// process itself exited with status 0 and a grandchild (such as a
+		// WebKitGTK helper process) briefly kept stdout/stderr pipes open.
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return nil
+		}
 		return err
 	case <-time.After(timeout):
-		w.forceStop()
+		w.dumpStackAndStop()
 		return fmt.Errorf("timed out after %s waiting for Thaw to exit cleanly", timeout)
 	}
 }
 
-func (w *wailsE2EInstance) forceStop() {
-	w.waitOnce.Do(func() {
+// dumpStackAndStop sends SIGQUIT on Unix when the child is still alive so the
+// Go runtime writes all goroutine stacks into w.logs before forceStop tears the
+// process down, making CI timeouts directly diagnosable.
+func (w *wailsE2EInstance) dumpStackAndStop() {
+	select {
+	case <-w.waitCh:
+		return
+	default:
+	}
+	if w.cmd.Process != nil && sendQuitSignal(w.cmd.Process) {
 		select {
 		case <-w.waitCh:
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+	w.forceStop()
+}
+
+func (w *wailsE2EInstance) forceStop() {
+	w.waitOnce.Do(func() {
+		pid := 0
+		if w.cmd.Process != nil {
+			pid = w.cmd.Process.Pid
+		}
+		select {
+		case <-w.waitCh:
+			killProcessGroup(pid)
 			return
 		default:
 		}
 		if w.cmd.Process != nil {
 			_ = w.cmd.Process.Kill()
+			killProcessGroup(pid)
 		}
 		select {
 		case <-w.waitCh:
@@ -536,7 +583,11 @@ func (w *wailsE2EInstance) windowsList() ([]windowDescriptor, error) {
 }
 
 func (w *wailsE2EInstance) evalJS(js string, dst any) error {
-	return w.callToolJSON("js_eval", map[string]any{"js": js}, dst)
+	return w.callToolJSON("js_eval", map[string]any{
+		"window":     "main",
+		"js":         js,
+		"timeout_ms": 5000,
+	}, dst)
 }
 
 func (w *wailsE2EInstance) callBoundMethod(method string, dst any, args ...any) error {

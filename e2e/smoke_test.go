@@ -271,7 +271,8 @@ func TestWailsE2ESmoke(t *testing.T) {
 				HasReattach bool   `json:"hasReattach"`
 			}
 			err := app1.callToolJSON("js_eval", map[string]any{
-				"window": detachedWinID,
+				"window":     detachedWinID,
+				"timeout_ms": 5000,
 				"js": `const p = new URLSearchParams(window.location.search);
 				const btn = Array.from(document.querySelectorAll('button')).find(
 					(b) => (b.textContent || '').includes('Re-attach')
@@ -617,7 +618,8 @@ func TestWailsE2ESmoke(t *testing.T) {
 				Mounted    bool   `json:"mounted"`
 			}
 			err := app1.callToolJSON("js_eval", map[string]any{
-				"window": winID,
+				"window":     winID,
+				"timeout_ms": 5000,
 				"js": `const p = new URLSearchParams(window.location.search);
 				return {
 					windowId: p.get('windowId') || '',

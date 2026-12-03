@@ -17,9 +17,10 @@ import (
 //
 // It re-runs scripts/gen_third_party_notices.go into a temp file and diffs it
 // against the committed copy. The generator needs `go`, `npm`, and an installed
-// frontend/node_modules; when any is unavailable (or the generator otherwise
-// fails to run), the test skips rather than failing, so CI environments without
-// a full toolchain stay green. It only fails on an actual content mismatch.
+// frontend/node_modules; when any is unavailable, the test skips rather than
+// failing, so CI environments without a full toolchain stay green. Once those
+// prerequisites are present, any generator failure (such as a missing go.sum
+// entry for another target OS) fails the test instead of silently skipping.
 //
 // The comparison is host-agnostic: the generator collects Go modules once per
 // shipped platform and merges them (see goPlatforms in the generator), so it
@@ -52,7 +53,7 @@ func TestThirdPartyNoticesUpToDate(t *testing.T) {
 	tmp := filepath.Join(t.TempDir(), "THIRD_PARTY_NOTICES.md")
 	cmd := exec.Command("go", "run", "scripts/gen_third_party_notices.go", "-o", tmp)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("generator failed to run (environment not ready): %v\n%s", err, out)
+		t.Fatalf("notices generator failed: %v\n%s", err, out)
 	}
 
 	regenerated, err := os.ReadFile(tmp)
