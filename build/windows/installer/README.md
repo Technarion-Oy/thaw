@@ -34,8 +34,8 @@ The output artifact is still `thaw-<arch>-installer.exe`.
 
 ## Signing flow in CI (issue #820)
 
-The release workflows (`build.yml` and `manual-release.yml`) sign in the
-correct order so the binary embedded in the installer is signed too:
+The production release workflow (`manual-release.yml`, inside the protected `release` environment) signs in the
+correct order so the binary embedded in the installer is signed too (`build.yml` dry-run builds compile and package unsigned binaries without touching Azure signing secrets):
 
 1. `wails3 task windows:build ARCH=<arch> VERSION=<ver>` compiles
    `build/bin/thaw.exe` (with `.syso` icon/manifest/version) and generates `wails_tools.nsh`.

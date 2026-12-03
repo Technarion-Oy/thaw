@@ -100,6 +100,10 @@ jobs:
             arch: arm64
 
     runs-on: ${{ matrix.os }}
+    # Scope Azure Trusted Signing (AZURE_*) and Apple Developer ID / notarization
+    # (APPLE_*) secrets to the protected `release` environment (required reviewers
+    # + branch/tag policy) so unreviewed branches can never read them.
+    environment: release
     permissions:
       contents: write
 
@@ -495,6 +499,9 @@ jobs:
     # signed checksums; missing Linux fragments still fail the check below.
     if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
+    # Scope Linux GPG signing secrets (GPG_PRIVATE_KEY, GPG_PASSPHRASE) to the
+    # protected `release` environment so unreviewed branches can never read them.
+    environment: release
     permissions:
       contents: write
 

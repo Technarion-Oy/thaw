@@ -69,8 +69,8 @@
     {
       "description": [
         "The Wails v3 CLI pinned in `go install .../cmd/wails3@vX.Y.Z` steps (build-check, build,",
-        "manual-release, macos-sign-test). Same depName as the go.mod requirement, so the Wails",
-        "packageRule groups the Go module, the four CLI pins, and @wailsio/runtime into one PR —",
+        "manual-release). Same depName as the go.mod requirement, so the Wails",
+        "packageRule groups the Go module, the three CLI pins, and @wailsio/runtime into one PR —",
         "the CLI, Go library, and JS runtime must not skew apart."
       ],
       "customType": "regex",

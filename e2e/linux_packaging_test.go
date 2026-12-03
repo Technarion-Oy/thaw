@@ -260,7 +260,9 @@ func TestLinuxNFPMConfigAndTaskfileInvariants(t *testing.T) {
 // TestLinuxPackageWorkflowInvariants verifies that both build.yml and
 // manual-release.yml build linux/amd64 and linux/arm64 packages, enforce
 // STRICT_VERSION on release/tag builds, and aggregate GPG-signed checksums in
-// a dedicated post-build job that runs unless the workflow is canceled.
+// a dedicated post-build job that runs unless the workflow is canceled
+// (using the production key only in manual-release.yml and an ephemeral key in
+// build.yml dry runs).
 func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 	root := repoRoot(t)
 	for _, rel := range []string{
@@ -282,11 +284,36 @@ func TestLinuxPackageWorkflowInvariants(t *testing.T) {
 			"!cancelled()", //nolint:misspell // GitHub Actions status function uses British spelling
 			"checksums-linux-amd64.txt",
 			"checksums-linux-arm64.txt",
-			"gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt",
 			"gpg --verify checksums.txt.sig checksums.txt",
 		} {
 			if !strings.Contains(wf, want) {
 				t.Errorf("%s missing required Linux packaging/signing step %q", rel, want)
+			}
+		}
+
+		if strings.HasSuffix(rel, "manual-release.yml") {
+			want := "gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt"
+			if !strings.Contains(wf, want) {
+				t.Errorf("%s missing required production Linux GPG signing step %q", rel, want)
+			}
+		} else {
+			for _, want := range []string{
+				"--quick-generate-key",
+				"checksums.ephemeral.gpg.pub",
+			} {
+				if !strings.Contains(wf, want) {
+					t.Errorf("%s missing ephemeral dry-run GPG step %q", rel, want)
+				}
+			}
+			for _, forbidden := range []string{
+				"releases@technarion.com",
+				"GPG_PRIVATE_KEY",
+				"GPG_PASSPHRASE",
+				"ghaction-import-gpg",
+			} {
+				if strings.Contains(wf, forbidden) {
+					t.Errorf("%s must not use production GPG signing material %q on dry runs", rel, forbidden)
+				}
 			}
 		}
 	}

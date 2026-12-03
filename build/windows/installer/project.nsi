@@ -14,11 +14,12 @@ Unicode true
 ##   * bootstraps the WebView2 runtime if it is missing,
 ##   * launches Thaw automatically when the copy finishes.
 ##
-## The output artifact name is unchanged (thaw-<arch>-installer.exe). The CI
-## pipeline (build.yml / manual-release.yml) runs `wails3 task windows:build` to
-## compile thaw.exe, signs thaw.exe, then runs `wails3 task
+## The output artifact name is unchanged (thaw-<arch>-installer.exe). The
+## production release pipeline (manual-release.yml) runs `wails3 task
+## windows:build` to compile thaw.exe, signs thaw.exe, then runs `wails3 task
 ## windows:create:nsis:installer` (which runs makensis over this script around
-## the signed thaw.exe), then signs the installer (issue #820).
+## the signed thaw.exe), then signs the installer (issue #820). Dry-run builds
+## (build.yml) run the same build/package sequence unsigned.
 ##
 ## wails_tools.nsh is regenerated from build/config.yml by
 ## `wails3 task windows:build` / `windows:create:nsis:installer` — do NOT edit

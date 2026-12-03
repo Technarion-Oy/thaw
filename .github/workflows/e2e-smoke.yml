@@ -18,7 +18,6 @@ on:
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/build.yml"
       - ".github/workflows/manual-release.yml"
-      - ".github/workflows/macos-sign-test.yml"
   pull_request:
     branches: [main]
     paths:
@@ -32,7 +31,6 @@ on:
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/build.yml"
       - ".github/workflows/manual-release.yml"
-      - ".github/workflows/macos-sign-test.yml"
   workflow_dispatch:
 
 # Cancel an in-progress run when a new commit is pushed to the same ref.

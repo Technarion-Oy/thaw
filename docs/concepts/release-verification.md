@@ -17,7 +17,7 @@ Every GitHub Release (published exclusively by `.github/workflows/manual-release
 
 ### Covered release matrix (6 targets, 14 assets)
 
-In `.github/workflows/manual-release.yml` (production releases), checksums are computed strictly **after** platform code signing, notarization/stapling, and packaging so every digest covers the exact shipped bytes (in `.github/workflows/build.yml` dry-run builds, macOS `.app` bundles are ad-hoc signed only and never published to GitHub Releases):
+In `.github/workflows/manual-release.yml` (production releases), checksums are computed strictly **after** platform code signing, notarization/stapling, and packaging so every digest covers the exact shipped bytes (in `.github/workflows/build.yml` dry-run builds, macOS `.app` bundles are ad-hoc signed, Windows binaries are left unsigned, Linux checksums use an ephemeral GPG key, and artifacts are never published to GitHub Releases):
 
 | Target | Runner | Assets in `SHA256SUMS` | Computed after (`manual-release.yml`) |
 |--------|--------|------------------------|---------------------------------------|
@@ -44,9 +44,9 @@ All entries in `SHA256SUMS` and `SHA256SUMS.ed25519` are deterministically sorte
 
 ### Single release publisher vs dry-run workflow
 
-- **`.github/workflows/manual-release.yml` (sole release publisher):** runs `semantic-release` (`environment: release`), builds and signs all 6 targets, uploads binaries to the GitHub Release, GPG-signs `checksums.txt` (`checksums` job), and runs `release-verification` (`environment: release`) to sign and attach `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.ed25519`.
-  - **Two-approval release cadence:** Because both `release` and `release-verification` declare `environment: release`, each release prompts required reviewers **twice** — first before `semantic-release` tags the release, and a second time after the 6 build matrix legs finish so `UPDATER_SIGNING_KEY` is released to sign `SHA256SUMS`. Per-target checksum fragments are retained for **14 days** (`retention-days: 14`) so waiting for the second approval or re-running `release-verification` never loses fragments.
-- **`.github/workflows/build.yml` (dry-run only):** triggers exclusively on `workflow_dispatch`, uses read-only `permissions: contents: read`, never pushes to GitHub Releases, and never accesses `secrets.UPDATER_SIGNING_KEY` (it runs `scripts/sign_release.go sign -ephemeral` and uploads `SHA256SUMS.ephemeral.pub` as a workflow artifact; Windows Azure Trusted Signing and Linux GPG signing remain unchanged from `main`). Keeping `build.yml` dry-run only eliminates the dual-publish race where a tag push from `manual-release.yml` could otherwise trigger a second concurrent build uploading non-byte-identical binaries and conflicting manifests to the same release.
+- **`.github/workflows/manual-release.yml` (sole release publisher):** runs `semantic-release`, builds and signs all 6 targets, uploads binaries to the GitHub Release, GPG-signs `checksums.txt` (`checksums` job), and runs `release-verification` to sign and attach `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.ed25519`. All four jobs (`release`, `build`, `checksums`, `release-verification`) declare `environment: release` so every production signing credential (`APPLE_*`, `AZURE_*`, `GPG_*`, `UPDATER_SIGNING_KEY`) stays isolated inside the protected `release` environment rather than repository-wide secrets.
+  - **Protected environment approval cadence:** Because `release`, `build`, `checksums`, and `release-verification` all run in `environment: release`, required reviewers approve each stage (`release` before tagging, the `build` matrix before signing binaries, and `checksums` + `release-verification` together once the build matrix finishes). Per-target checksum fragments are retained for **14 days** (`retention-days: 14`) so waiting for approval or re-running signing jobs never loses fragments.
+- **`.github/workflows/build.yml` (dry-run only):** triggers exclusively on `workflow_dispatch`, uses read-only `permissions: contents: read`, never pushes to GitHub Releases, and never accesses any production signing secret (`UPDATER_SIGNING_KEY`, `AZURE_*`, `APPLE_*`, `GPG_*`). Windows dry-run binaries remain unsigned, macOS `.app` bundles are ad-hoc signed, Linux `checksums.txt` is signed with an ephemeral GPG key (`checksums.ephemeral.gpg.pub`), and `SHA256SUMS` is signed with an ephemeral Ed25519 key (`scripts/sign_release.go sign -ephemeral`, uploading `SHA256SUMS.ephemeral.pub`). Keeping `build.yml` dry-run only eliminates both unreviewed-branch secret exposure and any dual-publish race on GitHub Releases.
 
 ### Two-stage verification pipeline
 
@@ -55,7 +55,7 @@ All entries in `SHA256SUMS` and `SHA256SUMS.ed25519` are deterministically sorte
    - Windows legs upload `release-checksums-windows-<arch>` (`checksums-windows-<arch>.txt` via PowerShell `Get-FileHash -Algorithm SHA256`, UTF-8 without BOM, pure LF).
    - Linux legs continue uploading `linux-checksums-<arch>` (`checksums-linux-<arch>.txt` via `sha256sum`).
 2. **Post-matrix signing jobs:**
-   - **`checksums` (Linux GPG, unchanged):** runs with `if: ${{ !cancelled() }}` so an unrelated macOS/Windows failure never drops GPG-signed Linux checksums (`checksums.txt` + `checksums.txt.sig`). Only receives `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE`.
+   - **`checksums` (Linux GPG):** runs with `if: ${{ !cancelled() }}` so an unrelated macOS/Windows failure never drops GPG-signed Linux checksums (`checksums.txt` + `checksums.txt.sig`). In `manual-release.yml`, it runs inside `environment: release` and receives only `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` (in `build.yml`, it signs with an ephemeral GPG key).
    - **`release-verification` (unified `SHA256SUMS` + Ed25519):**
      - **Strict completeness gate:** depends on `build` with **no** `!cancelled()` override — if any of the 6 platform/arch legs fails, no incomplete `SHA256SUMS` is ever signed or attached.
      - **Environment-scoped signing secret:** in `manual-release.yml`, `release-verification` declares `environment: release`, ensuring `UPDATER_SIGNING_KEY` is stored as a protected environment secret rather than a repository secret accessible from unreviewed branches.
@@ -64,7 +64,7 @@ All entries in `SHA256SUMS` and `SHA256SUMS.ed25519` are deterministically sorte
      - **Cross-target tamper resistance:** `scripts/sign_release.go` reads only the 6 named fragment files and asserts each fragment contributes **exactly** its own platform/arch assets (preventing one matrix runner from injecting or spoofing another runner's checksum) and that all 14 assets are present with valid lowercase 64-hex digests and zero duplicates.
      - **Dual verification before publish:** `scripts/sign_release.go sign` self-verifies all 3 output files from disk, followed by an independent `scripts/sign_release.go verify -pub-file ...` pass and an OpenSSL 3 cross-check (`openssl pkeyutl -verify -pubin -rawin`).
 
-Guard tests in `e2e/release_verification_test.go` (run on every `go test ./...`) enforce these workflow invariants (including single-publisher isolation and `environment: release` scoping) and test `scripts/sign_release.go` against missing secrets, non-PEM keys, key mismatches, missing/spoofed fragments, and tampered manifests/signatures.
+Guard tests in `e2e/release_verification_test.go` (run on every `go test ./...`) enforce these workflow invariants — including single-publisher isolation, zero production signing secrets in `build.yml` or any non-release workflow, and `environment: release` scoping on every signing job in `manual-release.yml` — and test `scripts/sign_release.go` against missing secrets, non-PEM keys, key mismatches, missing/spoofed fragments, and tampered manifests/signatures.
 
 ---
 
@@ -82,19 +82,22 @@ This creates:
 - `updater.key` (`0600`, PKCS#8 PEM) — **private signing key**. Never commit this file to git. Back it up immediately in the organization's hardware-backed password manager / secret vault (losing it prevents shipped apps from auto-updating).
 - `updater.key.pub` (PKIX PEM) — **public verification key**. Safe to publish and pin inside Thaw's binary (`updater.Config.PublicKey`).
 
-### 2. Configure GitHub Actions `release` environment secrets & variables
+### 2. Configure GitHub Actions `release` environment secrets
 
 In **Repository → Settings → Environments → `release`** (NOT repository-wide secrets — a repository secret can be read by any branch workflow in the repo):
 
-| Scope | Kind | Name | Value | Required |
-|-------|------|------|-------|----------|
-| Environment `release` | Secret | `UPDATER_SIGNING_KEY` | Raw PKCS#8 PEM contents of `updater.key` (`-----BEGIN PRIVATE KEY-----...`) | **Yes** before the next release dispatch (job fails closed if unset) |
-| Environment `release` (or Repository) | Variable | `UPDATER_PUBLIC_KEY` | PKIX PEM contents of `updater.key.pub` or raw 32-byte base64 public key | Recommended — when set, `scripts/sign_release.go` refuses to sign unless `UPDATER_SIGNING_KEY` derives this exact public key |
+| Scope | Kind | Name(s) | Purpose |
+|-------|------|---------|---------|
+| Environment `release` | Secret | `UPDATER_SIGNING_KEY` | Raw PKCS#8 PEM contents of `updater.key` (`-----BEGIN PRIVATE KEY-----...`). `manual-release.yml` cross-checks it against the committed `updater.key.pub` via `-expected-pub-file updater.key.pub` and fails closed if unset or mismatched. |
+| Environment `release` | Secrets | `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | macOS Developer ID code signing and Apple notarization (`build` job). |
+| Environment `release` | Secrets | `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` | Windows Azure Trusted Signing (`build` job). |
+| Environment `release` | Secrets | `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` | Linux `checksums.txt` GPG signing as `releases@technarion.com` (`checksums` job). |
 
 ### 3. Protect signing access
 
-- **Protected `release` environment:** Keep **Required reviewers** (repo admins) and **Deployment branches and tags** (restricted to `main` / `v*` tags) configured on the `release` environment so unreviewed branches can never obtain `UPDATER_SIGNING_KEY`.
-- **Never share keys across environments:** Use `build.yml` (`workflow_dispatch`, which only runs `-ephemeral`) for branch dry-runs.
+- **Protected `release` environment:** Keep **Required reviewers** (repo admins) and **Deployment branches and tags** (restricted to `main` / `v*` tags) configured on the `release` environment so unreviewed branches can never obtain any production signing secret (`UPDATER_SIGNING_KEY`, `APPLE_*`, `AZURE_*`, `GPG_*`).
+- **Never store production signing secrets at repository scope:** After migrating secrets into `release`, remove any legacy repository-wide copies so branch workflows cannot read them.
+- **Never share keys across environments:** Use `build.yml` (`workflow_dispatch`, which uses only unsigned Windows builds, ad-hoc macOS bundles, and ephemeral GPG/Ed25519 keys) for branch dry-runs.
 
 ### 4. Key rotation & compromise response
 
