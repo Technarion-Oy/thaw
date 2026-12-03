@@ -130,60 +130,19 @@ jobs:
       - name: Build binary (Windows)
         if: matrix.platform == 'windows'
         # Compiles build/bin/thaw.exe with embedded .syso resources and generates
-        # build/windows/installer/wails_tools.nsh. The NSIS installer is packaged
-        # AFTER Azure Trusted Signing signs thaw.exe (issue #820).
+        # build/windows/installer/wails_tools.nsh. Dry-run builds leave Windows
+        # binaries unsigned so production Azure Trusted Signing secrets stay
+        # strictly scoped to manual-release.yml's protected `release` environment.
         run: wails3 task windows:build ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }}
         env:
           NODE_OPTIONS: --max-old-space-size=6144
 
-      # ── Sign Windows binaries (Azure Trusted Signing) ───────────────────────
-      # Correct signing order (issue #820): sign the app binary FIRST, then
-      # package it into the NSIS installer, then sign the installer. Previously a
-      # single sign step ran after packaging, so the thaw.exe embedded inside the
-      # installer was never signed.
-      - name: Azure Login (Windows only)
+      - name: Package installer (Windows)
         if: matrix.platform == 'windows'
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
-        with:
-          creds: '{"clientId":"${{ secrets.AZURE_CLIENT_ID }}","clientSecret":"${{ secrets.AZURE_CLIENT_SECRET }}","tenantId":"${{ secrets.AZURE_TENANT_ID }}"}'
-          allow-no-subscriptions: true
-
-      - name: Sign app binary (Windows)
-        if: matrix.platform == 'windows'
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ vars.AZURE_CODE_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE_NAME }}
-          files: ${{ github.workspace }}/build/bin/thaw.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Package installer with the signed binary (Windows)
-        if: matrix.platform == 'windows'
-        # Packages the freshly signed build/bin/thaw.exe into
+        # Packages the unsigned dry-run build/bin/thaw.exe into
         # build/bin/thaw-<arch>-installer.exe via build/windows/installer/project.nsi
         # without rebuilding thaw.exe.
         run: wails3 task windows:create:nsis:installer ARCH=${{ matrix.arch }} VERSION=${{ needs.prep.outputs.version }}
-
-      - name: Sign installer (Windows)
-        if: matrix.platform == 'windows'
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ vars.AZURE_CODE_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE_NAME }}
-          files: ${{ github.workspace }}/build/bin/thaw-${{ matrix.arch }}-installer.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
 
       # ── Rename / package output ────────────────────────────────────────────
       - name: Package macOS app bundle
@@ -315,10 +274,11 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    name: Sign Linux checksums
+    name: Sign Linux checksums (dry-run)
     needs: [prep, build]
     # Run even if a macOS/Windows leg fails so Linux artifacts still receive
     # signed checksums; missing Linux fragments still fail the check below.
+    # Dry-run workflow never accesses production GPG_PRIVATE_KEY / GPG_PASSPHRASE.
     if: ${{ !cancelled() && needs.prep.result == 'success' }}
     runs-on: ubuntu-24.04
 
@@ -354,17 +314,18 @@ jobs:
           test "$(wc -l < checksums.txt)" -eq 8
           cat checksums.txt
 
-      - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.GPG_PASSPHRASE }}
-
-      - name: Sign & verify checksums
+      - name: Sign & verify checksums (ephemeral dry-run GPG key)
         run: |
           set -euo pipefail
-          gpg --detach-sign --armor --local-user releases@technarion.com --output checksums.txt.sig checksums.txt
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key "Thaw Dry-Run Ephemeral <dry-run@invalid>" default default never
+          gpg --batch --yes --armor --detach-sign --local-user "dry-run@invalid" \
+            --output checksums.txt.sig checksums.txt
           gpg --verify checksums.txt.sig checksums.txt
+          gpg --armor --export "dry-run@invalid" > checksums.ephemeral.gpg.pub
 
       - name: Upload checksums artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -373,6 +334,7 @@ jobs:
           path: |
             checksums.txt
             checksums.txt.sig
+            checksums.ephemeral.gpg.pub
           retention-days: 30
           if-no-files-found: error
 

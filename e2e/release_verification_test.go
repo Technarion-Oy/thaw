@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -61,10 +62,12 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 
 		// Checksums MUST be computed AFTER signing/packaging on macOS and Windows.
 		assertOrdered(t, rel, wf, "Package macOS app bundle", "Generate per-arch checksums (macOS)")
-		assertOrdered(t, rel, wf, "Sign installer (Windows)", "Generate per-arch checksums (Windows)")
 		assertOrdered(t, rel, wf, "Rename Windows binaries", "Generate per-arch checksums (Windows)")
 		if strings.HasSuffix(rel, "manual-release.yml") {
 			assertOrdered(t, rel, wf, "Notarize and staple (macOS)", "Generate per-arch checksums (macOS)")
+			assertOrdered(t, rel, wf, "Sign installer (Windows)", "Generate per-arch checksums (Windows)")
+		} else {
+			assertOrdered(t, rel, wf, "Package installer (Windows)", "Generate per-arch checksums (Windows)")
 		}
 
 		// Inspect the release-verification job section in isolation (bounded by
@@ -98,6 +101,10 @@ func TestReleaseVerificationWorkflowInvariants(t *testing.T) {
 				"softprops/action-gh-release",
 				"contents: write",
 				"secrets.UPDATER_SIGNING_KEY",
+				"azure/login",
+				"azure/trusted-signing-action",
+				"crazy-max/ghaction-import-gpg",
+				"releases@technarion.com",
 			} {
 				if strings.Contains(wf, forbidden) {
 					t.Errorf("%s must remain dry-run only and must not contain %q", rel, forbidden)
@@ -166,6 +173,125 @@ func extractYAMLJobBlock(wf, jobName string) (string, bool) {
 		}
 	}
 	return strings.Join(lines[start:end], "\n"), true
+}
+
+// extractYAMLJobNames lists every top-level job key declared under `jobs:`
+// (2-space indented keys).
+func extractYAMLJobNames(wf string) []string {
+	lines := strings.Split(wf, "\n")
+	inJobs := false
+	var names []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, " ") {
+			inJobs = strings.TrimRight(line, " \t") == "jobs:"
+			continue
+		}
+		if inJobs && strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.HasSuffix(trimmed, ":") {
+			names = append(names, strings.TrimSuffix(trimmed, ":"))
+		}
+	}
+	return names
+}
+
+// productionSigningSecrets enumerates every signing credential used to sign
+// shipped release binaries or verification manifests (issue #1077).
+var productionSigningSecrets = []string{
+	"UPDATER_SIGNING_KEY",
+	"AZURE_CLIENT_ID",
+	"AZURE_CLIENT_SECRET",
+	"AZURE_TENANT_ID",
+	"APPLE_CERTIFICATE_BASE64",
+	"APPLE_CERTIFICATE_PASSWORD",
+	"APPLE_ID",
+	"APPLE_APP_SPECIFIC_PASSWORD",
+	"APPLE_TEAM_ID",
+	"GPG_PRIVATE_KEY",
+	"GPG_PASSPHRASE",
+}
+
+// secretReferencePattern matches GitHub Actions expressions reading a named
+// secret via either dot syntax (`secrets.NAME`) or bracket syntax
+// (`secrets['NAME']` / `secrets["NAME"]`).
+func secretReferencePattern(name string) *regexp.Regexp {
+	q := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`(?i)\bsecrets\s*(?:\.\s*` + q + `\b|\[\s*['"]` + q + `['"]\s*\])`)
+}
+
+// TestProductionSigningSecretsScopedToProtectedEnvironments enforces issue #1077:
+//   - No workflow outside manual-release.yml (including build.yml and any future
+//     workflow) may reference any production signing secret.
+//   - Temporary .github/workflows/macos-sign-test.yml stays deleted.
+//   - Every job in manual-release.yml that signs binaries/checksums (and any job
+//     referencing a production signing secret) runs inside the protected
+//     `release` environment.
+func TestProductionSigningSecretsScopedToProtectedEnvironments(t *testing.T) {
+	root := repoRoot(t)
+	wfDir := filepath.Join(root, ".github", "workflows")
+
+	// 1. Temporary macos-sign-test.yml must stay deleted.
+	if _, err := os.Stat(filepath.Join(wfDir, "macos-sign-test.yml")); !os.IsNotExist(err) {
+		t.Errorf(".github/workflows/macos-sign-test.yml must be deleted so no temporary workflow references Apple signing secrets")
+	}
+
+	secretPatterns := make(map[string]*regexp.Regexp, len(productionSigningSecrets))
+	for _, secret := range productionSigningSecrets {
+		secretPatterns[secret] = secretReferencePattern(secret)
+	}
+
+	// 2. Scan every workflow under .github/workflows/ so dry-run or newly added
+	// workflows can never reference production signing secrets.
+	entries, err := os.ReadDir(wfDir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s): %v", wfDir, err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || (!strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml")) {
+			continue
+		}
+		if name == "manual-release.yml" {
+			continue
+		}
+		cleaned := stripYAMLComments(readFileString(t, filepath.Join(wfDir, name)))
+		for _, secret := range productionSigningSecrets {
+			if secretPatterns[secret].MatchString(cleaned) {
+				t.Errorf(".github/workflows/%s must never reference production signing secret %q (only manual-release.yml inside `environment: release` may use it)", name, secret)
+			}
+		}
+	}
+
+	// 3. Every signing job in manual-release.yml (and any job touching a
+	// production signing secret) must declare `environment: release`.
+	manualWF := stripYAMLComments(readFileString(t, filepath.Join(wfDir, "manual-release.yml")))
+	for _, requiredJob := range []string{"release", "build", "checksums", "release-verification"} {
+		jobBlock, ok := extractYAMLJobBlock(manualWF, requiredJob)
+		if !ok {
+			t.Fatalf("manual-release.yml missing expected job %q", requiredJob)
+		}
+		if !strings.Contains(jobBlock, "environment: release") {
+			t.Errorf("manual-release.yml job %q must declare `environment: release`", requiredJob)
+		}
+	}
+
+	jobNames := extractYAMLJobNames(manualWF)
+	if len(jobNames) == 0 {
+		t.Fatalf("manual-release.yml: failed to extract any top-level jobs")
+	}
+	for _, jobName := range jobNames {
+		jobBlock, ok := extractYAMLJobBlock(manualWF, jobName)
+		if !ok {
+			continue
+		}
+		for _, secret := range productionSigningSecrets {
+			if secretPatterns[secret].MatchString(jobBlock) && !strings.Contains(jobBlock, "environment: release") {
+				t.Errorf("manual-release.yml job %q references production signing secret %q without declaring `environment: release`", jobName, secret)
+			}
+		}
+	}
 }
 
 func assertOrdered(t *testing.T, label, content, first, second string) {

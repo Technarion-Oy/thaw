@@ -20,7 +20,6 @@ import (
 var releaseWorkflowFiles = []string{
 	".github/workflows/build.yml",
 	".github/workflows/manual-release.yml",
-	".github/workflows/macos-sign-test.yml",
 }
 
 // allowedWailsMCPWorkflows is the sole allowlist of GitHub Actions workflows
