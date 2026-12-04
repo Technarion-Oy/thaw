@@ -1397,570 +1397,570 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.DownArrow, () => trigger("editor.action.insertCursorBelow"));
 
     if (!completionProviderDisposable) {
-    completionProviderDisposable = monaco.languages.registerCompletionItemProvider("sql", {
-      triggerCharacters: ["."],
-      provideCompletionItems: async (model: any, position: any) => {
-        await ensureKeywordsLoaded();
-        const word = model.getWordUntilPosition(position);
-        const range = {
-          startLineNumber: position.lineNumber,
-          endLineNumber:   position.lineNumber,
-          startColumn:     word.startColumn,
-          endColumn:       word.endColumn,
-        };
-
-        const lineUpToWord = model
-          .getLineContent(position.lineNumber)
-          .substring(0, word.startColumn - 1);
-
-        const schemaAutocompleteEnabled = useFeatureFlagsStore.getState().flags.schemaAutocomplete;
-
-        const fullLine = model.getLineContent(position.lineNumber);
-        const cursorOffset = model.getOffsetAt(position);
-        const textToCursor = model.getValue().slice(0, cursorOffset);
-
-        // Scan backwards from word start to see if we're triggered by a dot
-        let charBefore = "";
-        for (let i = word.startColumn - 2; i >= 0; i--) {
-          if (fullLine[i] !== " " && fullLine[i] !== "\t") {
-            charBefore = fullLine[i];
-            break;
-          }
-        }
-
-        if (charBefore === "." && schemaAutocompleteEnabled) {
-          // The whole document, not just this line: a dot typed inside a block
-          // comment or a string literal is on no identifier, and asking with one
-          // raw line could not tell (#920) — it fired a SHOW/DESCRIBE per keystroke.
-          const idParts = (await GetIdentifierAtColumn(model.getValue(), position.lineNumber, word.startColumn))
-            ?.map((p) => p.text) ?? [];
-          // GetIdentifierAtColumn returns the whole dotted chain, which includes the
-          // segment currently being typed (word.word) as its last element. Drop it so
-          // we complete the children of the *qualifier* and never DESCRIBE/SHOW the
-          // half-typed name itself — doing so fired a failing Snowflake query on every
-          // keystroke while typing an object name (DB.SCH.MY_N, MY_NO, MY_NOT, …).
-          const contextParts = word.word ? idParts.slice(0, -1) : idParts;
-          if (contextParts && contextParts.length > 0) {
-            // Case: db.schema.table.
-            if (contextParts.length === 3) {
-              const [db, schema, table] = contextParts;
-              return { suggestions: mkColSuggestions(await getColumns(db, schema, table), range, monaco) };
-            }
-
-            // Case: db.schema.
-            if (contextParts.length === 2) {
-              const [db, schema] = contextParts;
-              const schemaKey = `${UC(db)}\0${UC(schema)}`;
-
-              // If db/schema matches an existing table/view in objectStore, offer columns (alias-like behavior)
-              if (!useObjectStore.getState().databases.some((d) => UC(d) === UC(db))) {
-                const colObj = useObjectStore.getState().objects.find(
-                  (o) => UC(o.schema) === UC(db) && UC(o.name) === UC(schema) &&
-                         (o.kind === "TABLE" || o.kind === "VIEW")
-                );
-                if (colObj) {
-                  return { suggestions: mkColSuggestions(await getColumns(colObj.db, colObj.schema, colObj.name), range, monaco) };
-                }
-              }
-
-              const hasObjects = useObjectStore.getState().objects
-                .some((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema));
-
-              if (!hasObjects && !fetchedSchemaObjects.has(schemaKey)) {
-                fetchedSchemaObjects.add(schemaKey);
-                try {
-                  const fetched = await ListObjects(db, schema);
-                  useObjectStore.getState().addObjects(
-                    db, schema,
-                    (fetched ?? []).map((o) => ({ name: o.name, kind: (o.kind || "OTHER").toUpperCase() })),
-                  );
-                } catch {
-                  fetchedSchemaObjects.delete(schemaKey);
-                }
-              }
-
-              return {
-                suggestions: useObjectStore.getState().objects
-                  .filter((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema))
-                  .map((o) => ({
-                    label:      o.name,
-                    kind:       monacoKind(monaco, o.kind),
-                    insertText: quoteIfNec(o.name),
-                    sortText:   "03_" + o.name,
-                    detail:     o.kind,
-                    range,
-                  })),
-              };
-            }
-
-            // Case: qualifier.
-            if (contextParts.length === 1) {
-              const [qualifier] = contextParts;
-              const { databases, schemas, objects } = useObjectStore.getState();
-
-              // 1. Is it a known database? -> suggest schemas
-              const isKnownDb = databases.some((db) => UC(db) === UC(qualifier));
-              if (isKnownDb) {
-                const dbSchemas = schemas.filter((s) => UC(s.db) === UC(qualifier));
-                if (dbSchemas.length === 0 && !fetchedDatabaseSchemas.has(UC(qualifier))) {
-                  fetchedDatabaseSchemas.add(UC(qualifier));
-                  try {
-                    const fetched = await ListSchemas(qualifier);
-                    useObjectStore.getState().addSchemas(qualifier, fetched ?? []);
-                  } catch {
-                    fetchedDatabaseSchemas.delete(UC(qualifier));
-                  }
-                }
-                return {
-                  suggestions: useObjectStore.getState().schemas
-                    .filter((s) => UC(s.db) === UC(qualifier))
-                    .map((s) => ({
-                      label:      s.name,
-                      kind:       monaco.languages.CompletionItemKind.Module,
-                      insertText: quoteIfNec(s.name),
-                      sortText:   "04_" + s.name,
-                      detail:     "SCHEMA",
-                      range,
-                    })),
-                };
-              }
-
-              // 1b + 2. Use full-statement context for CTE columns AND alias resolution
-              // (ParseJoinTableRefs(textToCursor) misses FROM clauses after cursor)
-              {
-                const dotCtx = await GetAutocompleteContextFull({
-                  sql: model.getValue(),
-                  cursorOffset: model.getOffsetAt(position),
-                  storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
-                  session: sessionForModel(model),
-                  lineUpToWord,
-                } as any);
-
-                // 1b. CTE name → suggest CTE columns
-                const dotCTECols = (dotCtx?.cteColumns ?? []).find((c: any) => UC(c.name) === UC(qualifier));
-                if (dotCTECols && dotCTECols.cols && dotCTECols.cols.length > 0) {
-                  return {
-                    suggestions: dotCTECols.cols.map((col: any, i: number) => ({
-                      label:      col.name,
-                      kind:       monaco.languages.CompletionItemKind.Field,
-                      insertText: quoteIfNec(col.name),
-                      sortText:   "02_" + String(i).padStart(3, "0"),
-                      detail:     `COLUMN (CTE) · ${dotCTECols.name}`,
-                      range,
-                    })),
-                  };
-                }
-
-                // 2. Alias in current query → suggest columns (uses full-statement table refs)
-                const dotRefs = dotCtx?.tableRefs ?? [];
-                const aliasMatch = dotRefs.find((r: any) => UC(r.alias) === UC(qualifier));
-                if (aliasMatch) {
-                  // Find the resolved ref for this alias
-                  const resolvedMatch = (dotCtx?.resolvedRefs ?? []).find(
-                    (r: any) => UC(r.alias) === UC(qualifier)
-                  );
-                  if (resolvedMatch && resolvedMatch.db && resolvedMatch.schema) {
-                    // Check in-editor tables first (tables defined but not yet executed)
-                    const inEditorMatch = (dotCtx?.inEditorTables || []).find(
-                      (tbl: any) => UC(tbl.name) === UC(resolvedMatch.name) &&
-                                   UC(tbl.db) === UC(resolvedMatch.db) &&
-                                   UC(tbl.schema) === UC(resolvedMatch.schema)
-                    );
-                    if (inEditorMatch && (inEditorMatch.cols ?? []).length > 0) {
-                      return {
-                        suggestions: (inEditorMatch.cols ?? []).map((col: any, i: number) => ({
-                          label:      col.name,
-                          kind:       monaco.languages.CompletionItemKind.Field,
-                          insertText: quoteIfNec(col.name),
-                          sortText:   "02_" + String(i).padStart(3, "0") + "_" + col.name,
-                          detail:     `COLUMN (in-editor) · ${inEditorMatch.name}`,
-                          range,
-                        })),
-                      };
-                    }
-                    // Fall back to Snowflake metadata
-                    return { suggestions: mkColSuggestions(await getColumns(resolvedMatch.db, resolvedMatch.schema, resolvedMatch.name), range, monaco) };
-                  }
-                }
-              }
-
-              // 3. Is it a schema name (in current context)? -> suggest objects
-              const schemaObjs = objects.filter((o) => UC(o.schema) === UC(qualifier));
-              if (schemaObjs.length > 0) {
-                return {
-                  suggestions: schemaObjs.map((o) => ({
-                    label:      o.name,
-                    kind:       monacoKind(monaco, o.kind),
-                    insertText: quoteIfNec(o.name),
-                    sortText:   "03_" + o.name,
-                    detail:     o.kind,
-                    range,
-                  })),
-                };
-              }
-
-              // 4. Is it a table/view name? -> suggest columns
-              const colObjs = objects.filter(
-                (o) => UC(o.name) === UC(qualifier) && (o.kind === "TABLE" || o.kind === "VIEW")
-              );
-              if (colObjs.length > 0) {
-                const allCols = new Set<string>();
-                await Promise.all(
-                  colObjs.map(async (o) => {
-                    (await getColumns(o.db, o.schema, o.name)).forEach((c) => allCols.add(c));
-                  })
-                );
-                if (allCols.size > 0) {
-                  return { suggestions: mkColSuggestions(Array.from(allCols), range, monaco) };
-                }
-              }
-            }
-          }
-        }
-
-        // ── Unified autocomplete context (single IPC round-trip) ─────────
-        const { databases, schemas, objects } = useObjectStore.getState();
-
-        // Kick off the function-name lookup concurrently with the context fetch:
-        // it depends only on the typed word, so there's no reason to wait for the
-        // context round-trip before starting it. Awaited near the end.
-        //
-        // Skip it in JOIN-ON / JOIN-USING contexts: those branches return their own
-        // suggestions before this promise is awaited, so firing it there is a wasted
-        // IPC — and neither position wants function names ("ON" is never a function;
-        // a JOIN USING(…) list holds column names). The USING check requires a
-        // preceding JOIN in the same statement so it does NOT match
-        // `MERGE INTO t USING (SELECT …)`, whose subquery DOES want function names.
-        const inJoinOnOrUsing =
-          word.word.toUpperCase() === "ON" ||
-          /\bJOIN\b[^;]*\bUSING\s*\([^)]*$/i.test(textToCursor);
-        const fnSuggestionsPromise =
-          (word.word.length >= 2 && !lineUpToWord.trim().endsWith(".") && !inJoinOnOrUsing)
-            ? GetFunctionSuggestions(word.word).catch(() => null)
-            : Promise.resolve(null);
-
-        const ctx = await GetAutocompleteContextFull({
-          sql: model.getValue(),
-          cursorOffset,
-          storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
-          session: sessionForModel(model),
-          lineUpToWord,
-        } as any);
-        const declaredVars: string[] = ctx?.scripting?.variables ?? [];
-        const needsColon: boolean = ctx?.scripting?.needsColon ?? false;
-        const ctxTableRefs = ctx?.tableRefs ?? [];
-        const ctxCTEColumns = ctx?.cteColumns ?? [];
-
-        // Build a CTE column lookup map for quick access
-        const cteColMap = new Map<string, {name: string, dataType: string}[]>();
-        for (const cte of ctxCTEColumns) {
-          cteColMap.set(UC(cte.name), cte.cols ?? []);
-        }
-
-        // ── Datatype context (computed by backend) ────────────────────────
-        if (ctx?.isDatatypeContext) {
-          return {
-            suggestions: SNOWFLAKE_DATA_TYPES.map((dt, i) => {
-              const hasParams = dt.paramHint !== "";
-              return {
-                label:      dt.name,
-                kind:       monaco.languages.CompletionItemKind.TypeParameter,
-                insertText: hasParams ? `${dt.name}($1)` : dt.name,
-                insertTextRules: hasParams
-                  ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
-                  : 0,
-                detail:    hasParams ? `Type ${dt.paramHint}` : "Type",
-                sortText:  "00_dt_" + String(i).padStart(3, "0"),
-                range,
-              };
-            }),
+      completionProviderDisposable = monaco.languages.registerCompletionItemProvider("sql", {
+        triggerCharacters: ["."],
+        provideCompletionItems: async (model: any, position: any) => {
+          await ensureKeywordsLoaded();
+          const word = model.getWordUntilPosition(position);
+          const range = {
+            startLineNumber: position.lineNumber,
+            endLineNumber:   position.lineNumber,
+            startColumn:     word.startColumn,
+            endColumn:       word.endColumn,
           };
-        }
 
-        // ── JOIN ON clause completion (computed by backend) ────────────────
-        const isInJoinOnClause = ctx?.isInJoinOnClause ?? false;
-        const wordIsOn = word.word.toUpperCase() === "ON";
-        // Needs ≥2 table refs; gate the IPC on the already-fetched ctxTableRefs.
-        if ((wordIsOn || isInJoinOnClause) && schemaAutocompleteEnabled && ctxTableRefs.length >= 2) {
-          const rawRefs = await ParseJoinTableRefs(textToCursor);
-          if (rawRefs && (rawRefs as any[]).length >= 2) {
-            const resolvedRefs = await ResolveTableRefs(rawRefs as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
-            if (resolvedRefs && resolvedRefs.length >= 2) {
-              for (const ref of resolvedRefs) {
-                warmUpFKsForSchema(ref.db, ref.schema).catch(() => {});
-              }
-              const fkEntries: any[] = [];
-              const colEntries: any[] = [];
-              for (const ref of resolvedRefs) {
-                fkEntries.push({ db: ref.db, schema: ref.schema, name: ref.name,
-                  fks: await getFKs(ref.db, ref.schema, ref.name) });
-                colEntries.push({ db: ref.db, schema: ref.schema, name: ref.name,
-                  cols: await getColInfos(ref.db, ref.schema, ref.name) });
-              }
-              const conditions = await ComputeJoinOnConditions({
-                resolvedRefs: resolvedRefs as any, fkEntries, colEntries, prefix: "",
-              } as any);
-              if ((conditions as any[]).length > 0) {
-                return {
-                  suggestions: (conditions as any[]).map((c: any) =>
-                    makeSugg(c.condition, c.detail, c.sortText, range, monaco)),
-                };
-              }
+          const lineUpToWord = model
+            .getLineContent(position.lineNumber)
+            .substring(0, word.startColumn - 1);
+
+          const schemaAutocompleteEnabled = useFeatureFlagsStore.getState().flags.schemaAutocomplete;
+
+          const fullLine = model.getLineContent(position.lineNumber);
+          const cursorOffset = model.getOffsetAt(position);
+          const textToCursor = model.getValue().slice(0, cursorOffset);
+
+          // Scan backwards from word start to see if we're triggered by a dot
+          let charBefore = "";
+          for (let i = word.startColumn - 2; i >= 0; i--) {
+            if (fullLine[i] !== " " && fullLine[i] !== "\t") {
+              charBefore = fullLine[i];
+              break;
             }
           }
-        }
 
-        // JOIN/comma-join "ON <condition>" completion needs ≥2 table refs. ctxTableRefs
-        // (already fetched, parsed from the whole statement) is a superset of the refs
-        // up to the cursor, so when it has <2 we skip the ParseJoinTableRefs IPC
-        // entirely — the common single-table keystroke no longer pays for it. The cheap
-        // ON/USING text check is likewise done before the round-trip.
-        if (schemaAutocompleteEnabled && ctxTableRefs.length >= 2) {
-          const lastJoinSegment = (textToCursor.split(/\bJOIN\b/i).pop() ?? "").trim();
-          const segmentOpenForJoin =
-            lastJoinSegment.length > 0 && !/\b(?:ON|USING)\b/i.test(lastJoinSegment);
-          const rawRefsC = segmentOpenForJoin ? await ParseJoinTableRefs(textToCursor) : null;
-          const hasTriggerC = !!rawRefsC && (rawRefsC as any[]).length >= 2;
+          if (charBefore === "." && schemaAutocompleteEnabled) {
+            // The whole document, not just this line: a dot typed inside a block
+            // comment or a string literal is on no identifier, and asking with one
+            // raw line could not tell (#920) — it fired a SHOW/DESCRIBE per keystroke.
+            const idParts = (await GetIdentifierAtColumn(model.getValue(), position.lineNumber, word.startColumn))
+              ?.map((p) => p.text) ?? [];
+            // GetIdentifierAtColumn returns the whole dotted chain, which includes the
+            // segment currently being typed (word.word) as its last element. Drop it so
+            // we complete the children of the *qualifier* and never DESCRIBE/SHOW the
+            // half-typed name itself — doing so fired a failing Snowflake query on every
+            // keystroke while typing an object name (DB.SCH.MY_N, MY_NO, MY_NOT, …).
+            const contextParts = word.word ? idParts.slice(0, -1) : idParts;
+            if (contextParts && contextParts.length > 0) {
+              // Case: db.schema.table.
+              if (contextParts.length === 3) {
+                const [db, schema, table] = contextParts;
+                return { suggestions: mkColSuggestions(await getColumns(db, schema, table), range, monaco) };
+              }
 
-          if (hasTriggerC) {
-            const resolvedC = await ResolveTableRefs(rawRefsC as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
-            if (resolvedC && resolvedC.length >= 2) {
-              const fkEntriesC: any[] = [];
-              const colEntriesC: any[] = [];
-              for (const ref of resolvedC) {
-                fkEntriesC.push({ db: ref.db, schema: ref.schema, name: ref.name,
-                  fks: await getFKs(ref.db, ref.schema, ref.name) });
-                colEntriesC.push({ db: ref.db, schema: ref.schema, name: ref.name,
-                  cols: await getColInfos(ref.db, ref.schema, ref.name) });
-              }
-              const conditionsC = await ComputeJoinOnConditions({
-                resolvedRefs: resolvedC as any, fkEntries: fkEntriesC,
-                colEntries: colEntriesC, prefix: "ON ",
-              } as any);
-              if ((conditionsC as any[]).length > 0) {
-                return {
-                  suggestions: (conditionsC as any[]).map((c: any) =>
-                    makeSugg(c.condition, c.detail, c.sortText, range, monaco)),
-                };
-              }
-            }
-          }
-        }
+              // Case: db.schema.
+              if (contextParts.length === 2) {
+                const [db, schema] = contextParts;
+                const schemaKey = `${UC(db)}\0${UC(schema)}`;
 
-        // ── USING clause completion (computed by backend) ──────────────
-        const usingInCtx = ctx?.usingClause?.inUsing ?? false;
-        const usingPartialInCtx = ctx?.usingClause?.isPartial ?? false;
-        if ((usingInCtx || usingPartialInCtx) && schemaAutocompleteEnabled) {
-          const usingRefs = ctxTableRefs.length >= 2 ? ctxTableRefs : (await ParseJoinTableRefs(textToCursor) || []);
-          if (usingRefs.length >= 2) {
-            const resolvedUsing = await ResolveTableRefs(usingRefs as any[], objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, (ctx?.useContext ?? { database: "", schema: "" }) as any, sessionForModel(model) as any);
-            if (resolvedUsing && resolvedUsing.length >= 2) {
-              // Get columns for the last two refs (the JOIN pair)
-              const lastTwo = resolvedUsing.slice(-2);
-              const colSets: Set<string>[] = [];
-              for (const ref of lastTwo) {
-                const cols = await getColInfos(ref.db, ref.schema, ref.name);
-                colSets.push(new Set((cols || []).map((c: any) => UC(c.name))));
-              }
-              if (colSets.length === 2) {
-                const shared = [...colSets[0]].filter((c) => colSets[1].has(c));
-                // Filter out already-listed columns in partial USING
-                const alreadyListed = new Set<string>();
-                if (usingPartialInCtx) {
-                  const insideParen = textToCursor.slice(textToCursor.lastIndexOf("(") + 1);
-                  for (const part of insideParen.split(",")) {
-                    const trimmed = part.trim().toUpperCase();
-                    if (trimmed) alreadyListed.add(trimmed);
+                // If db/schema matches an existing table/view in objectStore, offer columns (alias-like behavior)
+                if (!useObjectStore.getState().databases.some((d) => UC(d) === UC(db))) {
+                  const colObj = useObjectStore.getState().objects.find(
+                    (o) => UC(o.schema) === UC(db) && UC(o.name) === UC(schema) &&
+                           (o.kind === "TABLE" || o.kind === "VIEW")
+                  );
+                  if (colObj) {
+                    return { suggestions: mkColSuggestions(await getColumns(colObj.db, colObj.schema, colObj.name), range, monaco) };
                   }
                 }
-                const filtered = shared.filter((c) => !alreadyListed.has(c));
-                if (filtered.length > 0) {
-                  return {
-                    suggestions: filtered.map((col, i) => ({
-                      label:      col,
-                      kind:       monaco.languages.CompletionItemKind.Field,
-                      insertText: col,
-                      sortText:   "00_" + String(i).padStart(3, "0"),
-                      detail:     "SHARED COLUMN",
+
+                const hasObjects = useObjectStore.getState().objects
+                  .some((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema));
+
+                if (!hasObjects && !fetchedSchemaObjects.has(schemaKey)) {
+                  fetchedSchemaObjects.add(schemaKey);
+                  try {
+                    const fetched = await ListObjects(db, schema);
+                    useObjectStore.getState().addObjects(
+                      db, schema,
+                      (fetched ?? []).map((o) => ({ name: o.name, kind: (o.kind || "OTHER").toUpperCase() })),
+                    );
+                  } catch {
+                    fetchedSchemaObjects.delete(schemaKey);
+                  }
+                }
+
+                return {
+                  suggestions: useObjectStore.getState().objects
+                    .filter((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema))
+                    .map((o) => ({
+                      label:      o.name,
+                      kind:       monacoKind(monaco, o.kind),
+                      insertText: quoteIfNec(o.name),
+                      sortText:   "03_" + o.name,
+                      detail:     o.kind,
                       range,
                     })),
+                };
+              }
+
+              // Case: qualifier.
+              if (contextParts.length === 1) {
+                const [qualifier] = contextParts;
+                const { databases, schemas, objects } = useObjectStore.getState();
+
+                // 1. Is it a known database? -> suggest schemas
+                const isKnownDb = databases.some((db) => UC(db) === UC(qualifier));
+                if (isKnownDb) {
+                  const dbSchemas = schemas.filter((s) => UC(s.db) === UC(qualifier));
+                  if (dbSchemas.length === 0 && !fetchedDatabaseSchemas.has(UC(qualifier))) {
+                    fetchedDatabaseSchemas.add(UC(qualifier));
+                    try {
+                      const fetched = await ListSchemas(qualifier);
+                      useObjectStore.getState().addSchemas(qualifier, fetched ?? []);
+                    } catch {
+                      fetchedDatabaseSchemas.delete(UC(qualifier));
+                    }
+                  }
+                  return {
+                    suggestions: useObjectStore.getState().schemas
+                      .filter((s) => UC(s.db) === UC(qualifier))
+                      .map((s) => ({
+                        label:      s.name,
+                        kind:       monaco.languages.CompletionItemKind.Module,
+                        insertText: quoteIfNec(s.name),
+                        sortText:   "04_" + s.name,
+                        detail:     "SCHEMA",
+                        range,
+                      })),
+                  };
+                }
+
+                // 1b + 2. Use full-statement context for CTE columns AND alias resolution
+                // (ParseJoinTableRefs(textToCursor) misses FROM clauses after cursor)
+                {
+                  const dotCtx = await GetAutocompleteContextFull({
+                    sql: model.getValue(),
+                    cursorOffset: model.getOffsetAt(position),
+                    storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
+                    session: sessionForModel(model),
+                    lineUpToWord,
+                  } as any);
+
+                  // 1b. CTE name → suggest CTE columns
+                  const dotCTECols = (dotCtx?.cteColumns ?? []).find((c: any) => UC(c.name) === UC(qualifier));
+                  if (dotCTECols && dotCTECols.cols && dotCTECols.cols.length > 0) {
+                    return {
+                      suggestions: dotCTECols.cols.map((col: any, i: number) => ({
+                        label:      col.name,
+                        kind:       monaco.languages.CompletionItemKind.Field,
+                        insertText: quoteIfNec(col.name),
+                        sortText:   "02_" + String(i).padStart(3, "0"),
+                        detail:     `COLUMN (CTE) · ${dotCTECols.name}`,
+                        range,
+                      })),
+                    };
+                  }
+
+                  // 2. Alias in current query → suggest columns (uses full-statement table refs)
+                  const dotRefs = dotCtx?.tableRefs ?? [];
+                  const aliasMatch = dotRefs.find((r: any) => UC(r.alias) === UC(qualifier));
+                  if (aliasMatch) {
+                    // Find the resolved ref for this alias
+                    const resolvedMatch = (dotCtx?.resolvedRefs ?? []).find(
+                      (r: any) => UC(r.alias) === UC(qualifier)
+                    );
+                    if (resolvedMatch && resolvedMatch.db && resolvedMatch.schema) {
+                      // Check in-editor tables first (tables defined but not yet executed)
+                      const inEditorMatch = (dotCtx?.inEditorTables || []).find(
+                        (tbl: any) => UC(tbl.name) === UC(resolvedMatch.name) &&
+                                     UC(tbl.db) === UC(resolvedMatch.db) &&
+                                     UC(tbl.schema) === UC(resolvedMatch.schema)
+                      );
+                      if (inEditorMatch && (inEditorMatch.cols ?? []).length > 0) {
+                        return {
+                          suggestions: (inEditorMatch.cols ?? []).map((col: any, i: number) => ({
+                            label:      col.name,
+                            kind:       monaco.languages.CompletionItemKind.Field,
+                            insertText: quoteIfNec(col.name),
+                            sortText:   "02_" + String(i).padStart(3, "0") + "_" + col.name,
+                            detail:     `COLUMN (in-editor) · ${inEditorMatch.name}`,
+                            range,
+                          })),
+                        };
+                      }
+                      // Fall back to Snowflake metadata
+                      return { suggestions: mkColSuggestions(await getColumns(resolvedMatch.db, resolvedMatch.schema, resolvedMatch.name), range, monaco) };
+                    }
+                  }
+                }
+
+                // 3. Is it a schema name (in current context)? -> suggest objects
+                const schemaObjs = objects.filter((o) => UC(o.schema) === UC(qualifier));
+                if (schemaObjs.length > 0) {
+                  return {
+                    suggestions: schemaObjs.map((o) => ({
+                      label:      o.name,
+                      kind:       monacoKind(monaco, o.kind),
+                      insertText: quoteIfNec(o.name),
+                      sortText:   "03_" + o.name,
+                      detail:     o.kind,
+                      range,
+                    })),
+                  };
+                }
+
+                // 4. Is it a table/view name? -> suggest columns
+                const colObjs = objects.filter(
+                  (o) => UC(o.name) === UC(qualifier) && (o.kind === "TABLE" || o.kind === "VIEW")
+                );
+                if (colObjs.length > 0) {
+                  const allCols = new Set<string>();
+                  await Promise.all(
+                    colObjs.map(async (o) => {
+                      (await getColumns(o.db, o.schema, o.name)).forEach((c) => allCols.add(c));
+                    })
+                  );
+                  if (allCols.size > 0) {
+                    return { suggestions: mkColSuggestions(Array.from(allCols), range, monaco) };
+                  }
+                }
+              }
+            }
+          }
+
+          // ── Unified autocomplete context (single IPC round-trip) ─────────
+          const { databases, schemas, objects } = useObjectStore.getState();
+
+          // Kick off the function-name lookup concurrently with the context fetch:
+          // it depends only on the typed word, so there's no reason to wait for the
+          // context round-trip before starting it. Awaited near the end.
+          //
+          // Skip it in JOIN-ON / JOIN-USING contexts: those branches return their own
+          // suggestions before this promise is awaited, so firing it there is a wasted
+          // IPC — and neither position wants function names ("ON" is never a function;
+          // a JOIN USING(…) list holds column names). The USING check requires a
+          // preceding JOIN in the same statement so it does NOT match
+          // `MERGE INTO t USING (SELECT …)`, whose subquery DOES want function names.
+          const inJoinOnOrUsing =
+            word.word.toUpperCase() === "ON" ||
+            /\bJOIN\b[^;]*\bUSING\s*\([^)]*$/i.test(textToCursor);
+          const fnSuggestionsPromise =
+            (word.word.length >= 2 && !lineUpToWord.trim().endsWith(".") && !inJoinOnOrUsing)
+              ? GetFunctionSuggestions(word.word).catch(() => null)
+              : Promise.resolve(null);
+
+          const ctx = await GetAutocompleteContextFull({
+            sql: model.getValue(),
+            cursorOffset,
+            storeObjects: objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })),
+            session: sessionForModel(model),
+            lineUpToWord,
+          } as any);
+          const declaredVars: string[] = ctx?.scripting?.variables ?? [];
+          const needsColon: boolean = ctx?.scripting?.needsColon ?? false;
+          const ctxTableRefs = ctx?.tableRefs ?? [];
+          const ctxCTEColumns = ctx?.cteColumns ?? [];
+
+          // Build a CTE column lookup map for quick access
+          const cteColMap = new Map<string, {name: string, dataType: string}[]>();
+          for (const cte of ctxCTEColumns) {
+            cteColMap.set(UC(cte.name), cte.cols ?? []);
+          }
+
+          // ── Datatype context (computed by backend) ────────────────────────
+          if (ctx?.isDatatypeContext) {
+            return {
+              suggestions: SNOWFLAKE_DATA_TYPES.map((dt, i) => {
+                const hasParams = dt.paramHint !== "";
+                return {
+                  label:      dt.name,
+                  kind:       monaco.languages.CompletionItemKind.TypeParameter,
+                  insertText: hasParams ? `${dt.name}($1)` : dt.name,
+                  insertTextRules: hasParams
+                    ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
+                    : 0,
+                  detail:    hasParams ? `Type ${dt.paramHint}` : "Type",
+                  sortText:  "00_dt_" + String(i).padStart(3, "0"),
+                  range,
+                };
+              }),
+            };
+          }
+
+          // ── JOIN ON clause completion (computed by backend) ────────────────
+          const isInJoinOnClause = ctx?.isInJoinOnClause ?? false;
+          const wordIsOn = word.word.toUpperCase() === "ON";
+          // Needs ≥2 table refs; gate the IPC on the already-fetched ctxTableRefs.
+          if ((wordIsOn || isInJoinOnClause) && schemaAutocompleteEnabled && ctxTableRefs.length >= 2) {
+            const rawRefs = await ParseJoinTableRefs(textToCursor);
+            if (rawRefs && (rawRefs as any[]).length >= 2) {
+              const resolvedRefs = await ResolveTableRefs(rawRefs as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
+              if (resolvedRefs && resolvedRefs.length >= 2) {
+                for (const ref of resolvedRefs) {
+                  warmUpFKsForSchema(ref.db, ref.schema).catch(() => {});
+                }
+                const fkEntries: any[] = [];
+                const colEntries: any[] = [];
+                for (const ref of resolvedRefs) {
+                  fkEntries.push({ db: ref.db, schema: ref.schema, name: ref.name,
+                    fks: await getFKs(ref.db, ref.schema, ref.name) });
+                  colEntries.push({ db: ref.db, schema: ref.schema, name: ref.name,
+                    cols: await getColInfos(ref.db, ref.schema, ref.name) });
+                }
+                const conditions = await ComputeJoinOnConditions({
+                  resolvedRefs: resolvedRefs as any, fkEntries, colEntries, prefix: "",
+                } as any);
+                if ((conditions as any[]).length > 0) {
+                  return {
+                    suggestions: (conditions as any[]).map((c: any) =>
+                      makeSugg(c.condition, c.detail, c.sortText, range, monaco)),
                   };
                 }
               }
             }
           }
-        }
 
-        // ── Grammar-driven keyword expectations ───────────────────────────
-        // The recursive-descent grammar (internal/sqlgrammar, via ExpectedAt)
-        // reports the keywords valid right after the cursor for modelled
-        // statements — e.g. FROM after `COPY INTO <table>`, the object types
-        // after CREATE/DROP, the alter verbs after `ALTER TABLE <name>`. Offer
-        // them first (sortText "00_grm_") and drop them from the generic keyword
-        // dump below so they aren't listed twice. Empty for unmodelled leaders,
-        // so completion stays leading-keyword-gated with no behavior change.
-        const grammarKeywords: string[] = ctx?.grammarExpected?.keywords ?? [];
-        const grammarKwSet = new Set(grammarKeywords.map((k) => k.toUpperCase()));
-        const grammarKeywordSuggestions = grammarKeywords.map((kw) => ({
-          label:      kw,
-          kind:       monaco.languages.CompletionItemKind.Keyword,
-          insertText: kw,
-          sortText:   "00_grm_" + kw,
-          detail:     "Expected here",
-          range,
-        }));
+          // JOIN/comma-join "ON <condition>" completion needs ≥2 table refs. ctxTableRefs
+          // (already fetched, parsed from the whole statement) is a superset of the refs
+          // up to the cursor, so when it has <2 we skip the ParseJoinTableRefs IPC
+          // entirely — the common single-table keystroke no longer pays for it. The cheap
+          // ON/USING text check is likewise done before the round-trip.
+          if (schemaAutocompleteEnabled && ctxTableRefs.length >= 2) {
+            const lastJoinSegment = (textToCursor.split(/\bJOIN\b/i).pop() ?? "").trim();
+            const segmentOpenForJoin =
+              lastJoinSegment.length > 0 && !/\b(?:ON|USING)\b/i.test(lastJoinSegment);
+            const rawRefsC = segmentOpenForJoin ? await ParseJoinTableRefs(textToCursor) : null;
+            const hasTriggerC = !!rawRefsC && (rawRefsC as any[]).length >= 2;
 
-        const keywordSuggestions = snowflakeKeywordsArray
-          .filter((kw) => !grammarKwSet.has(kw.toUpperCase()))
-          .map((kw) => ({
+            if (hasTriggerC) {
+              const resolvedC = await ResolveTableRefs(rawRefsC as any[], useObjectStore.getState().objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, { database: "", schema: "" } as any, sessionForModel(model) as any);
+              if (resolvedC && resolvedC.length >= 2) {
+                const fkEntriesC: any[] = [];
+                const colEntriesC: any[] = [];
+                for (const ref of resolvedC) {
+                  fkEntriesC.push({ db: ref.db, schema: ref.schema, name: ref.name,
+                    fks: await getFKs(ref.db, ref.schema, ref.name) });
+                  colEntriesC.push({ db: ref.db, schema: ref.schema, name: ref.name,
+                    cols: await getColInfos(ref.db, ref.schema, ref.name) });
+                }
+                const conditionsC = await ComputeJoinOnConditions({
+                  resolvedRefs: resolvedC as any, fkEntries: fkEntriesC,
+                  colEntries: colEntriesC, prefix: "ON ",
+                } as any);
+                if ((conditionsC as any[]).length > 0) {
+                  return {
+                    suggestions: (conditionsC as any[]).map((c: any) =>
+                      makeSugg(c.condition, c.detail, c.sortText, range, monaco)),
+                  };
+                }
+              }
+            }
+          }
+
+          // ── USING clause completion (computed by backend) ──────────────
+          const usingInCtx = ctx?.usingClause?.inUsing ?? false;
+          const usingPartialInCtx = ctx?.usingClause?.isPartial ?? false;
+          if ((usingInCtx || usingPartialInCtx) && schemaAutocompleteEnabled) {
+            const usingRefs = ctxTableRefs.length >= 2 ? ctxTableRefs : (await ParseJoinTableRefs(textToCursor) || []);
+            if (usingRefs.length >= 2) {
+              const resolvedUsing = await ResolveTableRefs(usingRefs as any[], objects.map(o => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, (ctx?.useContext ?? { database: "", schema: "" }) as any, sessionForModel(model) as any);
+              if (resolvedUsing && resolvedUsing.length >= 2) {
+                // Get columns for the last two refs (the JOIN pair)
+                const lastTwo = resolvedUsing.slice(-2);
+                const colSets: Set<string>[] = [];
+                for (const ref of lastTwo) {
+                  const cols = await getColInfos(ref.db, ref.schema, ref.name);
+                  colSets.push(new Set((cols || []).map((c: any) => UC(c.name))));
+                }
+                if (colSets.length === 2) {
+                  const shared = [...colSets[0]].filter((c) => colSets[1].has(c));
+                  // Filter out already-listed columns in partial USING
+                  const alreadyListed = new Set<string>();
+                  if (usingPartialInCtx) {
+                    const insideParen = textToCursor.slice(textToCursor.lastIndexOf("(") + 1);
+                    for (const part of insideParen.split(",")) {
+                      const trimmed = part.trim().toUpperCase();
+                      if (trimmed) alreadyListed.add(trimmed);
+                    }
+                  }
+                  const filtered = shared.filter((c) => !alreadyListed.has(c));
+                  if (filtered.length > 0) {
+                    return {
+                      suggestions: filtered.map((col, i) => ({
+                        label:      col,
+                        kind:       monaco.languages.CompletionItemKind.Field,
+                        insertText: col,
+                        sortText:   "00_" + String(i).padStart(3, "0"),
+                        detail:     "SHARED COLUMN",
+                        range,
+                      })),
+                    };
+                  }
+                }
+              }
+            }
+          }
+
+          // ── Grammar-driven keyword expectations ───────────────────────────
+          // The recursive-descent grammar (internal/sqlgrammar, via ExpectedAt)
+          // reports the keywords valid right after the cursor for modelled
+          // statements — e.g. FROM after `COPY INTO <table>`, the object types
+          // after CREATE/DROP, the alter verbs after `ALTER TABLE <name>`. Offer
+          // them first (sortText "00_grm_") and drop them from the generic keyword
+          // dump below so they aren't listed twice. Empty for unmodelled leaders,
+          // so completion stays leading-keyword-gated with no behavior change.
+          const grammarKeywords: string[] = ctx?.grammarExpected?.keywords ?? [];
+          const grammarKwSet = new Set(grammarKeywords.map((k) => k.toUpperCase()));
+          const grammarKeywordSuggestions = grammarKeywords.map((kw) => ({
             label:      kw,
             kind:       monaco.languages.CompletionItemKind.Keyword,
             insertText: kw,
-            sortText:   "08_" + kw,
+            sortText:   "00_grm_" + kw,
+            detail:     "Expected here",
             range,
           }));
 
-        const variableSuggestions = buildVariableSuggestions(declaredVars, needsColon, range, monaco);
+          const keywordSuggestions = snowflakeKeywordsArray
+            .filter((kw) => !grammarKwSet.has(kw.toUpperCase()))
+            .map((kw) => ({
+              label:      kw,
+              kind:       monaco.languages.CompletionItemKind.Keyword,
+              insertText: kw,
+              sortText:   "08_" + kw,
+              range,
+            }));
 
-        const dbSuggestions = databases.map((db) => ({
-          label:      db,
-          kind:       monaco.languages.CompletionItemKind.Module,
-          insertText: quoteIfNec(db),
-          sortText:   "05_" + db,
-          detail:     "DATABASE",
-          range,
-        }));
+          const variableSuggestions = buildVariableSuggestions(declaredVars, needsColon, range, monaco);
 
-        const schemaSuggestions = schemas.map((s) => ({
-          label:      s.name,
-          kind:       monaco.languages.CompletionItemKind.Module,
-          insertText: quoteIfNec(s.name),
-          sortText:   "04_" + s.name,
-          detail:     `SCHEMA · ${s.db}`,
-          range,
-        }));
+          const dbSuggestions = databases.map((db) => ({
+            label:      db,
+            kind:       monaco.languages.CompletionItemKind.Module,
+            insertText: quoteIfNec(db),
+            sortText:   "05_" + db,
+            detail:     "DATABASE",
+            range,
+          }));
 
-        const objectSuggestions = objects.map((o) => ({
-          label:      o.name,
-          kind:       monacoKind(monaco, o.kind),
-          insertText: quoteIfNec(o.name),
-          sortText:   "03_" + o.name,
-          detail:     `${o.kind} · ${o.db}.${o.schema}`,
-          range,
-        }));
+          const schemaSuggestions = schemas.map((s) => ({
+            label:      s.name,
+            kind:       monaco.languages.CompletionItemKind.Module,
+            insertText: quoteIfNec(s.name),
+            sortText:   "04_" + s.name,
+            detail:     `SCHEMA · ${s.db}`,
+            range,
+          }));
 
-        const contextColSuggestions: any[] = [];
-        let fetchPending = false;
+          const objectSuggestions = objects.map((o) => ({
+            label:      o.name,
+            kind:       monacoKind(monaco, o.kind),
+            insertText: quoteIfNec(o.name),
+            sortText:   "03_" + o.name,
+            detail:     `${o.kind} · ${o.db}.${o.schema}`,
+            range,
+          }));
 
-        if (schemaAutocompleteEnabled) {
-        const seenColKeys = new Set<string>();
+          const contextColSuggestions: any[] = [];
+          let fetchPending = false;
 
-        // Use backend-resolved refs directly (already qualified via store/UseContext/session)
-        const refsToFetch: {db: string, schema: string, name: string}[] = [];
-        for (const ref of (ctx?.resolvedRefs || [])) {
-          // Skip CTE names — their columns are added below
-          if (cteColMap.has(UC(ref.name)) && !ref.db && !ref.schema) continue;
-          // Skip the ref whose name is the token currently being typed: it's a
-          // half-finished table name (FROM MY_T…), so DESCRIBE-ing it fires a failing
-          // Snowflake query on every keystroke. Its columns get fetched once the name
-          // is complete and the cursor moves off it.
-          if (word.word && UC(ref.name) === UC(word.word)) continue;
-          refsToFetch.push({ db: ref.db, schema: ref.schema, name: ref.name });
-        }
+          if (schemaAutocompleteEnabled) {
+          const seenColKeys = new Set<string>();
 
-        // Add in-editor CREATE TABLE column suggestions (only for tables referenced in current stmt)
-        const referencedTableNames = new Set((ctx?.resolvedRefs || []).map((r: any) => UC(r.name)));
-        for (const tbl of (ctx?.inEditorTables || [])) {
-          if (!referencedTableNames.has(UC(tbl.name))) continue;
-          for (const col of tbl.cols ?? []) {
-            const colName = col.name || (col as any);
-            if (!seenColKeys.has(UC(colName))) {
-              seenColKeys.add(UC(colName));
-              contextColSuggestions.push({
-                label:      colName,
-                kind:       monaco.languages.CompletionItemKind.Field,
-                insertText: quoteIfNec(colName),
-                sortText:   "02_" + colName,
-                detail:     `COLUMN (in-editor) · ${tbl.name}`,
-                range,
-              });
-            }
+          // Use backend-resolved refs directly (already qualified via store/UseContext/session)
+          const refsToFetch: {db: string, schema: string, name: string}[] = [];
+          for (const ref of (ctx?.resolvedRefs || [])) {
+            // Skip CTE names — their columns are added below
+            if (cteColMap.has(UC(ref.name)) && !ref.db && !ref.schema) continue;
+            // Skip the ref whose name is the token currently being typed: it's a
+            // half-finished table name (FROM MY_T…), so DESCRIBE-ing it fires a failing
+            // Snowflake query on every keystroke. Its columns get fetched once the name
+            // is complete and the cursor moves off it.
+            if (word.word && UC(ref.name) === UC(word.word)) continue;
+            refsToFetch.push({ db: ref.db, schema: ref.schema, name: ref.name });
           }
-        }
 
-        // Add CTE column suggestions
-        for (const [cteName, cols] of cteColMap) {
-          for (const col of cols) {
-            const colName = col.name || (col as any);
-            if (!seenColKeys.has(UC(colName))) {
-              seenColKeys.add(UC(colName));
-              contextColSuggestions.push({
-                label:      colName,
-                kind:       monaco.languages.CompletionItemKind.Field,
-                insertText: quoteIfNec(colName),
-                sortText:   "02_" + colName,
-                detail:     `COLUMN (CTE) · ${cteName}`,
-                range,
-              });
-            }
-          }
-        }
-
-        for (const ref of refsToFetch) {
-          const cacheKey = `${UC(ref.db)}\0${UC(ref.schema)}\0${UC(ref.name)}`;
-          if (columnCache.has(cacheKey)) {
-            for (const col of columnCache.get(cacheKey)!) {
-              if (!seenColKeys.has(UC(col))) {
-                seenColKeys.add(UC(col));
+          // Add in-editor CREATE TABLE column suggestions (only for tables referenced in current stmt)
+          const referencedTableNames = new Set((ctx?.resolvedRefs || []).map((r: any) => UC(r.name)));
+          for (const tbl of (ctx?.inEditorTables || [])) {
+            if (!referencedTableNames.has(UC(tbl.name))) continue;
+            for (const col of tbl.cols ?? []) {
+              const colName = col.name || (col as any);
+              if (!seenColKeys.has(UC(colName))) {
+                seenColKeys.add(UC(colName));
                 contextColSuggestions.push({
-                  label:      col,
+                  label:      colName,
                   kind:       monaco.languages.CompletionItemKind.Field,
-                  insertText: quoteIfNec(col),
-                  sortText:   "02_" + col,
-                  detail:     `COLUMN · ${ref.name}`,
+                  insertText: quoteIfNec(colName),
+                  sortText:   "02_" + colName,
+                  detail:     `COLUMN (in-editor) · ${tbl.name}`,
                   range,
                 });
               }
             }
-          } else {
-            getColumns(ref.db, ref.schema, ref.name);
-            fetchPending = true;
           }
-        }
-        } // end schemaAutocompleteEnabled (context columns)
 
-        let fnSuggestions: any[] = [];
-        {
-          const fns = await fnSuggestionsPromise;
-          if (fns) {
-            fnSuggestions = fns.map((fn) => ({
-              label:            fn.functionName,
-              kind:             monaco.languages.CompletionItemKind.Function,
-              detail:           fn.functionType === "UDF" ? "User-defined function" : "Built-in function",
-              documentation:    fn.description || fn.functionSignature,
-              insertText:       fn.functionName,
-              filterText:       fn.functionName,
-              sortText:         fn.functionType === "UDF" ? "06_" + fn.functionName : "07_" + fn.functionName,
-              range,
-            }));
+          // Add CTE column suggestions
+          for (const [cteName, cols] of cteColMap) {
+            for (const col of cols) {
+              const colName = col.name || (col as any);
+              if (!seenColKeys.has(UC(colName))) {
+                seenColKeys.add(UC(colName));
+                contextColSuggestions.push({
+                  label:      colName,
+                  kind:       monaco.languages.CompletionItemKind.Field,
+                  insertText: quoteIfNec(colName),
+                  sortText:   "02_" + colName,
+                  detail:     `COLUMN (CTE) · ${cteName}`,
+                  range,
+                });
+              }
+            }
           }
-        }
 
-        return {
-          suggestions: [
-            ...grammarKeywordSuggestions,
-            ...variableSuggestions,
-            ...contextColSuggestions,
-            ...keywordSuggestions,
-            ...(schemaAutocompleteEnabled ? dbSuggestions      : []),
-            ...(schemaAutocompleteEnabled ? schemaSuggestions  : []),
-            ...(schemaAutocompleteEnabled ? objectSuggestions  : []),
-            ...fnSuggestions,
-          ],
-          incomplete: fetchPending,
-        };
-      },
-    });
+          for (const ref of refsToFetch) {
+            const cacheKey = `${UC(ref.db)}\0${UC(ref.schema)}\0${UC(ref.name)}`;
+            if (columnCache.has(cacheKey)) {
+              for (const col of columnCache.get(cacheKey)!) {
+                if (!seenColKeys.has(UC(col))) {
+                  seenColKeys.add(UC(col));
+                  contextColSuggestions.push({
+                    label:      col,
+                    kind:       monaco.languages.CompletionItemKind.Field,
+                    insertText: quoteIfNec(col),
+                    sortText:   "02_" + col,
+                    detail:     `COLUMN · ${ref.name}`,
+                    range,
+                  });
+                }
+              }
+            } else {
+              getColumns(ref.db, ref.schema, ref.name);
+              fetchPending = true;
+            }
+          }
+          } // end schemaAutocompleteEnabled (context columns)
+
+          let fnSuggestions: any[] = [];
+          {
+            const fns = await fnSuggestionsPromise;
+            if (fns) {
+              fnSuggestions = fns.map((fn) => ({
+                label:            fn.functionName,
+                kind:             monaco.languages.CompletionItemKind.Function,
+                detail:           fn.functionType === "UDF" ? "User-defined function" : "Built-in function",
+                documentation:    fn.description || fn.functionSignature,
+                insertText:       fn.functionName,
+                filterText:       fn.functionName,
+                sortText:         fn.functionType === "UDF" ? "06_" + fn.functionName : "07_" + fn.functionName,
+                range,
+              }));
+            }
+          }
+
+          return {
+            suggestions: [
+              ...grammarKeywordSuggestions,
+              ...variableSuggestions,
+              ...contextColSuggestions,
+              ...keywordSuggestions,
+              ...(schemaAutocompleteEnabled ? dbSuggestions      : []),
+              ...(schemaAutocompleteEnabled ? schemaSuggestions  : []),
+              ...(schemaAutocompleteEnabled ? objectSuggestions  : []),
+              ...fnSuggestions,
+            ],
+            incomplete: fetchPending,
+          };
+        },
+      });
     }
 
     // ── Quick-Fix CodeActionProvider ──────────────────────────────────────────
@@ -2852,7 +2852,11 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     editor.onMouseDown((e: any) => {
-      if (e.event?.rightButton) {
+      // On macOS, Ctrl+left-click opens the context menu on mousedown (before
+      // mouseup) with button === 0; treat it like a right-click so context-menu
+      // gates refresh immediately and we don't enter drag state.
+      const isCtxClick = e.event?.rightButton || (isMac && e.event?.leftButton && e.event?.ctrlKey);
+      if (isCtxClick) {
         updateCtxMenuGates(e.target?.position);
       } else if (e.event?.leftButton) {
         isEditorMouseDown = true;
@@ -2879,6 +2883,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       window.removeEventListener("blur", onEditorWindowBlur);
     });
     editor.onContextMenu((e) => {
+      isEditorMouseDown = false;
       _activeSnippetEditor = editor;
       _ctxMenuTabId = tabId; // resolve against this pane's own session (#717)
       // The command reads this: the click point for a right-click (differs from the
