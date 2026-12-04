@@ -127,14 +127,15 @@ export default function QueryPage() {
   const { modal } = AntApp.useApp();
   // Subscribe to specific fields via useShallow — NOT the bare `useQueryStore()`,
   // which subscribed to the whole store and re-rendered the entire page (results
-  // grid included) on every keystroke. `sql` is deliberately excluded: it changes
-  // on every keystroke and is only needed inside callbacks (which read it fresh
-  // via getState), so leaving it out is what stops the per-keystroke re-render
-  // storm that made fast typing lag by seconds. (#762)
-  const { selectedSql, isRunning, error, setResult, setError, markSaved, openScratch, openNotebook, openNotebookUnsaved, refreshFileTab, orphanFileTab } =
+  // grid included) on every keystroke. Both `sql` and raw `selectedSql` are
+  // excluded: they change on every keystroke / character dragged across and are
+  // only needed inside callbacks (which read them fresh via getState). Subscribing
+  // only to the boolean `hasSelection` means dragging a selection re-renders
+  // QueryPage at most once (empty ↔ non-empty) instead of on every drag step. (#762)
+  const { hasSelection, isRunning, error, setResult, setError, markSaved, openScratch, openNotebook, openNotebookUnsaved, refreshFileTab, orphanFileTab } =
     useQueryStore(
       useShallow((s) => ({
-        selectedSql: s.selectedSql,
+        hasSelection: s.selectedSql.trim().length > 0,
         isRunning: s.isRunning,
         error: s.error,
         setResult: s.setResult,
@@ -547,9 +548,11 @@ export default function QueryPage() {
   }, [setSplitEditorWidth]);
 
   const runQuery = async (overrideSql?: string) => {
-    // `sql` is no longer a reactive subscription (#762) — read the live active-tab
-    // text from the store at call time so a run always uses the current buffer.
-    const sql = useQueryStore.getState().sql;
+    // Neither `sql` nor raw `selectedSql` is a reactive subscription (#762) —
+    // read the live active-tab text and selection from the store at call time so
+    // a run always uses the current buffer/selection without re-rendering the
+    // page on every keystroke or drag step.
+    const { sql, selectedSql } = useQueryStore.getState();
     if (!isConnected) {
       const q = overrideSql ?? (selectedSql.trim() || sql.trim());
       if (q) pendingQueryRef.current = q;
@@ -1647,7 +1650,7 @@ export default function QueryPage() {
       <Toolbar
         isRunning={isRunning}
         isCancelling={isCancelling}
-        selectedSql={selectedSql}
+        hasSelection={hasSelection}
         currentUser={currentUser}
         currentRegion={currentRegion}
         onRun={isNotebookTab && nbOnRunAll ? nbOnRunAll : () => runQuery()}

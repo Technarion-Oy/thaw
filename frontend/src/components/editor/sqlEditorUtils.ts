@@ -293,3 +293,23 @@ export function aiSchemaTables(
   }
   return tables;
 }
+
+// ── Occurrence highlighting bounds ───────────────────────────────────────────
+// Bounds for SqlEditor's selection-occurrence highlighter (mirrors VS Code's
+// SelectionHighlighter limits) so dragging across large selections or matching
+// common 2-char prefixes in huge scripts cannot stall the UI thread.
+export const OCCURRENCE_MIN_LEN = 2;
+export const OCCURRENCE_MAX_LEN = 200;
+export const OCCURRENCE_MAX_LINES = 5;
+export const OCCURRENCE_MAX_MATCHES = 500;
+
+/** Quick pre-check on line span before allocating the selected substring. */
+export function isOccurrenceLineSpanEligible(startLineNumber: number, endLineNumber: number): boolean {
+  return endLineNumber >= startLineNumber && endLineNumber - startLineNumber < OCCURRENCE_MAX_LINES;
+}
+
+/** Whether `selectedText` should trigger a document-wide occurrence scan. */
+export function isOccurrenceTextEligible(selectedText: string): boolean {
+  if (selectedText.length > OCCURRENCE_MAX_LEN) return false;
+  return selectedText.trim().length >= OCCURRENCE_MIN_LEN;
+}

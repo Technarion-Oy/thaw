@@ -135,7 +135,7 @@ export default function DetachedTabView({
   const { modal } = AntApp.useApp();
 
   const {
-    selectedSql,
+    hasSelection,
     isRunning,
     error,
     setResult,
@@ -143,7 +143,7 @@ export default function DetachedTabView({
     markSaved,
   } = useQueryStore(
     useShallow((s) => ({
-      selectedSql: s.selectedSql,
+      hasSelection: s.selectedSql.trim().length > 0,
       isRunning: s.isRunning,
       error: s.error,
       setResult: s.setResult,
@@ -662,7 +662,7 @@ export default function DetachedTabView({
         <Toolbar
           isRunning={isRunning}
           isCancelling={isCancelling}
-          selectedSql={selectedSql}
+          hasSelection={hasSelection}
           currentUser={currentUser}
           currentRegion={currentRegion}
           onRun={isNotebookTab && nbOnRunAll ? nbOnRunAll : () => { void runQuery(); }}

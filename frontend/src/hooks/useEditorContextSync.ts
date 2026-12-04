@@ -24,6 +24,7 @@ export function useEditorContextSync(): void {
   const prevActiveTabRef = useRef<string>("");
   const prevSqlRef = useRef<string>("");
   const prevResultRef = useRef<QueryResult | null>(null);
+  const prevTabsRef = useRef<Tab[] | null>(null);
   const prevTabIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export function useEditorContextSync(): void {
     prevActiveTabRef.current = initial.activeTabId;
     prevSqlRef.current = initialTab?.sql ?? "";
     prevResultRef.current = initialTab?.result ?? null;
+    prevTabsRef.current = initial.tabs;
     prevTabIdsRef.current = new Set(initial.tabs.map((t: Tab) => t.id));
     UpdateEditorContext(initial.activeTabId, initialTab?.sql ?? "").catch(() => {});
     // Sync any pre-existing result (e.g. after hot module reload in dev).
@@ -49,6 +51,12 @@ export function useEditorContextSync(): void {
     }
 
     const unsub = useQueryStore.subscribe((state) => {
+      // Skip transient updates (e.g. selectedSql / isRunning) that touch neither
+      // tabs nor activeTabId.
+      if (state.tabs === prevTabsRef.current && state.activeTabId === prevActiveTabRef.current) {
+        return;
+      }
+      prevTabsRef.current = state.tabs;
       const activeTab = state.tabs.find((t: Tab) => t.id === state.activeTabId);
       const sql = activeTab?.sql ?? "";
       const result = activeTab?.result ?? null;
