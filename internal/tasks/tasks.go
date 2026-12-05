@@ -185,27 +185,45 @@ func cellList(row []any, idx int) string {
 // names are qualified with database and schema; multi-part references are split
 // quote-aware via snowflake.SplitQualifiedName and re-quoted via
 // snowflake.Qualify so literal dots inside quoted identifiers survive intact.
+// Unquoted dotted references containing non-bare segments (e.g. DB.SCH.my-task)
+// fall back to dot-splitting so each segment is quoted individually rather than
+// collapsing the whole FQN into one task name.
 func formatPredecessor(database, schema, pred string) string {
 	p := strings.TrimSpace(pred)
 	if p == "" {
 		return ""
 	}
-	parts, err := snowflake.SplitQualifiedName(p, 3)
-	if err != nil || len(parts) == 0 {
-		clean := snowflake.QualifiedLeafName(p)
-		if clean == "" {
+	if parts, err := snowflake.SplitQualifiedName(p, 3); err == nil && len(parts) > 0 {
+		if len(parts) == 1 {
+			return snowflake.Qualify(database, schema, parts[0].Text)
+		}
+		names := make([]string, len(parts))
+		for i, part := range parts {
+			names[i] = part.Text
+		}
+		return snowflake.Qualify(names...)
+	}
+	if !strings.Contains(p, `"`) && strings.Contains(p, ".") {
+		rawParts := strings.Split(p, ".")
+		names := make([]string, 0, len(rawParts))
+		for _, part := range rawParts {
+			if t := strings.TrimSpace(part); t != "" {
+				names = append(names, t)
+			}
+		}
+		if len(names) == 0 {
 			return ""
 		}
-		return snowflake.Qualify(database, schema, clean)
+		if len(names) == 1 {
+			return snowflake.Qualify(database, schema, names[0])
+		}
+		return snowflake.Qualify(names...)
 	}
-	if len(parts) == 1 {
-		return snowflake.Qualify(database, schema, parts[0].Text)
+	clean := snowflake.QualifiedLeafName(p)
+	if clean == "" {
+		return ""
 	}
-	names := make([]string, len(parts))
-	for i, part := range parts {
-		names[i] = part.Text
-	}
-	return snowflake.Qualify(names...)
+	return snowflake.Qualify(database, schema, clean)
 }
 
 // buildTaskChildren indexes a SHOW TASKS result into parent→children edges

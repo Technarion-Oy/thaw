@@ -178,7 +178,9 @@ func RenderQualifiedName(what, v string, maxParts int) (string, error) {
 // `"MY.DB"."SCH"."MY.TASK"` → `MY.TASK`. It splits via the quote-aware
 // SplitQualifiedName so literal dots inside double-quoted identifiers stay
 // intact; if the input is not a valid qualified SQL identifier (for example an
-// already-unquoted name containing spaces), it falls back to sqltok.Unquote.
+// unquoted dotted FQN containing hyphens, spaces, leading digits, or non-ASCII
+// characters such as `DB.SCH.my-task`), an unquoted string falls back to the
+// last dot-delimited segment before falling back to sqltok.Unquote.
 // Empty, "null", and "<nil>" inputs return "".
 func QualifiedLeafName(ref string) string {
 	s := strings.TrimSpace(ref)
@@ -187,6 +189,9 @@ func QualifiedLeafName(ref string) string {
 	}
 	if parts, err := SplitQualifiedName(s, 0); err == nil && len(parts) > 0 {
 		return parts[len(parts)-1].Text
+	}
+	if !strings.Contains(s, `"`) {
+		return strings.TrimSpace(s[strings.LastIndex(s, ".")+1:])
 	}
 	return sqltok.Unquote(s)
 }

@@ -369,6 +369,11 @@ func TestQualifiedLeafName(t *testing.T) {
 		{"quoted qualified", `"DB"."SCH"."TASK_A"`, "TASK_A"},
 		{"quoted segments containing literal dots", `"MY.DB"."MY.SCH"."MY.TASK"`, "MY.TASK"},
 		{"quoted segment with comma and quote", `"DB"."SCH"."TASK, ""A"""`, `TASK, "A"`},
+		{"unquoted dotted with hyphen in leaf", "DB.SCH.my-task", "my-task"},
+		{"unquoted dotted with space in leaf", "DB.SCH.my task", "my task"},
+		{"unquoted dotted with leading digit in leaf", "DB.SCH.1TASK", "1TASK"},
+		{"unquoted dotted with non-ascii in leaf", "DB.SCH.TÄSK", "TÄSK"},
+		{"unquoted dotted with hyphen in db", "my-db.SCH.TASK", "TASK"},
 		{"already-unquoted name with space fallback", "my task", "my task"},
 	}
 	for _, tc := range cases {

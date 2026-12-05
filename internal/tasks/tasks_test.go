@@ -20,6 +20,11 @@ func TestFormatPredecessor(t *testing.T) {
 		{"quoted qualified", `"OTHER_DB"."OTHER_SCH"."TASK_A"`, `"OTHER_DB"."OTHER_SCH"."TASK_A"`},
 		{"quoted segments with literal dots", `"MY.DB"."MY.SCH"."MY.TASK"`, `"MY.DB"."MY.SCH"."MY.TASK"`},
 		{"quoted segment with embedded quote", `"DB"."SCH"."my""task"`, `"DB"."SCH"."my""task"`},
+		{"unquoted dotted with hyphen in leaf", "DB.SCH.my-task", `"DB"."SCH"."my-task"`},
+		{"unquoted dotted with space in leaf", "DB.SCH.my task", `"DB"."SCH"."my task"`},
+		{"unquoted dotted with leading digit in leaf", "DB.SCH.1TASK", `"DB"."SCH"."1TASK"`},
+		{"unquoted dotted with non-ascii in leaf", "DB.SCH.TÄSK", `"DB"."SCH"."TÄSK"`},
+		{"unquoted dotted with hyphen in db", "my-db.SCH.TASK", `"my-db"."SCH"."TASK"`},
 		{"unquoted task name with spaces", "my task", `"DB"."SCH"."my task"`},
 	}
 	for _, c := range cases {
@@ -74,6 +79,11 @@ func TestParsePredecessorRefs(t *testing.T) {
 		{"JSON array single", `["DB.SCH.TASK_A"]`, []string{"TASK_A"}},
 		{"JSON array multiple", `["DB.SCH.TASK_A","DB.SCH.TASK_B"]`, []string{"TASK_A", "TASK_B"}},
 		{"JSON array with escaped quoted dots and commas", `["\"MY.DB\".\"SCH\".\"TASK,A\"","\"DB\".\"SCH\".\"TASK.B\""]`, []string{"TASK,A", "TASK.B"}},
+		{"JSON array unquoted dotted hyphen", `["DB.SCH.my-task"]`, []string{"MY-TASK"}},
+		{"JSON array unquoted dotted space", `["DB.SCH.my task"]`, []string{"MY TASK"}},
+		{"JSON array unquoted dotted leading digit", `["DB.SCH.1TASK"]`, []string{"1TASK"}},
+		{"JSON array unquoted dotted non-ascii", `["DB.SCH.TÄSK"]`, []string{"TÄSK"}},
+		{"JSON array unquoted dotted hyphen in db", `["my-db.SCH.TASK"]`, []string{"TASK"}},
 		{"snowflake quoted with comma and dot", `["MY.DB"."SCH"."TASK,A","DB"."SCH"."TASK.B"]`, []string{"TASK,A", "TASK.B"}},
 		{"snowflake quoted with doubled quote", `["DB"."SCH"."my""task"]`, []string{`MY"TASK`}},
 	}
