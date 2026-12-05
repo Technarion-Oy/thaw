@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -3713,7 +3712,7 @@ func (c *Client) showInSchema(ctx context.Context, query, fixedKind, schema stri
 				}
 			}
 			if finalize == "" && taskRelIdx >= 0 && vals[taskRelIdx] != nil {
-				finalize = parseFinalizeFromRelJSON(vals[taskRelIdx])
+				finalize = ExtractVariantField(vals[taskRelIdx], "finalize", "finalize_task")
 			}
 		}
 		rowSchema := schema
@@ -3731,57 +3730,6 @@ func (c *Client) showInSchema(ctx context.Context, query, fixedKind, schema stri
 		objects = append(objects, SnowflakeObject{Name: name, Kind: kind, Database: rowDB, Schema: rowSchema, Arguments: argTypes, RowCount: rowCount, Predecessors: preds, Finalize: finalize})
 	}
 	return objects, scanned, rows.Err()
-}
-
-// parseFinalizeFromRelJSON extracts the root-task name from a task_relations
-// VARIANT column value. gosnowflake may return VARIANT columns as:
-//   - map[string]interface{} — already-parsed JSON object
-//   - string / []byte       — raw JSON text
-//
-// Key comparison is case-insensitive to handle Snowflake edition variations.
-func parseFinalizeFromRelJSON(v interface{}) string {
-	if v == nil {
-		return ""
-	}
-	isFinalKey := func(k string) bool {
-		lk := strings.ToLower(k)
-		return lk == "finalize" || lk == "finalize_task"
-	}
-	if m, ok := v.(map[string]interface{}); ok {
-		for k, val := range m {
-			if isFinalKey(k) && val != nil {
-				if s := fmt.Sprintf("%v", val); s != "" && s != "<nil>" && s != "null" {
-					return s
-				}
-			}
-		}
-		return ""
-	}
-	var raw string
-	switch t := v.(type) {
-	case string:
-		raw = t
-	case []byte:
-		raw = string(t)
-	default:
-		raw = fmt.Sprintf("%v", v)
-	}
-	if raw == "" || raw == "null" || raw == "<nil>" {
-		return ""
-	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		return ""
-	}
-	for k, val := range m {
-		if isFinalKey(k) {
-			var s string
-			if err := json.Unmarshal(val, &s); err == nil && s != "" {
-				return s
-			}
-		}
-	}
-	return ""
 }
 
 // parseFinalizeFromDDLText extracts the FINALIZE = ... value from task DDL
@@ -3965,19 +3913,8 @@ func enrichTaskFinalize(ctx context.Context, c *Client, database, schema string,
 		if o.Kind != "TASK" {
 			continue
 		}
-		preds := strings.TrimSpace(o.Predecessors)
-		if preds == "" || preds == "[]" || preds == "<nil>" {
-			continue
-		}
-		stripped := strings.TrimPrefix(strings.TrimSuffix(preds, "]"), "[")
-		for _, part := range strings.Split(stripped, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			segs := strings.Split(part, ".")
-			bare := strings.Trim(segs[len(segs)-1], `"`)
-			if bare != "" {
+		for _, ref := range ParseQualifiedNameList(o.Predecessors) {
+			if bare := QualifiedLeafName(ref); bare != "" {
 				hasChildrenSet[strings.ToUpper(bare)] = true
 			}
 		}
@@ -3988,8 +3925,7 @@ func enrichTaskFinalize(ctx context.Context, c *Client, database, schema string,
 		if o.Kind != "TASK" || o.Finalize != "" {
 			continue
 		}
-		preds := strings.TrimSpace(o.Predecessors)
-		if preds != "" && preds != "[]" && preds != "<nil>" {
+		if len(ParseQualifiedNameList(o.Predecessors)) > 0 {
 			continue
 		}
 		if hasChildrenSet[strings.ToUpper(o.Name)] {

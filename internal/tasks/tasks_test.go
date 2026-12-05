@@ -7,40 +7,53 @@ import (
 	"thaw/internal/snowflake"
 )
 
-func TestBareIdent(t *testing.T) {
+func TestFormatPredecessor(t *testing.T) {
 	cases := []struct {
-		in, want string
+		name string
+		pred string
+		want string
 	}{
-		{`"MY_TASK"`, "MY_TASK"},
-		{`"my""task"`, `my"task`},    // embedded double-quote, surrounded
-		{`my""task`, `my"task`},      // embedded double-quote, no surrounding quotes
-		{`MY_TASK`, "MY_TASK"},        // no quotes at all
-		{`""`, ""},                    // just quotes, empty name
-		{`"a""b""c"`, `a"b"c`},       // multiple embedded quotes
+		{"empty", "", ""},
+		{"bare single task", "TASK_A", `"DB"."SCH"."TASK_A"`},
+		{"quoted single task", `"TASK_A"`, `"DB"."SCH"."TASK_A"`},
+		{"bare qualified", "OTHER_DB.OTHER_SCH.TASK_A", `"OTHER_DB"."OTHER_SCH"."TASK_A"`},
+		{"quoted qualified", `"OTHER_DB"."OTHER_SCH"."TASK_A"`, `"OTHER_DB"."OTHER_SCH"."TASK_A"`},
+		{"quoted segments with literal dots", `"MY.DB"."MY.SCH"."MY.TASK"`, `"MY.DB"."MY.SCH"."MY.TASK"`},
+		{"quoted segment with embedded quote", `"DB"."SCH"."my""task"`, `"DB"."SCH"."my""task"`},
+		{"unquoted task name with spaces", "my task", `"DB"."SCH"."my task"`},
 	}
 	for _, c := range cases {
-		got := bareIdent(c.in)
-		if got != c.want {
-			t.Errorf("bareIdent(%q) = %q, want %q", c.in, got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			if got := formatPredecessor("DB", "SCH", c.pred); got != c.want {
+				t.Errorf("formatPredecessor(%q) = %q, want %q", c.pred, got, c.want)
+			}
+		})
 	}
 }
 
-// TestQRoundTrip checks that snowflake.QuoteIdent() and bareIdent() are inverse operations.
-func TestQRoundTrip(t *testing.T) {
-	names := []string{
-		"MY_TASK",
-		`my"task`,
-		`has""two`,
-		`"leading`,
-		`trailing"`,
+func TestBuildTaskChildren(t *testing.T) {
+	res := &snowflake.QueryResult{
+		Columns: []string{"name", "predecessors"},
+		Rows: [][]any{
+			{"ROOT", "[]"},
+			{"CHILD_A", `["MY.DB"."SCH"."ROOT"]`},
+			{"CHILD_B", `["MY.DB"."SCH"."ROOT","MY.DB"."SCH"."TASK,1"]`},
+			{"TASK,1", `["MY.DB"."SCH"."CHILD_A"]`},
+			{"SLICE_CHILD", []any{`"DB"."SCH"."ROOT"`}},
+		},
 	}
-	for _, name := range names {
-		quoted := snowflake.QuoteIdent(name)
-		got := bareIdent(quoted)
-		if got != name {
-			t.Errorf("bareIdent(snowflake.QuoteIdent(%q)) = %q, want %q", name, got, name)
-		}
+	children, taskNames, ok := buildTaskChildren(res)
+	if !ok {
+		t.Fatal("expected hasNameCol=true")
+	}
+	if taskNames["TASK,1"] != "TASK,1" {
+		t.Errorf("expected TASK,1 in taskNames, got %v", taskNames)
+	}
+	if got := strings.Join(children["ROOT"], "|"); got != "CHILD_A|CHILD_B|SLICE_CHILD" {
+		t.Errorf("children[ROOT] = %q, want CHILD_A|CHILD_B|SLICE_CHILD", got)
+	}
+	if got := strings.Join(children["TASK,1"], "|"); got != "CHILD_B" {
+		t.Errorf("children[TASK,1] = %q, want CHILD_B", got)
 	}
 }
 
@@ -60,6 +73,9 @@ func TestParsePredecessorRefs(t *testing.T) {
 		{"dotted names", `[DB.SCH.TASK_A]`, []string{"TASK_A"}},
 		{"JSON array single", `["DB.SCH.TASK_A"]`, []string{"TASK_A"}},
 		{"JSON array multiple", `["DB.SCH.TASK_A","DB.SCH.TASK_B"]`, []string{"TASK_A", "TASK_B"}},
+		{"JSON array with escaped quoted dots and commas", `["\"MY.DB\".\"SCH\".\"TASK,A\"","\"DB\".\"SCH\".\"TASK.B\""]`, []string{"TASK,A", "TASK.B"}},
+		{"snowflake quoted with comma and dot", `["MY.DB"."SCH"."TASK,A","DB"."SCH"."TASK.B"]`, []string{"TASK,A", "TASK.B"}},
+		{"snowflake quoted with doubled quote", `["DB"."SCH"."my""task"]`, []string{`MY"TASK`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -207,6 +223,17 @@ func TestGetTopologicalOrder(t *testing.T) {
 		}
 		if result.ResumeOrder[len(result.ResumeOrder)-1] != "ROOT" {
 			t.Errorf("ROOT should be last in resumeOrder: %v", result.ResumeOrder)
+		}
+	})
+
+	t.Run("finalizer with quoted dotted root name", func(t *testing.T) {
+		rows := []StatusRow{
+			{Name: "MY.ROOT", Predecessors: ""},
+			{Name: "FIN", Predecessors: "", Finalize: `"MY.DB"."SCH"."MY.ROOT"`},
+		}
+		result := GetTopologicalOrder(rows, "MY.ROOT")
+		if len(result.FinalizerNames) != 1 || result.FinalizerNames[0] != "FIN" {
+			t.Errorf("expected finalizerNames=[FIN], got %v", result.FinalizerNames)
 		}
 	})
 

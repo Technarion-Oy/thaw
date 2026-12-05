@@ -4,6 +4,7 @@ package snowflake
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -170,6 +171,61 @@ func RenderQualifiedName(what, v string, maxParts int) (string, error) {
 		}
 	}
 	return strings.Join(rendered, "."), nil
+}
+
+// QualifiedLeafName returns the logical (unquoted) final segment of a Snowflake
+// object reference — e.g. `"DB"."SCH"."TASK"` or `DB.SCH.TASK` → `TASK`,
+// `"MY.DB"."SCH"."MY.TASK"` → `MY.TASK`. It splits via the quote-aware
+// SplitQualifiedName so literal dots inside double-quoted identifiers stay
+// intact; if the input is not a valid qualified SQL identifier (for example an
+// already-unquoted name containing spaces), it falls back to sqltok.Unquote.
+// Empty, "null", and "<nil>" inputs return "".
+func QualifiedLeafName(ref string) string {
+	s := strings.TrimSpace(ref)
+	if s == "" || s == "<nil>" || strings.EqualFold(s, "null") {
+		return ""
+	}
+	if parts, err := SplitQualifiedName(s, 0); err == nil && len(parts) > 0 {
+		return parts[len(parts)-1].Text
+	}
+	return sqltok.Unquote(s)
+}
+
+// ParseQualifiedNameList parses a Snowflake list cell whose elements are
+// qualified object references — such as the predecessors column returned by
+// SHOW TASKS — into individual reference strings.
+//
+// Snowflake renders these cells in several shapes:
+//   - a valid JSON array of dotted FQNs:    ["DB.SCH.TASK1","DB.SCH.TASK2"]
+//   - a Snowflake-quoted bracketed array:   ["DB"."SCH"."TASK1","DB"."SCH"."TASK2"]
+//   - a bare bracketed or single reference: [DB.SCH.TASK1] or "DB"."SCH"."TASK1"
+//
+// JSON decoding is attempted first so JSON-escaped quotes inside elements
+// (e.g. ["\"MY.DB\".\"SCH\".\"TASK,A\""]) decode accurately; non-JSON shapes
+// fall back to ParseSqlListVerbatim so commas and dots inside SQL-quoted
+// identifiers are preserved intact. Empty, "[]", "null", and "<nil>" inputs
+// return nil.
+func ParseQualifiedNameList(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "[]" || s == "<nil>" || strings.EqualFold(s, "null") {
+		return nil
+	}
+	if strings.HasPrefix(s, "[") {
+		var jsonArr []string
+		if json.Unmarshal([]byte(s), &jsonArr) == nil {
+			out := make([]string, 0, len(jsonArr))
+			for _, ref := range jsonArr {
+				if t := strings.TrimSpace(ref); t != "" {
+					out = append(out, t)
+				}
+			}
+			if len(out) == 0 {
+				return nil
+			}
+			return out
+		}
+	}
+	return ParseSqlListVerbatim(s)
 }
 
 // IdentEqual reports whether the raw identifier text raw — as it appears in a
