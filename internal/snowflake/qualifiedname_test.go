@@ -346,3 +346,101 @@ func TestParseListEntries(t *testing.T) {
 		}
 	})
 }
+
+// ── QualifiedLeafName ────────────────────────────────────────────────────────
+
+func TestQualifiedLeafName(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"null", "null", ""},
+		{"NULL uppercase", "NULL", ""},
+		{"nil sentinel", "<nil>", ""},
+		{"bare single", "MY_TASK", "MY_TASK"},
+		{"quoted single", `"MY_TASK"`, "MY_TASK"},
+		{"quoted embedded quote", `"my""task"`, `my"task`},
+		{"bare embedded doubled quote fallback", `my""task`, `my"task`},
+		{"empty quotes", `""`, ""},
+		{"multiple embedded quotes", `"a""b""c"`, `a"b"c`},
+		{"bare qualified", "DB.SCH.TASK_A", "TASK_A"},
+		{"quoted qualified", `"DB"."SCH"."TASK_A"`, "TASK_A"},
+		{"quoted segments containing literal dots", `"MY.DB"."MY.SCH"."MY.TASK"`, "MY.TASK"},
+		{"quoted segment with comma and quote", `"DB"."SCH"."TASK, ""A"""`, `TASK, "A"`},
+		{"unquoted dotted with hyphen in leaf", "DB.SCH.my-task", "my-task"},
+		{"unquoted dotted with space in leaf", "DB.SCH.my task", "my task"},
+		{"unquoted dotted with leading digit in leaf", "DB.SCH.1TASK", "1TASK"},
+		{"unquoted dotted with non-ascii in leaf", "DB.SCH.TÄSK", "TÄSK"},
+		{"unquoted dotted with hyphen in db", "my-db.SCH.TASK", "TASK"},
+		{"already-unquoted name with space fallback", "my task", "my task"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := QualifiedLeafName(tc.in); got != tc.want {
+				t.Errorf("QualifiedLeafName(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("QuoteIdent round-trip", func(t *testing.T) {
+		names := []string{"MY_TASK", `my"task`, `has""two`, `"leading`, `trailing"`, `has.dot`, `has,comma`}
+		for _, name := range names {
+			if got := QualifiedLeafName(QuoteIdent(name)); got != name {
+				t.Errorf("QualifiedLeafName(QuoteIdent(%q)) = %q, want %q", name, got, name)
+			}
+		}
+	})
+}
+
+// ── ParseQualifiedNameList ───────────────────────────────────────────────────
+
+func TestParseQualifiedNameList(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"empty", "", nil},
+		{"empty brackets", "[]", nil},
+		{"whitespace brackets", "[  ]", nil},
+		{"nil sentinel", "<nil>", nil},
+		{"null", "null", nil},
+		{"single quoted", `"TASK_A"`, []string{"TASK_A"}},
+		{"single qualified", `"DB"."SCH"."TASK_A"`, []string{`"DB"."SCH"."TASK_A"`}},
+		{
+			"snowflake quoted bracketed list",
+			`["DB"."SCH"."TASK_A","DB"."SCH"."TASK_B"]`,
+			[]string{`"DB"."SCH"."TASK_A"`, `"DB"."SCH"."TASK_B"`},
+		},
+		{
+			"snowflake quoted with commas and dots inside identifiers",
+			`["MY.DB"."SCH"."TASK,A","DB"."SCH"."MY.TASK"]`,
+			[]string{`"MY.DB"."SCH"."TASK,A"`, `"DB"."SCH"."MY.TASK"`},
+		},
+		{
+			"bare bracketed",
+			`[DB.SCH.TASK_A, DB.SCH.TASK_B]`,
+			[]string{"DB.SCH.TASK_A", "DB.SCH.TASK_B"},
+		},
+		{
+			"json array dotted",
+			`["DB.SCH.TASK_A","DB.SCH.TASK_B"]`,
+			[]string{"DB.SCH.TASK_A", "DB.SCH.TASK_B"},
+		},
+		{
+			"json array with json-escaped quotes",
+			`["\"MY.DB\".\"SCH\".\"TASK,A\"","\"DB\".\"SCH\".\"TASK.B\""]`,
+			[]string{`"MY.DB"."SCH"."TASK,A"`, `"DB"."SCH"."TASK.B"`},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseQualifiedNameList(tc.in)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ParseQualifiedNameList(%q) = %#v, want %#v", tc.in, got, tc.want)
+			}
+		})
+	}
+}

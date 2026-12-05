@@ -389,6 +389,30 @@ func TestHasChildrenFromRows(t *testing.T) {
 			task:     "ROOT",
 			expected: false,
 		},
+		{
+			name: "quoted identifier with literal dot",
+			rows: []tasks.StatusRow{
+				{Name: "CHILD_A", Predecessors: `["MY.DB"."SCH"."MY.ROOT"]`},
+			},
+			task:     "MY.ROOT",
+			expected: true,
+		},
+		{
+			name: "quoted identifier with comma",
+			rows: []tasks.StatusRow{
+				{Name: "CHILD_A", Predecessors: `["DB"."SCH"."TASK,A","DB"."SCH"."ROOT,B"]`},
+			},
+			task:     "ROOT,B",
+			expected: true,
+		},
+		{
+			name: "unquoted dotted hyphenated task name",
+			rows: []tasks.StatusRow{
+				{Name: "CHILD_A", Predecessors: `["DB.SCH.my-task"]`},
+			},
+			task:     "my-task",
+			expected: true,
+		},
 	}
 
 	for _, tt := range tests {

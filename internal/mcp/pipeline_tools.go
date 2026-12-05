@@ -122,39 +122,14 @@ var validStageFileTypes = map[string]bool{
 
 // hasChildrenFromRows derives whether taskName appears as a predecessor in any
 // of the given status rows, avoiding a redundant SHOW TASKS round-trip that
-// tasks.HasChildren would make. The predecessors field is a JSON array or
-// Snowflake-quoted bracket syntax; we parse each entry's last dot-segment and
-// compare case-insensitively, matching the logic in tasks.HasChildren.
-//
-// NOTE: The bracket-syntax fallback splits on "." to find the last segment.
-// If a quoted identifier contains a literal dot (e.g. "MY.DB"."SCH"."TASK"),
-// the split produces incorrect segments. This is the same limitation as
-// tasks.HasChildren and is extremely rare in practice.
+// tasks.HasChildren would make. Delegates to the same shared snowflake
+// predecessor parsers used by internal/tasks so MCP and the desktop app agree
+// on quoted names containing dots or commas.
 func hasChildrenFromRows(rows []tasks.StatusRow, taskName string) bool {
 	upper := strings.ToUpper(taskName)
 	for _, r := range rows {
-		preds := r.Predecessors
-		if preds == "" || preds == "[]" || preds == "<nil>" || preds == "null" {
-			continue
-		}
-		// Try JSON array first (e.g. ["DB.SCH.TASK_A"]).
-		var jsonArr []string
-		if json.Unmarshal([]byte(preds), &jsonArr) == nil {
-			for _, ref := range jsonArr {
-				segs := strings.Split(ref, ".")
-				last := strings.Trim(segs[len(segs)-1], `"`)
-				if strings.ToUpper(last) == upper {
-					return true
-				}
-			}
-			continue
-		}
-		// Fallback: bracket syntax like ["DB"."SCH"."TASK_A"].
-		p := strings.TrimSuffix(strings.TrimPrefix(preds, "["), "]")
-		for _, part := range strings.Split(p, ",") {
-			segs := strings.Split(strings.TrimSpace(part), ".")
-			last := strings.Trim(segs[len(segs)-1], `" `)
-			if strings.ToUpper(last) == upper {
+		for _, ref := range snowflake.ParseQualifiedNameList(r.Predecessors) {
+			if strings.EqualFold(snowflake.QualifiedLeafName(ref), upper) {
 				return true
 			}
 		}

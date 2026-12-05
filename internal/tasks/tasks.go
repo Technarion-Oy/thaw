@@ -2,14 +2,12 @@ package tasks
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 	"thaw/internal/snowflake"
-	"thaw/internal/sqltok"
 	"time"
 )
 
@@ -65,14 +63,14 @@ func GetTaskRunHistory(ctx context.Context, client *snowflake.Client, database, 
 	// For non-root tasks, TASK_NAME accepts a plain unqualified name.
 	var filterClause string
 	if isRoot {
-		showSQL := fmt.Sprintf("SHOW TASKS LIKE '%s' IN SCHEMA %s.%s",
-			snowflake.EscapeLikePattern(taskName), quotedDB, snowflake.QuoteIdent(schema))
+		showSQL := fmt.Sprintf("SHOW TASKS LIKE '%s' IN SCHEMA %s",
+			snowflake.EscapeLikePattern(taskName), snowflake.Qualify(database, schema))
 		showRes, err := client.Execute(ctx, showSQL)
 		if err != nil {
 			return nil, fmt.Errorf("failed to look up task ID: %w", err)
 		}
-		nameIdx := colIdx(showRes.Columns, "name")
-		idIdx := colIdx(showRes.Columns, "id")
+		nameIdx := snowflake.ColIdx(showRes.Columns, "name")
+		idIdx := snowflake.ColIdx(showRes.Columns, "id")
 		if idIdx < 0 || nameIdx < 0 || len(showRes.Rows) == 0 {
 			return nil, fmt.Errorf("task %q not found in %s.%s", taskName, database, schema)
 		}
@@ -80,8 +78,8 @@ func GetTaskRunHistory(ctx context.Context, client *snowflake.Client, database, 
 		// find the exact match by name.
 		var taskID string
 		for _, r := range showRes.Rows {
-			if strings.EqualFold(toString(r[nameIdx]), taskName) {
-				taskID = toString(r[idIdx])
+			if strings.EqualFold(snowflake.Cell(r, nameIdx), taskName) {
+				taskID = snowflake.Cell(r, idIdx)
 				break
 			}
 		}
@@ -106,132 +104,174 @@ func GetTaskRunHistory(ctx context.Context, client *snowflake.Client, database, 
 		return nil, fmt.Errorf("failed to query task history: %w", err)
 	}
 
-	nameIdx := colIdx(res.Columns, "name", "task_name")
-	stateIdx := colIdx(res.Columns, "state", "run_status")
-	retIdx := colIdx(res.Columns, "return_value")
-	schedIdx := colIdx(res.Columns, "scheduled_time")
-	startIdx := colIdx(res.Columns, "query_start_time", "start_time")
-	endIdx := colIdx(res.Columns, "completed_time", "end_time")
-	ecIdx := colIdx(res.Columns, "error_code")
-	emIdx := colIdx(res.Columns, "error_message", "exception_text")
-	ridIdx := colIdx(res.Columns, "run_id")
-	rtidIdx := colIdx(res.Columns, "root_task_id")
+	nameIdx := snowflake.ColIdx(res.Columns, "name", "task_name")
+	stateIdx := snowflake.ColIdx(res.Columns, "state", "run_status")
+	retIdx := snowflake.ColIdx(res.Columns, "return_value")
+	schedIdx := snowflake.ColIdx(res.Columns, "scheduled_time")
+	startIdx := snowflake.ColIdx(res.Columns, "query_start_time", "start_time")
+	endIdx := snowflake.ColIdx(res.Columns, "completed_time", "end_time")
+	ecIdx := snowflake.ColIdx(res.Columns, "error_code")
+	emIdx := snowflake.ColIdx(res.Columns, "error_message", "exception_text")
+	ridIdx := snowflake.ColIdx(res.Columns, "run_id")
+	rtidIdx := snowflake.ColIdx(res.Columns, "root_task_id")
 
 	rows := make([]TaskHistoryRow, 0, len(res.Rows))
 	for _, row := range res.Rows {
-		safe := func(idx int) string {
-			if idx < 0 || idx >= len(row) {
-				return ""
-			}
-			return toString(row[idx])
-		}
 		rows = append(rows, TaskHistoryRow{
-			Name:          safe(nameIdx),
-			State:         safe(stateIdx),
-			ReturnValue:   safe(retIdx),
-			ScheduledTime: safe(schedIdx),
-			StartTime:     safe(startIdx),
-			EndTime:       safe(endIdx),
-			ErrorCode:     safe(ecIdx),
-			ErrorMessage:  safe(emIdx),
-			RunID:         safe(ridIdx),
-			RootTaskID:    safe(rtidIdx),
+			Name:          snowflake.Cell(row, nameIdx),
+			State:         snowflake.Cell(row, stateIdx),
+			ReturnValue:   snowflake.Cell(row, retIdx),
+			ScheduledTime: cellTimeUTC(row, schedIdx),
+			StartTime:     cellTimeUTC(row, startIdx),
+			EndTime:       cellTimeUTC(row, endIdx),
+			ErrorCode:     snowflake.Cell(row, ecIdx),
+			ErrorMessage:  snowflake.Cell(row, emIdx),
+			RunID:         snowflake.Cell(row, ridIdx),
+			RootTaskID:    snowflake.Cell(row, rtidIdx),
 		})
 	}
 	return rows, nil
 }
 
-// Helper functions for parsing Snowflake results
-func colIdx(cols []string, names ...string) int {
-	for i, c := range cols {
-		lc := strings.ToLower(c)
-		for _, n := range names {
-			if lc == n {
-				return i
-			}
-		}
+// cellTime extracts a time.Time cell with bounds checking, returning the zero
+// time when the column is absent or not a time.Time.
+func cellTime(row []any, idx int) time.Time {
+	if idx < 0 || idx >= len(row) {
+		return time.Time{}
 	}
-	return -1
+	if t, ok := row[idx].(time.Time); ok {
+		return t
+	}
+	return time.Time{}
 }
 
-func toString(v interface{}) string {
-	if v == nil {
+// cellTimeUTC formats a timestamp cell as RFC3339 in UTC, returning "" for
+// missing columns, nil, or zero time.Time values. Non-time values fall back to
+// snowflake.CellString.
+func cellTimeUTC(row []any, idx int) string {
+	if idx < 0 || idx >= len(row) || row[idx] == nil {
 		return ""
 	}
-	switch t := v.(type) {
-	case []byte:
-		return string(t)
-	case string:
-		return t
-	case []interface{}:
-		parts := make([]string, 0, len(t))
-		for _, el := range t {
-			if el != nil {
-				parts = append(parts, fmt.Sprintf("%v", el))
-			}
-		}
-		return "[" + strings.Join(parts, ",") + "]"
-	case time.Time:
+	if t, ok := row[idx].(time.Time); ok {
 		if t.IsZero() {
 			return ""
 		}
 		return t.UTC().Format(time.RFC3339)
-	default:
-		return fmt.Sprintf("%v", t)
 	}
+	return snowflake.CellString(row[idx])
 }
 
-// bareIdent strips exactly one surrounding double-quote pair from a Snowflake
-// identifier segment and unescapes any internal "" → ".
-// Input examples: `"MY_TASK"` → `MY_TASK`, `"my""task"` → `my"task`.
-func bareIdent(s string) string {
-	return sqltok.Unquote(s)
+// cellList reads a list-typed SHOW column (such as predecessors) as a string.
+// If gosnowflake returns a Go slice, elements are comma-joined inside brackets
+// so snowflake.ParseQualifiedNameList can split them; otherwise it delegates to
+// snowflake.Cell.
+func cellList(row []any, idx int) string {
+	if idx < 0 || idx >= len(row) || row[idx] == nil {
+		return ""
+	}
+	if s, ok := row[idx].([]any); ok {
+		parts := make([]string, 0, len(s))
+		for _, el := range s {
+			if el != nil {
+				parts = append(parts, snowflake.CellString(el))
+			}
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	return snowflake.Cell(row, idx)
+}
+
+// formatPredecessor quotes a task predecessor reference for SQL. Single-part
+// names are qualified with database and schema; multi-part references are split
+// quote-aware via snowflake.SplitQualifiedName and re-quoted via
+// snowflake.Qualify so literal dots inside quoted identifiers survive intact.
+// Unquoted dotted references containing non-bare segments (e.g. DB.SCH.my-task)
+// fall back to dot-splitting so each segment is quoted individually rather than
+// collapsing the whole FQN into one task name.
+func formatPredecessor(database, schema, pred string) string {
+	p := strings.TrimSpace(pred)
+	if p == "" {
+		return ""
+	}
+	if parts, err := snowflake.SplitQualifiedName(p, 3); err == nil && len(parts) > 0 {
+		if len(parts) == 1 {
+			return snowflake.Qualify(database, schema, parts[0].Text)
+		}
+		names := make([]string, len(parts))
+		for i, part := range parts {
+			names[i] = part.Text
+		}
+		return snowflake.Qualify(names...)
+	}
+	if !strings.Contains(p, `"`) && strings.Contains(p, ".") {
+		rawParts := strings.Split(p, ".")
+		names := make([]string, 0, len(rawParts))
+		for _, part := range rawParts {
+			if t := strings.TrimSpace(part); t != "" {
+				names = append(names, t)
+			}
+		}
+		if len(names) == 0 {
+			return ""
+		}
+		if len(names) == 1 {
+			return snowflake.Qualify(database, schema, names[0])
+		}
+		return snowflake.Qualify(names...)
+	}
+	clean := snowflake.QualifiedLeafName(p)
+	if clean == "" {
+		return ""
+	}
+	return snowflake.Qualify(database, schema, clean)
+}
+
+// buildTaskChildren indexes a SHOW TASKS result into parent→children edges
+// (keyed by upper-cased parent name) and an upper-cased→original task name map.
+func buildTaskChildren(res *snowflake.QueryResult) (children map[string][]string, taskNames map[string]string, hasNameCol bool) {
+	nameIdx := snowflake.ColIdx(res.Columns, "name")
+	predsIdx := snowflake.ColIdx(res.Columns, "predecessors", "predecessor")
+	if nameIdx < 0 {
+		return nil, nil, false
+	}
+
+	children = make(map[string][]string)
+	taskNames = make(map[string]string)
+	for _, row := range res.Rows {
+		name := snowflake.Cell(row, nameIdx)
+		if name == "" {
+			continue
+		}
+		taskNames[strings.ToUpper(name)] = name
+		for _, parent := range parsePredecessorRefs(cellList(row, predsIdx)) {
+			children[parent] = append(children[parent], name)
+		}
+	}
+	return children, taskNames, true
 }
 
 // CloneChildTask clones a task and replaces its predecessors.
 // caseSensitive controls whether newName is double-quoted (true) or left unquoted when valid (false).
 func CloneChildTask(ctx context.Context, client *snowflake.Client, database, schema, oldName, newName string, caseSensitive bool, newPredecessors []string) error {
-	formatPred := func(p string) string {
-		p = strings.TrimSpace(p)
-		parts := strings.Split(p, ".")
-		var quotedParts []string
-		for _, part := range parts {
-			if cleanPart := bareIdent(part); cleanPart != "" {
-				quotedParts = append(quotedParts, snowflake.QuoteIdent(cleanPart))
-			}
-		}
-		if len(quotedParts) == 1 {
-			return fmt.Sprintf("%s.%s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), quotedParts[0])
-		}
-		return strings.Join(quotedParts, ".")
-	}
-
 	fqnOld := snowflake.Qualify(database, schema, oldName)
-	fqnNew := fmt.Sprintf("%s.%s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteOrBare(newName, caseSensitive))
+	fqnNew := snowflake.QualifyOrBare(database, schema, newName, caseSensitive)
 
-	showSQL := fmt.Sprintf("SHOW TASKS LIKE '%s' IN SCHEMA %s.%s", snowflake.EscapeLikePattern(oldName), snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema))
+	showSQL := fmt.Sprintf("SHOW TASKS LIKE '%s' IN SCHEMA %s", snowflake.EscapeLikePattern(oldName), snowflake.Qualify(database, schema))
 	res, err := client.Execute(ctx, showSQL)
 	if err != nil {
 		return fmt.Errorf("failed to fetch original task details: %w", err)
 	}
 
 	var oldPredecessors []string
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
-	nameIdx := colIdx(res.Columns, "name")
+	predsIdx := snowflake.ColIdx(res.Columns, "predecessors", "predecessor")
+	nameIdx := snowflake.ColIdx(res.Columns, "name")
 
 	if predsIdx >= 0 && nameIdx >= 0 {
 		for _, row := range res.Rows {
-			if nameIdx < len(row) && row[nameIdx] != nil && strings.EqualFold(fmt.Sprint(row[nameIdx]), oldName) {
-				if predsIdx < len(row) && row[predsIdx] != nil {
-					predsStr := strings.TrimSpace(fmt.Sprint(row[predsIdx]))
-					if predsStr != "" && predsStr != "[]" && predsStr != "<nil>" && predsStr != "null" {
-						predsStr = strings.TrimPrefix(predsStr, "[")
-						predsStr = strings.TrimSuffix(predsStr, "]")
-						for _, p := range strings.Split(predsStr, ",") {
-							if formatted := formatPred(p); formatted != "" {
-								oldPredecessors = append(oldPredecessors, formatted)
-							}
-						}
+			if strings.EqualFold(snowflake.Cell(row, nameIdx), oldName) {
+				for _, p := range snowflake.ParseQualifiedNameList(cellList(row, predsIdx)) {
+					if formatted := formatPredecessor(database, schema, p); formatted != "" {
+						oldPredecessors = append(oldPredecessors, formatted)
 					}
 				}
 				break
@@ -255,14 +295,16 @@ func CloneChildTask(ctx context.Context, client *snowflake.Client, database, sch
 	if len(newPredecessors) > 0 {
 		var preds []string
 		for _, p := range newPredecessors {
-			if formatted := formatPred(p); formatted != "" {
+			if formatted := formatPredecessor(database, schema, p); formatted != "" {
 				preds = append(preds, formatted)
 			}
 		}
-		alterSQL := fmt.Sprintf("ALTER TASK %s ADD AFTER %s", fqnNew, strings.Join(preds, ", "))
-		if _, err := client.Execute(ctx, alterSQL); err != nil {
-			_, _ = client.Execute(ctx, fmt.Sprintf("DROP TASK IF EXISTS %s", fqnNew))
-			return fmt.Errorf("failed to attach new predecessors to cloned task: %w", err)
+		if len(preds) > 0 {
+			alterSQL := fmt.Sprintf("ALTER TASK %s ADD AFTER %s", fqnNew, strings.Join(preds, ", "))
+			if _, err := client.Execute(ctx, alterSQL); err != nil {
+				_, _ = client.Execute(ctx, fmt.Sprintf("DROP TASK IF EXISTS %s", fqnNew))
+				return fmt.Errorf("failed to attach new predecessors to cloned task: %w", err)
+			}
 		}
 	}
 	return nil
@@ -273,23 +315,20 @@ func CloneChildTask(ctx context.Context, client *snowflake.Client, database, sch
 func suspendIfRunning(ctx context.Context, client *snowflake.Client, database, schema, taskName string) error {
 	escName := snowflake.EscapeLikePattern(taskName)
 	res, err := client.Execute(ctx, fmt.Sprintf(
-		"SHOW TASKS LIKE '%s' IN SCHEMA %s.%s", escName, snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+		"SHOW TASKS LIKE '%s' IN SCHEMA %s", escName, snowflake.Qualify(database, schema)))
 	if err != nil {
 		return fmt.Errorf("failed to check state for task %q: %w", taskName, err)
 	}
-	nameIdx := colIdx(res.Columns, "name")
-	stateIdx := colIdx(res.Columns, "state")
+	nameIdx := snowflake.ColIdx(res.Columns, "name")
+	stateIdx := snowflake.ColIdx(res.Columns, "state")
 	if nameIdx < 0 || stateIdx < 0 {
 		return nil
 	}
 	for _, row := range res.Rows {
-		if nameIdx >= len(row) || stateIdx >= len(row) {
+		if !strings.EqualFold(snowflake.Cell(row, nameIdx), taskName) {
 			continue
 		}
-		if !strings.EqualFold(toString(row[nameIdx]), taskName) {
-			continue
-		}
-		if strings.ToUpper(toString(row[stateIdx])) == "STARTED" {
+		if strings.EqualFold(snowflake.Cell(row, stateIdx), "STARTED") {
 			fqn := snowflake.Qualify(database, schema, taskName)
 			if _, err := client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s SUSPEND", fqn)); err != nil {
 				return fmt.Errorf("failed to suspend task %q: %w", taskName, err)
@@ -350,42 +389,14 @@ func SuspendGraph(ctx context.Context, client *snowflake.Client, database, schem
 		return err
 	}
 
-	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return err
 	}
 
-	nameIdx := colIdx(res.Columns, "name")
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
-	if nameIdx < 0 {
+	children, taskNames, ok := buildTaskChildren(res)
+	if !ok {
 		return nil
-	}
-
-	children := make(map[string][]string)
-	taskNames := make(map[string]string)
-	for _, row := range res.Rows {
-		name := toString(row[nameIdx])
-		if name == "" {
-			continue
-		}
-		taskNames[strings.ToUpper(name)] = name
-		if predsIdx < 0 || predsIdx >= len(row) {
-			continue
-		}
-		preds := toString(row[predsIdx])
-		if preds == "" || preds == "[]" || preds == "<nil>" || preds == "null" {
-			continue
-		}
-		preds = strings.TrimSuffix(strings.TrimPrefix(preds, "["), "]")
-		for _, part := range strings.Split(preds, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			segs := strings.Split(part, ".")
-			parent := strings.ToUpper(bareIdent(segs[len(segs)-1]))
-			children[parent] = append(children[parent], name)
-		}
 	}
 
 	rootUpper := strings.ToUpper(taskName)
@@ -409,8 +420,7 @@ func SuspendGraph(ctx context.Context, client *snowflake.Client, database, schem
 		if orig, ok := taskNames[strings.ToUpper(child)]; ok {
 			child = orig
 		}
-		if _, err := client.Execute(ctx, fmt.Sprintf(
-			"ALTER TASK IF EXISTS %s.%s.%s SUSPEND", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(child))); err != nil {
+		if _, err := client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s SUSPEND", snowflake.Qualify(database, schema, child))); err != nil {
 			return fmt.Errorf("suspending child task %q: %w", child, err)
 		}
 	}
@@ -419,69 +429,56 @@ func SuspendGraph(ctx context.Context, client *snowflake.Client, database, schem
 
 // ListFinalizableTasks returns every task in the schema along with an eligibility verdict.
 func ListFinalizableTasks(ctx context.Context, client *snowflake.Client, database, schema string) ([]FinalizabilityRow, error) {
-	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return nil, err
 	}
 
-	nameIdx := colIdx(res.Columns, "name")
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
-	schedIdx := colIdx(res.Columns, "schedule")
-	finalizeIdx := colIdx(res.Columns, "finalize", "finalize_task")
+	nameIdx := snowflake.ColIdx(res.Columns, "name")
+	predsIdx := snowflake.ColIdx(res.Columns, "predecessors", "predecessor")
+	schedIdx := snowflake.ColIdx(res.Columns, "schedule")
+	finalizeIdx := snowflake.ColIdx(res.Columns, "finalize", "finalize_task")
 
 	if nameIdx < 0 {
 		return nil, nil
 	}
 
 	type taskMeta struct {
-		name, preds, schedule, finalize string
+		name, schedule, finalize string
+		preds                    []string
 	}
 	metas := make([]taskMeta, 0, len(res.Rows))
 	for _, row := range res.Rows {
-		name := toString(row[nameIdx])
+		name := snowflake.Cell(row, nameIdx)
 		if name == "" {
 			continue
 		}
 		metas = append(metas, taskMeta{
 			name:     name,
-			preds:    toString(row[predsIdx]),
-			schedule: toString(row[schedIdx]),
-			finalize: toString(row[finalizeIdx]),
+			preds:    parsePredecessorRefs(cellList(row, predsIdx)),
+			schedule: snowflake.Cell(row, schedIdx),
+			finalize: snowflake.Cell(row, finalizeIdx),
 		})
 	}
 
 	hasChildren := make(map[string]bool, len(metas))
 	for _, r := range metas {
-		p := r.preds
-		if p == "" || p == "[]" || p == "<nil>" {
-			continue
-		}
-		p = strings.TrimSuffix(strings.TrimPrefix(p, "["), "]")
-		for _, part := range strings.Split(p, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			segs := strings.Split(part, ".")
-			bare := bareIdent(segs[len(segs)-1])
-			if bare != "" {
-				hasChildren[strings.ToUpper(bare)] = true
-			}
+		for _, parent := range r.preds {
+			hasChildren[parent] = true
 		}
 	}
 
-	isBlank := func(s string) bool { return s == "" || s == "[]" || s == "<nil>" }
 	var eligible, disabled []FinalizabilityRow
 	for _, r := range metas {
 		var reason string
 		switch {
-		case !isBlank(r.preds):
+		case len(r.preds) > 0:
 			reason = "Already a child task (has predecessors)"
-		case r.schedule != "" && r.schedule != "null":
+		case r.schedule != "" && !strings.EqualFold(r.schedule, "null"):
 			reason = "Has its own schedule"
 		case hasChildren[strings.ToUpper(r.name)]:
 			reason = "Has child tasks"
-		case r.finalize != "" && r.finalize != "null":
+		case r.finalize != "" && !strings.EqualFold(r.finalize, "null"):
 			reason = "Already a finalizer for another task"
 		}
 		row := FinalizabilityRow{Name: r.name, DisabledReason: reason}
@@ -496,25 +493,19 @@ func ListFinalizableTasks(ctx context.Context, client *snowflake.Client, databas
 
 // HasChildren reports whether any task in the schema lists taskName as a predecessor.
 func HasChildren(ctx context.Context, client *snowflake.Client, database, schema, taskName string) (bool, error) {
-	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return false, err
 	}
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
+	predsIdx := snowflake.ColIdx(res.Columns, "predecessors", "predecessor")
 	if predsIdx < 0 {
 		return false, nil
 	}
 
 	upper := strings.ToUpper(taskName)
 	for _, row := range res.Rows {
-		preds := toString(row[predsIdx])
-		if preds == "" || preds == "[]" || preds == "<nil>" {
-			continue
-		}
-		p := strings.TrimSuffix(strings.TrimPrefix(preds, "["), "]")
-		for _, part := range strings.Split(p, ",") {
-			segs := strings.Split(strings.TrimSpace(part), ".")
-			if strings.ToUpper(bareIdent(segs[len(segs)-1])) == upper {
+		for _, parent := range parsePredecessorRefs(cellList(row, predsIdx)) {
+			if parent == upper {
 				return true, nil
 			}
 		}
@@ -524,44 +515,15 @@ func HasChildren(ctx context.Context, client *snowflake.Client, database, schema
 
 // EnableDependents resumes the named task and all of its descendants in post-order.
 func EnableDependents(ctx context.Context, client *snowflake.Client, database, schema, taskName string) error {
-	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return err
 	}
 
-	nameIdx := colIdx(res.Columns, "name")
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
-
-	if nameIdx < 0 {
-		_, err = client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s.%s.%s RESUME", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(taskName)))
+	children, taskNames, ok := buildTaskChildren(res)
+	if !ok {
+		_, err = client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s RESUME", snowflake.Qualify(database, schema, taskName)))
 		return err
-	}
-
-	children := make(map[string][]string)
-	taskNames := make(map[string]string)
-	for _, row := range res.Rows {
-		name := toString(row[nameIdx])
-		if name == "" {
-			continue
-		}
-		taskNames[strings.ToUpper(name)] = name
-		if predsIdx < 0 || predsIdx >= len(row) {
-			continue
-		}
-		preds := toString(row[predsIdx])
-		if preds == "" || preds == "[]" || preds == "<nil>" || preds == "null" {
-			continue
-		}
-		preds = strings.TrimSuffix(strings.TrimPrefix(preds, "["), "]")
-		for _, part := range strings.Split(preds, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			segs := strings.Split(part, ".")
-			parent := strings.ToUpper(bareIdent(segs[len(segs)-1]))
-			children[parent] = append(children[parent], name)
-		}
 	}
 
 	rootUpper := strings.ToUpper(taskName)
@@ -587,7 +549,7 @@ func EnableDependents(ctx context.Context, client *snowflake.Client, database, s
 		if orig, ok := taskNames[upper]; ok {
 			name = orig
 		}
-		if _, err := client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s.%s.%s RESUME", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))); err != nil {
+		if _, err := client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s RESUME", snowflake.Qualify(database, schema, name))); err != nil {
 			return fmt.Errorf("resuming task %q: %w", name, err)
 		}
 	}
@@ -596,42 +558,14 @@ func EnableDependents(ctx context.Context, client *snowflake.Client, database, s
 
 // DropTree suspends and drops the named task and all of its descendants.
 func DropTree(ctx context.Context, client *snowflake.Client, database, schema, taskName string) error {
-	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	res, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return err
 	}
 
-	nameIdx := colIdx(res.Columns, "name")
-	predsIdx := colIdx(res.Columns, "predecessors", "predecessor")
-	if nameIdx < 0 {
+	childrenOf, taskNames, ok := buildTaskChildren(res)
+	if !ok {
 		return fmt.Errorf("SHOW TASKS did not return a name column")
-	}
-
-	childrenOf := make(map[string][]string)
-	taskNames := make(map[string]string)
-	for _, row := range res.Rows {
-		name := toString(row[nameIdx])
-		if name == "" {
-			continue
-		}
-		taskNames[strings.ToUpper(name)] = name
-		if predsIdx < 0 || predsIdx >= len(row) {
-			continue
-		}
-		preds := toString(row[predsIdx])
-		if preds == "" || preds == "[]" || preds == "<nil>" {
-			continue
-		}
-		preds = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(preds), "["), "]")
-		for _, part := range strings.Split(preds, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			segs := strings.Split(part, ".")
-			parent := strings.ToUpper(bareIdent(segs[len(segs)-1]))
-			childrenOf[parent] = append(childrenOf[parent], name)
-		}
 	}
 
 	var dropOrder []string
@@ -654,8 +588,9 @@ func DropTree(ctx context.Context, client *snowflake.Client, database, schema, t
 	dfs(taskName)
 
 	for _, name := range dropOrder {
-		_, _ = client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s.%s.%s SUSPEND", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name)))
-		if _, err := client.Execute(ctx, fmt.Sprintf("DROP TASK IF EXISTS %s.%s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema), snowflake.QuoteIdent(name))); err != nil {
+		fqn := snowflake.Qualify(database, schema, name)
+		_, _ = client.Execute(ctx, fmt.Sprintf("ALTER TASK IF EXISTS %s SUSPEND", fqn))
+		if _, err := client.Execute(ctx, fmt.Sprintf("DROP TASK IF EXISTS %s", fqn)); err != nil {
 			return fmt.Errorf("dropping task %q: %w", name, err)
 		}
 	}
@@ -675,50 +610,23 @@ type TopologicalOrder struct {
 	ResumeOrder []string `json:"resumeOrder"`
 }
 
-// parsePredecessorRefs parses the predecessors string from a StatusRow and
-// returns the bare upper-cased task names. SHOW TASKS returns predecessors in
-// two formats:
-//   - Valid JSON array with dotted FQNs: ["DB.SCHEMA.TASK1","DB.SCHEMA.TASK2"]
-//   - Snowflake-quoted array-like:       ["DB"."SCHEMA"."TASK1","DB"."SCHEMA"."TASK2"]
-//
-// The function tries JSON parsing first (matching the frontend parsePredecessors
-// in taskHierarchy.ts), then falls back to string splitting for the non-JSON format.
+// parsePredecessorRefs parses the predecessors string from a SHOW TASKS row
+// and returns the bare upper-cased task names. It delegates to
+// snowflake.ParseQualifiedNameList (JSON array + ParseSqlListVerbatim) and
+// snowflake.QualifiedLeafName (quote-aware SplitQualifiedName).
 func parsePredecessorRefs(preds string) []string {
-	if preds == "" || preds == "[]" || preds == "<nil>" || preds == "null" {
+	refs := snowflake.ParseQualifiedNameList(preds)
+	if len(refs) == 0 {
 		return nil
 	}
-
-	extractLast := func(ref string) string {
-		segs := strings.Split(ref, ".")
-		return strings.ToUpper(bareIdent(segs[len(segs)-1]))
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if name := snowflake.QualifiedLeafName(ref); name != "" {
+			names = append(names, strings.ToUpper(name))
+		}
 	}
-
-	// Try JSON array first (handles ["DB.SCH.TASK_A","DB.SCH.TASK_B"]).
-	var jsonArr []string
-	if json.Unmarshal([]byte(preds), &jsonArr) == nil {
-		var names []string
-		for _, ref := range jsonArr {
-			if name := extractLast(ref); name != "" {
-				names = append(names, name)
-			}
-		}
-		return names
-	}
-
-	// Fallback: Snowflake-quoted format like ["DB"."SCH"."TASK_A","DB"."SCH"."TASK_B"].
-	// NOTE: Naive comma split may mis-split if a quoted identifier itself contains
-	// commas (e.g. "TASK,WITH,COMMAS"). This is extremely rare in practice; the
-	// JSON path above handles it correctly when available.
-	preds = strings.TrimSuffix(strings.TrimPrefix(preds, "["), "]")
-	var names []string
-	for _, part := range strings.Split(preds, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if name := extractLast(part); name != "" {
-			names = append(names, name)
-		}
+	if len(names) == 0 {
+		return nil
 	}
 	return names
 }
@@ -745,12 +653,8 @@ func GetTopologicalOrder(rows []StatusRow, rootName string) TopologicalOrder {
 		byName[upper] = t.Name
 
 		// Check if this task is a finalizer for the root.
-		if t.Finalize != "" {
-			finSegs := strings.Split(t.Finalize, ".")
-			finName := strings.ToUpper(bareIdent(finSegs[len(finSegs)-1]))
-			if finName == rootUpper {
-				finalizerNames = append(finalizerNames, t.Name)
-			}
+		if finName := snowflake.QualifiedLeafName(t.Finalize); finName != "" && strings.EqualFold(finName, rootUpper) {
+			finalizerNames = append(finalizerNames, t.Name)
 		}
 
 		for _, predUpper := range parsePredecessorRefs(t.Predecessors) {
@@ -1005,64 +909,16 @@ func ExportGraphDDL(ctx context.Context, client *snowflake.Client, database, sch
 
 // GetStatuses returns the current state and last-run result for every task in the given schema.
 func GetStatuses(ctx context.Context, client *snowflake.Client, database, schema string) (StatusesResult, error) {
-	showRes, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s.%s", snowflake.QuoteIdent(database), snowflake.QuoteIdent(schema)))
+	showRes, err := client.Execute(ctx, fmt.Sprintf("SHOW TASKS IN SCHEMA %s", snowflake.Qualify(database, schema)))
 	if err != nil {
 		return StatusesResult{}, err
 	}
 
-	nameIdx := colIdx(showRes.Columns, "name")
-	stateIdx := colIdx(showRes.Columns, "state")
-	predsIdx := colIdx(showRes.Columns, "predecessors", "predecessor")
-	finalizeIdx := colIdx(showRes.Columns, "finalize", "finalize_task")
-	taskRelIdx := colIdx(showRes.Columns, "task_relations")
-
-	// extractTaskRelField extracts the value of a named key from a task_relations
-	// VARIANT column, returned by gosnowflake as either a map or a JSON string.
-	extractTaskRelField := func(v interface{}, key string) string {
-		if v == nil {
-			return ""
-		}
-		lkey := strings.ToLower(key)
-		if m, ok := v.(map[string]interface{}); ok {
-			for k, val := range m {
-				if strings.ToLower(k) == lkey && val != nil {
-					if s := fmt.Sprintf("%v", val); s != "" && s != "<nil>" && s != "null" {
-						return s
-					}
-				}
-			}
-		}
-		raw := ""
-		switch t := v.(type) {
-		case string:
-			raw = t
-		case []byte:
-			raw = string(t)
-		default:
-			raw = fmt.Sprintf("%v", v)
-		}
-		var m map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(raw), &m); err == nil {
-			for k, val := range m {
-				if strings.ToLower(k) == lkey {
-					var s string
-					if err := json.Unmarshal(val, &s); err == nil && s != "" {
-						return s
-					}
-				}
-			}
-		}
-		return ""
-	}
-
-	extractFinalize := func(v interface{}) string {
-		// Snowflake stores the root-task FQN that a finalizer task finalizes under
-		// both "finalize" and (in some versions) "finalize_task".
-		if s := extractTaskRelField(v, "finalize"); s != "" {
-			return s
-		}
-		return extractTaskRelField(v, "finalize_task")
-	}
+	nameIdx := snowflake.ColIdx(showRes.Columns, "name")
+	stateIdx := snowflake.ColIdx(showRes.Columns, "state")
+	predsIdx := snowflake.ColIdx(showRes.Columns, "predecessors", "predecessor")
+	finalizeIdx := snowflake.ColIdx(showRes.Columns, "finalize", "finalize_task")
+	taskRelIdx := snowflake.ColIdx(showRes.Columns, "task_relations")
 
 	// finalizerByRootUpper maps UPPER(finalizer task bare-name) → root task name.
 	// Populated from root tasks' task_relations.finalizerTask field. Used as a
@@ -1073,29 +929,24 @@ func GetStatuses(ctx context.Context, client *snowflake.Client, database, schema
 	var rows []StatusRow
 	nameMap := map[string]int{}
 	for _, row := range showRes.Rows {
-		name := toString(row[nameIdx])
+		name := snowflake.Cell(row, nameIdx)
 		if name == "" {
 			continue
 		}
 		finalize := ""
-		if finalizeIdx >= 0 && finalizeIdx < len(row) {
-			val := toString(row[finalizeIdx])
+		if val := snowflake.Cell(row, finalizeIdx); val != "" && !strings.EqualFold(val, "null") {
 			// gosnowflake may return the string "null" for SQL NULL VARIANT columns;
 			// treat it the same as an empty value so the task_relations fallback fires.
-			if val != "null" {
-				finalize = val
-			}
+			finalize = val
 		}
 		if finalize == "" && taskRelIdx >= 0 && taskRelIdx < len(row) {
-			finalize = extractFinalize(row[taskRelIdx])
+			finalize = snowflake.ExtractVariantField(row[taskRelIdx], "finalize", "finalize_task")
 		}
 		// Always check task_relations for the finalizerTask field so we can identify
 		// the finalizer from the ROOT task's perspective (fallback for older Snowflake).
 		if taskRelIdx >= 0 && taskRelIdx < len(row) {
-			if ft := extractTaskRelField(row[taskRelIdx], "finalizertask"); ft != "" {
-				segs := strings.Split(ft, ".")
-				ftName := bareIdent(segs[len(segs)-1])
-				if ftName != "" {
+			if ft := snowflake.ExtractVariantField(row[taskRelIdx], "finalizertask"); ft != "" {
+				if ftName := snowflake.QualifiedLeafName(ft); ftName != "" {
 					finalizerByRootUpper[strings.ToUpper(ftName)] = name
 				}
 			}
@@ -1103,8 +954,8 @@ func GetStatuses(ctx context.Context, client *snowflake.Client, database, schema
 		nameMap[strings.ToUpper(name)] = len(rows)
 		rows = append(rows, StatusRow{
 			Name:         name,
-			TaskState:    strings.ToUpper(toString(row[stateIdx])),
-			Predecessors: toString(row[predsIdx]),
+			TaskState:    strings.ToUpper(snowflake.Cell(row, stateIdx)),
+			Predecessors: cellList(row, predsIdx),
 			Finalize:     finalize,
 		})
 	}
@@ -1131,19 +982,12 @@ func GetStatuses(ctx context.Context, client *snowflake.Client, database, schema
 		return StatusesResult{Rows: rows, HistoryError: histErr.Error()}, nil
 	}
 
-	tnIdx := colIdx(histRes.Columns, "task_name", "name")
-	rsIdx := colIdx(histRes.Columns, "run_status", "state", "status")
-	ctIdx := colIdx(histRes.Columns, "completed_time", "completion_time")
-	qsIdx := colIdx(histRes.Columns, "query_start_time", "start_time")
-	exIdx := colIdx(histRes.Columns, "exception_text", "error_message", "error_msg")
-	scIdx := colIdx(histRes.Columns, "task_schema", "schema_name", "schema")
-
-	toTime := func(v interface{}) time.Time {
-		if t, ok := v.(time.Time); ok {
-			return t
-		}
-		return time.Time{}
-	}
+	tnIdx := snowflake.ColIdx(histRes.Columns, "task_name", "name")
+	rsIdx := snowflake.ColIdx(histRes.Columns, "run_status", "state", "status")
+	ctIdx := snowflake.ColIdx(histRes.Columns, "completed_time", "completion_time")
+	qsIdx := snowflake.ColIdx(histRes.Columns, "query_start_time", "start_time")
+	exIdx := snowflake.ColIdx(histRes.Columns, "exception_text", "error_message", "error_msg")
+	scIdx := snowflake.ColIdx(histRes.Columns, "task_schema", "schema_name", "schema")
 
 	type bestEntry struct {
 		sortKey                time.Time
@@ -1152,26 +996,26 @@ func GetStatuses(ctx context.Context, client *snowflake.Client, database, schema
 	best := map[string]bestEntry{}
 
 	for _, row := range histRes.Rows {
-		if scIdx >= 0 && scIdx < len(row) && !strings.EqualFold(toString(row[scIdx]), schema) {
+		if scIdx >= 0 && scIdx < len(row) && !strings.EqualFold(snowflake.Cell(row, scIdx), schema) {
 			continue
 		}
-		upper := strings.ToUpper(toString(row[tnIdx]))
+		upper := strings.ToUpper(snowflake.Cell(row, tnIdx))
 		if _, ok := nameMap[upper]; !ok {
 			continue
 		}
 
-		sortKey := toTime(row[ctIdx])
+		sortKey := cellTime(row, ctIdx)
 		if sortKey.IsZero() {
-			sortKey = toTime(row[qsIdx])
+			sortKey = cellTime(row, qsIdx)
 		}
 
 		prev, hasPrev := best[upper]
 		if !hasPrev || (!sortKey.IsZero() && sortKey.After(prev.sortKey)) {
 			best[upper] = bestEntry{
 				sortKey:  sortKey,
-				runState: toString(row[rsIdx]),
-				runTime:  toString(row[ctIdx]),
-				err:      toString(row[exIdx]),
+				runState: snowflake.Cell(row, rsIdx),
+				runTime:  cellTimeUTC(row, ctIdx),
+				err:      snowflake.Cell(row, exIdx),
 			}
 		}
 	}

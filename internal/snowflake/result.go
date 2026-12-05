@@ -3,6 +3,7 @@
 package snowflake
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -108,6 +109,51 @@ func CellInt64Ptr(v any) *int64 {
 func CellBool(v any) bool {
 	s := strings.ToUpper(strings.TrimSpace(CellString(v)))
 	return s == "TRUE" || s == "YES" || s == "Y" || s == "ON" || s == "1"
+}
+
+// ExtractVariantField reads a string property from a Snowflake VARIANT object
+// cell returned by gosnowflake as either a map[string]any or JSON text
+// (string / []byte). Key matching is case-insensitive and tries keys in the
+// order given, returning the first non-empty, non-"null" value or "" when
+// absent. Shared by SHOW TASKS task_relations readers across internal/snowflake
+// and internal/tasks.
+func ExtractVariantField(v any, keys ...string) string {
+	if v == nil || len(keys) == 0 {
+		return ""
+	}
+	if m, ok := v.(map[string]any); ok {
+		for _, want := range keys {
+			lw := strings.ToLower(want)
+			for k, val := range m {
+				if strings.ToLower(k) == lw && val != nil {
+					if s := CellString(val); s != "" && s != "<nil>" && !strings.EqualFold(s, "null") {
+						return s
+					}
+				}
+			}
+		}
+		return ""
+	}
+	raw := CellString(v)
+	if raw == "" || raw == "<nil>" || strings.EqualFold(raw, "null") {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return ""
+	}
+	for _, want := range keys {
+		lw := strings.ToLower(want)
+		for k, val := range m {
+			if strings.ToLower(k) == lw {
+				var s string
+				if err := json.Unmarshal(val, &s); err == nil && s != "" && !strings.EqualFold(s, "null") {
+					return s
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // PropertyPair is a single key/value property row, used by SHOW/DESCRIBE
