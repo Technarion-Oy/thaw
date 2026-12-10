@@ -18,6 +18,7 @@ import (
 const (
 	// opensslPassEnvVar is the environment variable used with OpenSSL's
 	// -passout env: / -passin env: options so passphrases stay off argv.
+	// #nosec G101 -- environment variable name for OpenSSL env: passphrase lookup, not a credential value.
 	opensslPassEnvVar = "THAW_KEY_PASSPHRASE"
 
 	// sshKeygenMinPassphraseLen is the minimum passphrase length enforced by
