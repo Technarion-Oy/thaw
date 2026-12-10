@@ -30,6 +30,23 @@ const mfaPromptTimeout = 2 * time.Minute
 // connection was lost and the original single-use code is spent. Serialized by
 // the client's login gate, so at most one prompt is outstanding per account+user.
 func (s *ConnectionService) promptMFACode(ctx context.Context) (string, error) {
+	var user, account string
+	if p := s.app.currentConnectParams(); p != nil {
+		user, account = p.User, p.Account
+	}
+	return s.promptMFACodeWith(ctx, user, account)
+}
+
+// promptMFACodeFor returns a passcode prompt callback bound to a specific
+// user/account pair, used by Connect and TestConnection where the target
+// credentials may not yet be (or must not become) the app's active connection.
+func (s *ConnectionService) promptMFACodeFor(user, account string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		return s.promptMFACodeWith(ctx, user, account)
+	}
+}
+
+func (s *ConnectionService) promptMFACodeWith(ctx context.Context, user, account string) (string, error) {
 	id := strconv.FormatUint(s.mfaPromptSeq.Add(1), 10)
 	ch := make(chan string, 1)
 
@@ -45,10 +62,6 @@ func (s *ConnectionService) promptMFACode(ctx context.Context) (string, error) {
 		s.mfaPromptsMu.Unlock()
 	}()
 
-	var user, account string
-	if p := s.app.currentConnectParams(); p != nil {
-		user, account = p.User, p.Account
-	}
 	s.app.emitToActiveWindow("mfa:prompt-code", MFAPromptPayload{
 		RequestID: id,
 		User:      user,

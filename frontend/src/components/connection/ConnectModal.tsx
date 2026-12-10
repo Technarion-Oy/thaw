@@ -4,10 +4,11 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { App as AntApp, Form, Input, InputNumber, Button, Alert, Space, Typography, Select, Divider, Tooltip, Modal, Popconfirm, Switch, Collapse, message } from "antd";
-import { CloudServerOutlined, FolderOpenOutlined, SaveOutlined, CopyOutlined, DeleteOutlined, StarOutlined, PlusOutlined, EditOutlined } from "@ant-design/icons";
+import { CloudServerOutlined, FolderOpenOutlined, SaveOutlined, CopyOutlined, DeleteOutlined, StarOutlined, PlusOutlined, EditOutlined, ApiOutlined } from "@ant-design/icons";
 import UserAgreementModal from "./UserAgreementModal";
 import {
   Connect,
+  TestConnection,
   CancelConnect,
   LoadSnowflakeCLIConfig,
   GetSnowflakeCLIConfigPath,
@@ -131,7 +132,9 @@ export default function ConnectModal({
   const { modal } = AntApp.useApp();
   const [form] = Form.useForm<ConnectionParams>();
   const [loading, setLoading]   = useState(false);
+  const [testing, setTesting]   = useState(false);
   const [error, setError]       = useState<string | null>(initialError || null);
+  const [testResult, setTestResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [auth, setAuth]         = useState("username_password_mfa");
   // Drives conditional WIF sub-fields (Entra resource for Azure; impersonation
   // path for AWS/GCP).
@@ -161,6 +164,7 @@ export default function ConnectModal({
 
   const applyConnectionRecord = useCallback((conn: sfconfig.Connection) => {
     setSelectedProfile(conn.name);
+    setTestResult(null);
     const authValue = (conn.authenticator || "username_password_mfa").toLowerCase();
     setAuth(authValue);
 
@@ -267,6 +271,7 @@ export default function ConnectModal({
 
   const clearProfileSelection = () => {
     setSelectedProfile(undefined);
+    setTestResult(null);
     form.resetFields();
     setAuth("username_password_mfa");
     setProxyOpen(false);
@@ -429,8 +434,36 @@ export default function ConnectModal({
     }
   };
 
+  const handleTestConnection = async () => {
+    let values: ConnectionParams;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    setError(null);
+    setTestResult(null);
+    setTesting(true);
+    try {
+      await TestConnection(values);
+      setTestResult({ type: "success", message: "Connection succeeded" });
+    } catch (e) {
+      setTestResult({ type: "error", message: String(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleModalCancel = () => {
+    if (loading || testing) {
+      CancelConnect();
+    }
+    onClose?.();
+  };
+
   const onFinish = async (values: ConnectionParams) => {
     setError(null);
+    setTestResult(null);
     if (useConnectionStore.getState().isConnected) {
       let running = false;
       try {
@@ -471,6 +504,8 @@ export default function ConnectModal({
     }
   };
 
+  const busy = loading || testing;
+
   return (
     <Modal
       open
@@ -478,20 +513,70 @@ export default function ConnectModal({
       width={540}
       maskClosable={false}
       closable={!!onClose}
-      onCancel={onClose}
+      onCancel={handleModalCancel}
       styles={{ body: { maxHeight: "60vh", overflowY: "auto" } }}
       footer={
         <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 0 }}>
+          {testResult && (
+            <Alert
+              type={testResult.type}
+              message={testResult.message}
+              showIcon
+              closable
+              onClose={() => setTestResult(null)}
+              style={{ marginBottom: 12, textAlign: "left" }}
+            />
+          )}
           {loading ? (
             <Button danger block onClick={() => CancelConnect()}>
               Cancel
             </Button>
-          ) : (
-            <Button type="primary" block onClick={() => form.submit()}>
-              {auth === "externalbrowser" || auth === "oauth_authorization_code"
-                ? "Connect (opens browser)"
-                : "Connect"}
+          ) : testing ? (
+            <Button danger block onClick={() => CancelConnect()}>
+              Cancel test
             </Button>
+          ) : (
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button
+                icon={<ApiOutlined />}
+                onClick={handleTestConnection}
+                disabled={profileBusy}
+              >
+                Test connection
+              </Button>
+              {profileManagerEnabled && (
+                selectedProfile ? (
+                  <Popconfirm
+                    title={`Overwrite profile "${selectedProfile}" with current form values?`}
+                    onConfirm={() => handleSaveProfile(selectedProfile)}
+                    okText="Overwrite"
+                    disabled={profileBusy}
+                  >
+                    <Tooltip title={`Save current form values to "${selectedProfile}"`}>
+                      <Button icon={<SaveOutlined />} disabled={profileBusy} loading={profileBusy}>
+                        Save profile
+                      </Button>
+                    </Tooltip>
+                  </Popconfirm>
+                ) : (
+                  <Tooltip title="Save current form values as a new profile">
+                    <Button
+                      icon={<SaveOutlined />}
+                      disabled={profileBusy}
+                      loading={profileBusy}
+                      onClick={() => openNameModal("new")}
+                    >
+                      Save profile
+                    </Button>
+                  </Tooltip>
+                )
+              )}
+              <Button type="primary" style={{ flex: 1 }} onClick={() => form.submit()}>
+                {auth === "externalbrowser" || auth === "oauth_authorization_code"
+                  ? "Connect (opens browser)"
+                  : "Connect"}
+              </Button>
+            </div>
           )}
           <div style={{ textAlign: "center", marginTop: 12 }}>
             <Button
@@ -588,7 +673,7 @@ export default function ConnectModal({
                 <Button
                   size="small"
                   icon={<PlusOutlined />}
-                  disabled={profileBusy}
+                  disabled={profileBusy || busy}
                   onClick={() => openNameModal("new")}
                 />
               </Tooltip>
@@ -598,13 +683,13 @@ export default function ConnectModal({
                     title={`Overwrite profile "${selectedProfile}" with current form values?`}
                     onConfirm={() => selectedProfile && handleSaveProfile(selectedProfile)}
                     okText="Overwrite"
-                    disabled={!selectedProfile || profileBusy}
+                    disabled={!selectedProfile || profileBusy || busy}
                   >
                     <Tooltip title="Save current form values to selected profile">
                       <Button
                         size="small"
                         icon={<SaveOutlined />}
-                        disabled={!selectedProfile || profileBusy}
+                        disabled={!selectedProfile || profileBusy || busy}
                       />
                     </Tooltip>
                   </Popconfirm>
@@ -612,7 +697,7 @@ export default function ConnectModal({
                     <Button
                       size="small"
                       icon={<EditOutlined />}
-                      disabled={!selectedProfile || profileBusy}
+                      disabled={!selectedProfile || profileBusy || busy}
                       onClick={() => openNameModal("rename")}
                     />
                   </Tooltip>
@@ -620,7 +705,7 @@ export default function ConnectModal({
                     <Button
                       size="small"
                       icon={<CopyOutlined />}
-                      disabled={!selectedProfile || profileBusy}
+                      disabled={!selectedProfile || profileBusy || busy}
                       onClick={() => openNameModal("clone")}
                     />
                   </Tooltip>
@@ -628,7 +713,7 @@ export default function ConnectModal({
                     <Button
                       size="small"
                       icon={<StarOutlined />}
-                      disabled={!selectedProfile || profileBusy}
+                      disabled={!selectedProfile || profileBusy || busy}
                       type={isSelectedDefault ? "primary" : "default"}
                       onClick={handleToggleDefault}
                     />
@@ -638,14 +723,14 @@ export default function ConnectModal({
                     onConfirm={handleDeleteProfile}
                     okText="Delete"
                     okType="danger"
-                    disabled={!selectedProfile || profileBusy}
+                    disabled={!selectedProfile || profileBusy || busy}
                   >
                     <Tooltip title="Delete selected profile">
                       <Button
                         size="small"
                         danger
                         icon={<DeleteOutlined />}
-                        disabled={!selectedProfile || profileBusy}
+                        disabled={!selectedProfile || profileBusy || busy}
                       />
                     </Tooltip>
                   </Popconfirm>
@@ -662,6 +747,7 @@ export default function ConnectModal({
             form={form}
             layout="vertical"
             onFinish={onFinish}
+            onValuesChange={() => setTestResult(null)}
             requiredMark={false}
             initialValues={{ authenticator: "username_password_mfa" }}
           >

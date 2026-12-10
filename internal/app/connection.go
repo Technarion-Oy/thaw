@@ -42,8 +42,9 @@ func sanitizeConnectParams(p *snowflake.ConnectParams) *snowflake.ConnectParams 
 type ConnectionService struct {
 	app *App
 
-	cancelConnectMu sync.Mutex
-	cancelConnect   context.CancelFunc
+	cancelConnectMu  sync.Mutex
+	cancelConnect    context.CancelFunc
+	cancelConnectSeq uint64
 
 	// Pending interactive MFA-code prompts, keyed by request id. promptMFACode
 	// registers a response channel and emits "mfa:prompt-code"; SubmitMFACode
@@ -52,7 +53,8 @@ type ConnectionService struct {
 	mfaPrompts   map[string]chan string
 	mfaPromptSeq atomic.Uint64
 
-	// Optional test hook for observing async client closes (nil in production).
+	// Optional test hooks (nil in production).
+	newClientFn   func(context.Context, snowflake.ConnectParams, ...snowflake.ClientOption) (*snowflake.Client, error)
 	closeClientFn func(*snowflake.Client)
 }
 
@@ -94,22 +96,43 @@ func (s *ConnectionService) CloseTabSession(tabId string) {
 	s.app.notifyTrayStateChanged()
 }
 
+func (s *ConnectionService) beginCancelableConnect() (context.Context, func()) {
+	parentCtx := s.app.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
+	s.cancelConnectMu.Lock()
+	s.cancelConnectSeq++
+	seq := s.cancelConnectSeq
+	s.cancelConnect = cancel
+	s.cancelConnectMu.Unlock()
+	return ctx, func() {
+		cancel()
+		s.cancelConnectMu.Lock()
+		if s.cancelConnectSeq == seq {
+			s.cancelConnect = nil
+		}
+		s.cancelConnectMu.Unlock()
+	}
+}
+
+func (s *ConnectionService) dialClient(ctx context.Context, params snowflake.ConnectParams) (*snowflake.Client, error) {
+	fn := s.newClientFn
+	if fn == nil {
+		fn = snowflake.NewClient
+	}
+	return fn(ctx, params, snowflake.WithPasscodePrompt(s.promptMFACodeFor(params.User, params.Account)))
+}
+
 // Connect opens a Snowflake connection with the provided parameters.
 // It can be interrupted by calling CancelConnect.
 func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
-	ctx, cancel := context.WithCancel(s.app.ctx)
-	s.cancelConnectMu.Lock()
-	s.cancelConnect = cancel
-	s.cancelConnectMu.Unlock()
-	defer func() {
-		cancel()
-		s.cancelConnectMu.Lock()
-		s.cancelConnect = nil
-		s.cancelConnectMu.Unlock()
-	}()
+	ctx, cleanup := s.beginCancelableConnect()
+	defer cleanup()
 
 	logger.L.Info("connecting to Snowflake", "account", params.Account, "user", params.User, "authenticator", params.Authenticator)
-	client, err := snowflake.NewClient(ctx, params, snowflake.WithPasscodePrompt(s.promptMFACode))
+	client, err := s.dialClient(ctx, params)
 	if err != nil {
 		if ctx.Err() != nil {
 			logger.L.Info("connection canceled by user")
@@ -258,7 +281,36 @@ func (s *ConnectionService) maybeHintMFACaching(client *snowflake.Client) {
 	}
 }
 
-// CancelConnect aborts an in-progress Connect call.
+// TestConnection opens a Snowflake connection with the provided parameters,
+// verifies it, and closes it immediately without publishing it as the active
+// connection or disturbing any existing session. It can be interrupted by
+// calling CancelConnect.
+func (s *ConnectionService) TestConnection(params snowflake.ConnectParams) error {
+	ctx, cleanup := s.beginCancelableConnect()
+	defer cleanup()
+
+	logger.L.Info("testing Snowflake connection", "account", params.Account, "user", params.User, "authenticator", params.Authenticator)
+	client, err := s.dialClient(ctx, params)
+	if err != nil {
+		if ctx.Err() != nil {
+			logger.L.Info("connection test canceled by user")
+			return fmt.Errorf("connection test canceled")
+		}
+		logger.L.Error("connection test failed", "account", params.Account, "err", err)
+		return err
+	}
+	if client != nil {
+		if s.closeClientFn != nil {
+			s.closeClientFn(client)
+		} else {
+			_ = client.Close()
+		}
+	}
+	logger.L.Info("connection test succeeded", "account", params.Account, "user", params.User)
+	return nil
+}
+
+// CancelConnect aborts an in-progress Connect or TestConnection call.
 func (s *ConnectionService) CancelConnect() {
 	s.cancelConnectMu.Lock()
 	cancel := s.cancelConnect
