@@ -10,11 +10,11 @@ import {
   FolderOpenOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
-import { CheckAvailableKeyTools, GenerateKeyPair, AlterUserProperty } from "../../../bindings/thaw/internal/app/accountservice";
+import { CheckAvailableKeyTools, CheckKeyPairFilesExist, GenerateKeyPair, AlterUserProperty } from "../../../bindings/thaw/internal/app/accountservice";
 import { PickDirectory } from "../../../bindings/thaw/internal/app/filesystemservice";
 import type * as keypair from "../../../bindings/thaw/internal/keypair/models";
 import { friendlyError } from "../common/PropertyRows";
-import { stripPem } from "./keyPairUtils";
+import { stripPem, joinKeyPath, keyFileBaseName } from "./keyPairUtils";
 
 const { Text } = Typography;
 
@@ -91,24 +91,56 @@ export default function KeyPairAuthModal({
   const pickPath = async () => {
     try {
       const dir = await PickDirectory();
-      if (dir) setKeyPath(dir + "/rsa_key.p8");
+      if (dir) setKeyPath(joinKeyPath(dir));
     } catch { /* cancelled */ }
   };
 
-  const handleGenerate = async () => {
-    if (!keyPath.trim()) return;
+  const runGenerate = async (targetPath: string, overwrite: boolean) => {
     setGenerating(true);
     setGenError(null);
     setResult(null);
     setApplyError(null);
     try {
-      const r = await GenerateKeyPair(method, keyPath.trim(), isGo ? "" : passphrase);
+      const r = await GenerateKeyPair(method, targetPath, isGo ? "" : passphrase, overwrite);
       setResult(r);
     } catch (e) {
       setGenError(friendlyError(e));
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleGenerate = async () => {
+    const trimmed = keyPath.trim();
+    if (!trimmed) return;
+    let existing: string[] = [];
+    try {
+      existing = (await CheckKeyPairFilesExist(method, trimmed)) ?? [];
+    } catch {
+      existing = [];
+    }
+    if (existing.length > 0) {
+      const primary = keyFileBaseName(existing[0]);
+      modal.confirm({
+        title: `${primary} already exists. Overwrite?`,
+        content: (
+          <div>
+            <div>The following existing file{existing.length > 1 ? "s" : ""} will be overwritten:</div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontFamily: "monospace", fontSize: 12 }}>
+              {existing.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </div>
+        ),
+        okText: "Overwrite",
+        okButtonProps: { danger: true },
+        cancelText: "Cancel",
+        onOk: () => runGenerate(trimmed, true),
+      });
+      return;
+    }
+    await runGenerate(trimmed, false);
   };
 
   // applyKey registers effectiveKey with the user's target slot through the

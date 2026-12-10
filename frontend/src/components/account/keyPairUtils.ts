@@ -21,3 +21,26 @@ export function stripPem(s: string): string {
     .join("")
     .replace(/\s+/g, "");
 }
+
+/**
+ * joinKeyPath joins a picked directory path and key filename using the path
+ * separator already present in dir (`\` on Windows, `/` on POSIX), avoiding
+ * mixed separators like `C:\Users\alice\.snowflake\keys/rsa_key.p8`.
+ */
+export function joinKeyPath(dir: string, filename = "rsa_key.p8"): string {
+  const sep = dir.includes("\\") ? "\\" : "/";
+  const trimmed = dir.replace(/[\\/]+$/, "");
+  if (trimmed === "" && dir.startsWith("/")) {
+    return "/" + filename;
+  }
+  return trimmed + sep + filename;
+}
+
+/**
+ * keyFileBaseName returns the last path segment for both Windows (`\`) and
+ * POSIX (`/`) paths, used in overwrite confirmation titles.
+ */
+export function keyFileBaseName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  return trimmed.split(/[\\/]/).pop() || path;
+}

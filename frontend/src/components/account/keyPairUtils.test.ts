@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { stripPem } from "./keyPairUtils";
+import { stripPem, joinKeyPath, keyFileBaseName } from "./keyPairUtils";
 
 describe("stripPem", () => {
   it("strips a full PEM to its base64 payload", () => {
@@ -41,5 +41,37 @@ describe("stripPem", () => {
 
   it("preserves trailing base64 padding", () => {
     expect(stripPem("MIIBIjAN==\n")).toBe("MIIBIjAN==");
+  });
+});
+
+describe("joinKeyPath", () => {
+  it("uses backslash for Windows directory paths", () => {
+    expect(joinKeyPath("C:\\Users\\alice\\.snowflake\\keys")).toBe(
+      "C:\\Users\\alice\\.snowflake\\keys\\rsa_key.p8",
+    );
+  });
+
+  it("handles Windows paths with trailing backslash or drive root", () => {
+    expect(joinKeyPath("C:\\Users\\alice\\keys\\")).toBe("C:\\Users\\alice\\keys\\rsa_key.p8");
+    expect(joinKeyPath("C:\\")).toBe("C:\\rsa_key.p8");
+    expect(joinKeyPath("\\\\server\\share\\keys")).toBe("\\\\server\\share\\keys\\rsa_key.p8");
+  });
+
+  it("uses forward slash for POSIX directory paths", () => {
+    expect(joinKeyPath("/Users/alice/.snowflake/keys")).toBe(
+      "/Users/alice/.snowflake/keys/rsa_key.p8",
+    );
+    expect(joinKeyPath("/Users/alice/.snowflake/keys/")).toBe(
+      "/Users/alice/.snowflake/keys/rsa_key.p8",
+    );
+    expect(joinKeyPath("/")).toBe("/rsa_key.p8");
+  });
+});
+
+describe("keyFileBaseName", () => {
+  it("extracts filename from Windows and POSIX paths", () => {
+    expect(keyFileBaseName("C:\\Users\\alice\\.snowflake\\keys\\rsa_key.p8")).toBe("rsa_key.p8");
+    expect(keyFileBaseName("/Users/alice/.snowflake/keys/rsa_key.p8")).toBe("rsa_key.p8");
+    expect(keyFileBaseName("rsa_key.p8")).toBe("rsa_key.p8");
   });
 });

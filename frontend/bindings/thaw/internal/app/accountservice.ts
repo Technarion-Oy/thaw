@@ -166,6 +166,15 @@ export function CheckAvailableKeyTools(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * CheckKeyPairFilesExist returns any target key files for method (private key,
+ * _pub.pem, and .pub for ssh-keygen) that already exist on disk for
+ * privateKeyPath.
+ */
+export function CheckKeyPairFilesExist(method: string, privateKeyPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(4015550404, method, privateKeyPath);
+}
+
+/**
  * CreateApiIntegration builds and executes a CREATE API INTEGRATION DDL.
  */
 export function CreateApiIntegration(params: integrations$0.ApiIntegrationParams): $CancellablePromise<void> {
@@ -264,14 +273,15 @@ export function DropIntegration(name: string): $CancellablePromise<void> {
 
 /**
  * GenerateKeyPair generates an RSA-2048 key pair using the specified method
- * ("go", "openssl", or "ssh-keygen").
+ * ("go", "openssl", or "ssh-keygen"). When overwrite is false, existing key
+ * files at privateKeyPath are never clobbered and an error is returned.
  * 
  * Registering the generated public key with a user goes through
  * AlterUserProperty(name, "rsaPublicKey"|"rsaPublicKey2", value) — one tested SQL
  * builder in internal/users — so there is no separate set-public-key IPC.
  */
-export function GenerateKeyPair(method: string, privateKeyPath: string, passphrase: string): $CancellablePromise<keypair$0.KeyPairResult> {
-    return $Call.ByID(1641134257, method, privateKeyPath, passphrase);
+export function GenerateKeyPair(method: string, privateKeyPath: string, passphrase: string, overwrite: boolean): $CancellablePromise<keypair$0.KeyPairResult> {
+    return $Call.ByID(1641134257, method, privateKeyPath, passphrase, overwrite);
 }
 
 /**

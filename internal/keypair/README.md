@@ -23,7 +23,7 @@ this package keeps a single responsibility.
 | File | Purpose |
 |------|---------|
 | `doc.go` | Package doc + `thaw:domain` annotation (Object Browser & Administration) |
-| `keypair.go` | `KeyPairResult`, `CheckAvailableKeyTools`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
+| `keypair.go` | `KeyPairResult`, `ErrKeyFilesExist`, `CheckAvailableKeyTools`, `ExistingKeyFiles`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
 | `keypair_test.go` | Unit tests for key generation |
 
 ## Key types & functions
@@ -44,8 +44,11 @@ Returns `["go"]` always, plus `"openssl"` and/or `"ssh-keygen"` when those
 executables are found on `PATH` via `exec.LookPath`. Called on startup to populate
 the key-generation method selector in the UI.
 
-### `GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, error)`
-Dispatches to one of three generators:
+### `ExistingKeyFiles(method, privateKeyPath string) []string`
+Returns any target files for `method` (`privateKeyPath`, `<stem>_pub.pem`, plus `<privateKeyPath>.pub` for `"ssh-keygen"`) that already exist on disk as a non-nil slice so the UI can prompt for confirmation before overwriting.
+
+### `GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error)`
+Dispatches to one of three generators. When `overwrite` is `false` and any target file for `method` already exists, returns `ErrKeyFilesExist` without modifying disk. Generation always writes into a temporary staging directory inside `filepath.Dir(privateKeyPath)` and renames the completed files into place only after all steps succeed, so a failed regeneration never destroys an existing key and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
 
 | `method` | Implementation | Passphrase support | Private key format |
 |----------|---------------|-------------------|--------------------|
@@ -66,8 +69,12 @@ string, returning the concatenated base64 payload as a single string.
 
 ```go
 // internal/app/users.go (illustrative)
-func (a *App) GenerateKeyPair(method, path, passphrase string) (keypair.KeyPairResult, error) {
-    return keypair.GenerateKeyPair(method, path, passphrase)
+func (s *AccountService) CheckKeyPairFilesExist(method, path string) []string {
+    return keypair.ExistingKeyFiles(method, path)
+}
+
+func (s *AccountService) GenerateKeyPair(method, path, passphrase string, overwrite bool) (keypair.KeyPairResult, error) {
+    return keypair.GenerateKeyPair(method, path, passphrase, overwrite)
 }
 ```
 
