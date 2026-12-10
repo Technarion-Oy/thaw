@@ -23,7 +23,7 @@ this package keeps a single responsibility.
 | File | Purpose |
 |------|---------|
 | `doc.go` | Package doc + `thaw:domain` annotation (Object Browser & Administration) |
-| `keypair.go` | `KeyPairResult`, `CheckAvailableKeyTools`, `ExpandKeyPath`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
+| `keypair.go` | `KeyPairResult`, `ErrKeyFilesExist`, `CheckAvailableKeyTools`, `ExpandKeyPath`, `ExistingKeyFiles`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
 | `keypair_test.go` | Unit tests for key generation |
 
 ## Key types & functions
@@ -44,8 +44,17 @@ Returns `["go"]` always, plus `"openssl"` and/or `"ssh-keygen"` when those
 executables are found on `PATH` via `exec.LookPath`. Called on startup to populate
 the key-generation method selector in the UI.
 
-### `GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, error)`
-Expands a leading `~` and resolves `privateKeyPath` to an absolute path via `ExpandKeyPath` (returning the resolved absolute paths in `KeyPairResult`), then dispatches to one of three generators:
+### `ExpandKeyPath(path string) (string, error)`
+Expands a leading `~` (`~/...` or `~\...`) to the user's home directory and
+resolves relative paths to an absolute path. Shared with `internal/snowflake.loadPrivateKey`.
+
+### `ExistingKeyFiles(method, privateKeyPath string) []string`
+Expands `privateKeyPath` via `ExpandKeyPath` and returns any target files
+(`resolvedPath`, `<stem>_pub.pem`) that already exist on disk as a non-nil slice
+so the UI can prompt for confirmation before overwriting.
+
+### `GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error)`
+Expands a leading `~` and resolves `privateKeyPath` to an absolute path via `ExpandKeyPath` (returning the resolved absolute paths in `KeyPairResult`), checks for existing target files when `overwrite` is `false` (returning `ErrKeyFilesExist` without modifying disk), and dispatches to one of three generators:
 
 | `method` | Implementation | Passphrase support | Private key format |
 |----------|---------------|-------------------|--------------------|
@@ -57,7 +66,7 @@ All generators:
 - Create the parent directory with `0700` permissions if absent.
 - Write the private key with `0600` permissions (on Unix/macOS; Windows `os.Chmod` does not enforce ACL restrictions).
 - Write the public key as `<privateKeyPath_without_ext>_pub.pem` with `0644`.
-- Stage generation in a temporary directory inside `filepath.Dir(privateKeyPath)` and rename the completed files into place only after all steps succeed, so failed runs leave no orphan files and never destroy any pre-existing key on disk.
+- Stage generation in a temporary directory inside `filepath.Dir(resolvedPath)` and rename the completed files into place only after all steps succeed, so failed runs leave no orphan files, never destroy any pre-existing key on disk, and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
 
 ### `stripPEMContent(pemStr string) string`
 Removes `-----BEGIN/END ...-----` header/footer lines and blank lines from a PEM
@@ -67,8 +76,12 @@ string, returning the concatenated base64 payload as a single string.
 
 ```go
 // internal/app/users.go (illustrative)
-func (a *App) GenerateKeyPair(method, path, passphrase string) (keypair.KeyPairResult, error) {
-    return keypair.GenerateKeyPair(method, path, passphrase)
+func (s *AccountService) CheckKeyPairFilesExist(method, path string) []string {
+    return keypair.ExistingKeyFiles(method, path)
+}
+
+func (s *AccountService) GenerateKeyPair(method, path, passphrase string, overwrite bool) (keypair.KeyPairResult, error) {
+    return keypair.GenerateKeyPair(method, path, passphrase, overwrite)
 }
 ```
 
@@ -78,7 +91,7 @@ value)`, which routes to `internal/users.BuildAlterUserPropertySQL`.
 
 `GenerateKeyPair` does not require a live Snowflake connection. It only touches
 the local filesystem and (for `openssl`/`ssh-keygen`) spawns subprocess. The
-`*App` delegator does not nil-check `a.client` before calling it.
+`*AccountService` delegator does not nil-check `client` before calling it.
 
 ## Gotchas
 

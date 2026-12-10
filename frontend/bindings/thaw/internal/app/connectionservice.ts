@@ -24,7 +24,7 @@ import * as snowflake$0 from "../snowflake/models.js";
 import * as $models from "./models.js";
 
 /**
- * CancelConnect aborts an in-progress Connect call.
+ * CancelConnect aborts an in-progress Connect or TestConnection call.
  */
 export function CancelConnect(): $CancellablePromise<void> {
     return $Call.ByID(477218408);
@@ -309,6 +309,16 @@ export function SetSessionVariable(name: string, value: string, varType: string)
  */
 export function SubmitMFACode(requestID: string, code: string): $CancellablePromise<void> {
     return $Call.ByID(4009721299, requestID, code);
+}
+
+/**
+ * TestConnection opens a Snowflake connection with the provided parameters,
+ * verifies it, and closes it immediately without publishing it as the active
+ * connection or disturbing any existing session. It can be interrupted by
+ * calling CancelConnect.
+ */
+export function TestConnection(params: snowflake$0.ConnectParams): $CancellablePromise<void> {
+    return $Call.ByID(3893637156, params);
 }
 
 /**

@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -47,6 +48,10 @@ func CheckAvailableKeyTools() []string {
 	return tools
 }
 
+// ErrKeyFilesExist is returned by GenerateKeyPair when one or more target key
+// files already exist on disk and overwrite is false.
+var ErrKeyFilesExist = errors.New("key file already exists")
+
 // ExpandKeyPath expands a leading "~" (e.g. "~/rsa_key.p8" or "~\rsa_key.p8")
 // to the user's home directory and resolves relative paths to an absolute path.
 func ExpandKeyPath(path string) (string, error) {
@@ -72,6 +77,44 @@ func ExpandKeyPath(path string) (string, error) {
 	return abs, nil
 }
 
+// publicKeyPathFor returns the Snowflake PEM public key path derived from
+// privateKeyPath (e.g. rsa_key.p8 → rsa_key_pub.pem).
+func publicKeyPathFor(privateKeyPath string) string {
+	ext := filepath.Ext(privateKeyPath)
+	return strings.TrimSuffix(privateKeyPath, ext) + "_pub.pem"
+}
+
+// keyPairCandidatePaths returns every file path that GenerateKeyPair will write
+// for the given method and privateKeyPath after expanding leading "~" and
+// resolving relative paths. Because ssh-keygen runs in a staging directory and
+// its intermediate .pub file is discarded, all three methods write only the
+// private key and its _pub.pem Snowflake public key.
+func keyPairCandidatePaths(_ string, privateKeyPath string) []string {
+	resolved, err := ExpandKeyPath(privateKeyPath)
+	if err != nil {
+		return nil
+	}
+	return []string{
+		resolved,
+		publicKeyPathFor(resolved),
+	}
+}
+
+// ExistingKeyFiles returns the subset of target key files (private key and
+// _pub.pem, after expanding leading "~" and relative paths) that already exist
+// on disk. Always returns a non-nil slice so Wails IPC marshals an empty result
+// as [] rather than null.
+func ExistingKeyFiles(method, privateKeyPath string) []string {
+	candidates := keyPairCandidatePaths(method, privateKeyPath)
+	existing := make([]string, 0, len(candidates))
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			existing = append(existing, p)
+		}
+	}
+	return existing
+}
+
 // GenerateKeyPair generates an RSA-2048 key pair using the specified method.
 //
 //   - "go"         — pure Go crypto (unencrypted PKCS#8 PEM; no passphrase support)
@@ -81,11 +124,13 @@ func ExpandKeyPath(path string) (string, error) {
 //     as PKCS#8 PEM and intermediate .pub file discarded)
 //
 // Leading "~" and relative paths are expanded to absolute paths, which are
-// returned in KeyPairResult. Generation runs inside a temporary staging
-// directory in the target's parent directory and renames completed files into
-// place only after all steps succeed, so a failed call never leaves partial
-// files behind or deletes any pre-existing key files on disk.
-func GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, error) {
+// returned in KeyPairResult. When overwrite is false and any target file
+// already exists, ErrKeyFilesExist is returned without modifying disk.
+// Generation always runs inside a temporary staging directory in the target's
+// parent directory and renames completed files into place only after all steps
+// succeed, so a failed call never leaves partial files behind, never destroys
+// an existing key, and ssh-keygen never stalls on an interactive overwrite prompt.
+func GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error) {
 	switch method {
 	case "go", "openssl", "ssh-keygen":
 	default:
@@ -94,6 +139,11 @@ func GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, 
 	resolvedPath, err := ExpandKeyPath(privateKeyPath)
 	if err != nil {
 		return KeyPairResult{}, err
+	}
+	if !overwrite {
+		if existing := ExistingKeyFiles(method, resolvedPath); len(existing) > 0 {
+			return KeyPairResult{}, fmt.Errorf("%w: %s", ErrKeyFilesExist, existing[0])
+		}
 	}
 	parentDir := filepath.Dir(resolvedPath)
 	if err := os.MkdirAll(parentDir, 0700); err != nil {
@@ -131,11 +181,6 @@ func GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, 
 	res.PrivateKeyPath = resolvedPath
 	res.PublicKeyPath = finalPub
 	return res, nil
-}
-
-func publicKeyPathFor(privateKeyPath string) string {
-	ext := filepath.Ext(privateKeyPath)
-	return strings.TrimSuffix(privateKeyPath, ext) + "_pub.pem"
 }
 
 // generateKeyPairGo uses the Go standard library to produce an unencrypted

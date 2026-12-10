@@ -266,7 +266,7 @@ func TestGenerateAndLoadPrivateKeyRoundTrip(t *testing.T) {
 
 			dir := t.TempDir()
 			privPath := filepath.Join(dir, "rsa_key.p8")
-			res, err := keypair.GenerateKeyPair(tc.method, privPath, tc.passphrase)
+			res, err := keypair.GenerateKeyPair(tc.method, privPath, tc.passphrase, false)
 			if err != nil {
 				t.Fatalf("GenerateKeyPair(%s) failed: %v", tc.method, err)
 			}

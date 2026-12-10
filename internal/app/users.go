@@ -270,12 +270,20 @@ func (s *AccountService) CheckAvailableKeyTools() []string {
 	return keypair.CheckAvailableKeyTools()
 }
 
+// CheckKeyPairFilesExist returns any target key files (private key and _pub.pem,
+// after expanding leading "~" and relative paths) that already exist on disk for
+// privateKeyPath.
+func (s *AccountService) CheckKeyPairFilesExist(method, privateKeyPath string) []string {
+	return keypair.ExistingKeyFiles(method, privateKeyPath)
+}
+
 // GenerateKeyPair generates an RSA-2048 key pair using the specified method
-// ("go", "openssl", or "ssh-keygen").
+// ("go", "openssl", or "ssh-keygen"). When overwrite is false, existing key
+// files at privateKeyPath are never clobbered and an error is returned.
 //
 // Registering the generated public key with a user goes through
 // AlterUserProperty(name, "rsaPublicKey"|"rsaPublicKey2", value) — one tested SQL
 // builder in internal/users — so there is no separate set-public-key IPC.
-func (s *AccountService) GenerateKeyPair(method, privateKeyPath, passphrase string) (keypair.KeyPairResult, error) {
-	return keypair.GenerateKeyPair(method, privateKeyPath, passphrase)
+func (s *AccountService) GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (keypair.KeyPairResult, error) {
+	return keypair.GenerateKeyPair(method, privateKeyPath, passphrase, overwrite)
 }
