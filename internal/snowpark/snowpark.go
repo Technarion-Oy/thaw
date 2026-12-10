@@ -148,7 +148,7 @@ def _thaw_create_session(ns):
 
     if auth in ("snowflake_jwt", "jwt"):
         cfg["authenticator"]   = "snowflake_jwt"
-        cfg["private_key_file"] = pk_path  # snowflake-connector-python expects "private_key_file"
+        cfg["private_key_file"] = os.path.expanduser(pk_path)  # snowflake-connector-python expects "private_key_file"
         if pk_pass:
             # passphrase must be bytes, not str
             cfg["private_key_file_pwd"] = pk_pass.encode("utf-8")

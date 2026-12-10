@@ -23,7 +23,7 @@ this package keeps a single responsibility.
 | File | Purpose |
 |------|---------|
 | `doc.go` | Package doc + `thaw:domain` annotation (Object Browser & Administration) |
-| `keypair.go` | `KeyPairResult`, `CheckAvailableKeyTools`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
+| `keypair.go` | `KeyPairResult`, `CheckAvailableKeyTools`, `ExpandKeyPath`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
 | `keypair_test.go` | Unit tests for key generation |
 
 ## Key types & functions
@@ -45,18 +45,19 @@ executables are found on `PATH` via `exec.LookPath`. Called on startup to popula
 the key-generation method selector in the UI.
 
 ### `GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, error)`
-Dispatches to one of three generators:
+Expands a leading `~` and resolves `privateKeyPath` to an absolute path via `ExpandKeyPath` (returning the resolved absolute paths in `KeyPairResult`), then dispatches to one of three generators:
 
 | `method` | Implementation | Passphrase support | Private key format |
 |----------|---------------|-------------------|--------------------|
 | `"go"` | `crypto/rsa` + `x509.MarshalPKCS8PrivateKey` | No | PKCS#8 PEM |
-| `"openssl"` | `openssl genrsa` piped to `openssl pkcs8` | Yes (AES-256) | PKCS#8 PEM |
-| `"ssh-keygen"` | `ssh-keygen -t rsa -b 2048` + PEM export | Yes | OpenSSH/PKCS8 |
+| `"openssl"` | `openssl genrsa` piped to `openssl pkcs8 -topk8 -v2 aes-256-cbc` | Yes (PBES2 / AES-256-CBC) | PKCS#8 PEM |
+| `"ssh-keygen"` | `ssh-keygen -t rsa -b 2048 -m PKCS8` (fallback `-m PEM`) + PEM export | Yes (min 5 chars) | PKCS#8 PEM |
 
 All generators:
 - Create the parent directory with `0700` permissions if absent.
-- Write the private key with `0600` permissions.
+- Write the private key with `0600` permissions (on Unix/macOS; Windows `os.Chmod` does not enforce ACL restrictions).
 - Write the public key as `<privateKeyPath_without_ext>_pub.pem` with `0644`.
+- Remove newly written partial key files on failure so failed runs leave no orphan private key on disk.
 
 ### `stripPEMContent(pemStr string) string`
 Removes `-----BEGIN/END ...-----` header/footer lines and blank lines from a PEM
@@ -85,12 +86,19 @@ the local filesystem and (for `openssl`/`ssh-keygen`) spawns subprocess. The
   silently ignored. Callers should communicate this limitation to the user in the
   UI (the method selector should hide the passphrase field when `"go"` is selected).
 - The `"openssl"` method generates a raw RSA key with `openssl genrsa` and pipes
-  it in-memory to `openssl pkcs8`. The raw key is never saved to disk, only the
-  PKCS#8 output. The passphrase is passed on the command line via `-passout
-  pass:<passphrase>`, which may be visible in process listings on some systems.
-- The `"ssh-keygen"` method saves a `.pub` file alongside the private key (the
-  OpenSSH format), then converts it to PKCS#8 PEM and saves that as `_pub.pem`.
-  The original `.pub` file is left on disk.
+  it in-memory to `openssl pkcs8 -topk8 -v2 aes-256-cbc`. The explicit `-v2 aes-256-cbc`
+  cipher flag is required so stock macOS LibreSSL emits PBES2/AES-256-CBC instead of
+  legacy PBES1 (`pbeWithMD5AndDES-CBC`), which `youmark/pkcs8` rejects. Passphrases are
+  passed via `-passout env:THAW_KEY_PASSPHRASE` / `-passin env:THAW_KEY_PASSPHRASE`
+  rather than `argv` so they do not appear in process listings.
+- The `"ssh-keygen"` method passes `-m PKCS8` (falling back to `-m PEM` on older
+  OpenSSH builds that predate `-m PKCS8`) so the private key is Snowflake-compatible
+  PKCS#8 PEM rather than OpenSSH's default `BEGIN OPENSSH PRIVATE KEY` format. With
+  `-m PKCS8`, `ssh-keygen` enforces a minimum passphrase length of 5 characters (or
+  empty for unencrypted). The intermediate OpenSSH `<path>.pub` file is removed after
+  exporting `<stem>_pub.pem`.
+- `os.Chmod(0600)` restricts file permissions on Unix/macOS only; on Windows, access
+  follows the parent folder's ACLs.
 - `stripPEMContent` joins all non-header lines without any separator, producing
   a single unbroken base64 string. Snowflake's `RSA_PUBLIC_KEY` parameter accepts
   this format, but some PEM validators expect 64-character line breaks.

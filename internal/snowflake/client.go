@@ -3,6 +3,7 @@
 package snowflake
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
@@ -4322,58 +4323,110 @@ func keyReadHint(goos, path string, err error) error {
 	return err
 }
 
-func loadPrivateKey(path, passphrase string) (*rsa.PrivateKey, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, keyReadHint(runtime.GOOS, path, err)
+func expandPrivateKeyPath(path string) (string, error) {
+	p := strings.TrimSpace(path)
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot resolve home directory for %s: %w", path, err)
+		}
+		if p == "~" {
+			p = home
+		} else {
+			p = filepath.Join(home, p[2:])
+		}
 	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs, nil
+	}
+	return p, nil
+}
+
+func loadPrivateKey(path, passphrase string) (*rsa.PrivateKey, error) {
+	resolvedPath, err := expandPrivateKeyPath(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(resolvedPath)
+	if err != nil {
+		return nil, keyReadHint(runtime.GOOS, resolvedPath, err)
+	}
+	// Strip a leading UTF-8 BOM (common when keys are saved via Windows editors).
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+
 	block, _ := pem.Decode(data)
 	if block == nil {
-		return nil, fmt.Errorf("no PEM block found in %s", path)
+		if len(data) >= 2 && ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF)) {
+			return nil, fmt.Errorf("no PEM block found in %s (file appears to be UTF-16 encoded; re-save as UTF-8 PEM)", resolvedPath)
+		}
+		return nil, fmt.Errorf("no PEM block found in %s (expected a PEM-encoded RSA private key, not DER or binary)", resolvedPath)
 	}
 
-	// Encrypted private keys come in two on-disk forms:
-	//   - Modern PKCS#8 ("BEGIN ENCRYPTED PRIVATE KEY", PBES2). This is what
-	//     Thaw's own generator emits (openssl pkcs8 -topk8 -passout, ssh-keygen)
-	//     and the format the Snowflake CLI writes. x509.DecryptPEMBlock does NOT
-	//     understand these — it only handles the legacy DEK-Info form — so a
-	//     passphrase-protected key produced by Thaw's own tooling could not be
-	//     loaded back for snowflake_jwt auth (issue #804 F2). Decrypt it with
-	//     youmark/pkcs8, which the internal/keypair side already speaks.
-	//   - Legacy PKCS#1 ("BEGIN RSA PRIVATE KEY" with a DEK-Info header),
-	//     handled by the deprecated-but-only stdlib path below.
-	if block.Type == "ENCRYPTED PRIVATE KEY" {
+	// Switch on the PEM block type before ASN.1 parsing so common mistakes
+	// (OpenSSH format, public key picked by mistake, EC key, encrypted PKCS#1
+	// without passphrase) return actionable messages instead of raw ASN.1 errors.
+	switch block.Type {
+	case "OPENSSH PRIVATE KEY":
+		return nil, fmt.Errorf("private key in %s is in OpenSSH format (not supported by Snowflake); convert it to PKCS#8 with: ssh-keygen -p -m PKCS8 -f %s", resolvedPath, resolvedPath)
+
+	case "PUBLIC KEY", "RSA PUBLIC KEY", "EC PUBLIC KEY":
+		return nil, fmt.Errorf("file %s is a public key (%s); select the private key instead", resolvedPath, block.Type)
+
+	case "EC PRIVATE KEY":
+		return nil, fmt.Errorf("private key in %s is an EC key; Snowflake key-pair auth requires an RSA key", resolvedPath)
+
+	case "ENCRYPTED PRIVATE KEY":
+		// Modern encrypted PKCS#8 (PBES2) — emitted by openssl -topk8 -v2 aes-256-cbc,
+		// ssh-keygen -m PKCS8, and Snowflake CLI. Decrypted via youmark/pkcs8.
 		if passphrase == "" {
-			// Without this the DER falls through to ParsePKCS8PrivateKey on still-
-			// encrypted bytes and surfaces an opaque asn1 error; be explicit.
-			return nil, fmt.Errorf("private key in %s is encrypted — a passphrase is required", path)
+			return nil, fmt.Errorf("private key in %s is encrypted — a passphrase is required", resolvedPath)
 		}
 		key, err := pkcs8.ParsePKCS8PrivateKeyRSA(block.Bytes, []byte(passphrase))
 		if err != nil {
-			return nil, fmt.Errorf("decrypt PKCS#8 private key in %s (wrong passphrase?): %w", path, err)
+			if strings.Contains(err.Error(), "only PBES2 supported") {
+				return nil, fmt.Errorf("decrypt PKCS#8 private key in %s: unsupported legacy PBES1 encryption (re-encrypt with: openssl pkcs8 -topk8 -v2 aes-256-cbc -in %s -out <new_key>): %w", resolvedPath, resolvedPath, err)
+			}
+			return nil, fmt.Errorf("decrypt PKCS#8 private key in %s (wrong passphrase?): %w", resolvedPath, err)
 		}
 		return key, nil
-	}
 
-	der := block.Bytes
-	// x509.IsEncryptedPEMBlock/DecryptPEMBlock are deprecated (insecure by
-	// design) but remain the only stdlib path for legacy DEK-Info-encrypted PEM.
-	if passphrase != "" && x509.IsEncryptedPEMBlock(block) { //nolint:staticcheck
-		der, err = x509.DecryptPEMBlock(block, []byte(passphrase)) //nolint:staticcheck
-		if err != nil {
-			return nil, fmt.Errorf("decrypt PEM block: %w", err)
+	case "RSA PRIVATE KEY":
+		der := block.Bytes
+		// x509.IsEncryptedPEMBlock/DecryptPEMBlock are deprecated (insecure by
+		// design) but remain the only stdlib path for legacy DEK-Info-encrypted PEM.
+		if x509.IsEncryptedPEMBlock(block) { //nolint:staticcheck
+			if passphrase == "" {
+				return nil, fmt.Errorf("private key in %s is encrypted — a passphrase is required", resolvedPath)
+			}
+			der, err = x509.DecryptPEMBlock(block, []byte(passphrase)) //nolint:staticcheck
+			if err != nil {
+				return nil, fmt.Errorf("decrypt PEM block in %s (wrong passphrase?): %w", resolvedPath, err)
+			}
 		}
+		rsaKey, err := x509.ParsePKCS1PrivateKey(der)
+		if err != nil {
+			return nil, fmt.Errorf("parse RSA private key in %s: %w", resolvedPath, err)
+		}
+		return rsaKey, nil
+
+	case "PRIVATE KEY":
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			// Tolerate PKCS#1 DER mislabelled as PRIVATE KEY.
+			if rsaKey, err2 := x509.ParsePKCS1PrivateKey(block.Bytes); err2 == nil {
+				return rsaKey, nil
+			}
+			return nil, fmt.Errorf("parse PKCS#8 private key in %s: %w", resolvedPath, err)
+		}
+		rsaKey, ok := key.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("private key in %s is not an RSA key; Snowflake key-pair auth requires an RSA key", resolvedPath)
+		}
+		return rsaKey, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported PEM block type %q in %s; expected a PKCS#8 or PKCS#1 RSA private key", block.Type, resolvedPath)
 	}
-	key, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		// Fallback: try PKCS#1 format
-		return x509.ParsePKCS1PrivateKey(der)
-	}
-	rsaKey, ok := key.(*rsa.PrivateKey)
-	if !ok {
-		return nil, fmt.Errorf("private key in %s is not an RSA key", path)
-	}
-	return rsaKey, nil
 }
 
 // ERColumn describes a single column in an ER diagram entity.

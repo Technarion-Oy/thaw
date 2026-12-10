@@ -78,7 +78,9 @@ type rawConnection struct {
 	Passcode                          string `toml:"passcode"`
 	OktaURL                           string `toml:"okta_url"`
 	PrivateKeyPath                    string `toml:"private_key_path"`
+	PrivateKeyFile                    string `toml:"private_key_file"`
 	PrivateKeyPassphrase              string `toml:"private_key_passphrase"`
+	PrivateKeyFilePwd                 string `toml:"private_key_file_pwd"`
 	Token                             string `toml:"token"`
 	TokenFilePath                     string `toml:"token_file_path"`
 	OAuthClientID                     string `toml:"oauth_client_id"`
@@ -124,6 +126,14 @@ func Load(path string) (*Config, error) {
 
 	cfg := &Config{DefaultConnection: raw.DefaultConnectionName}
 	for name, c := range raw.Connections {
+		privateKeyPath := c.PrivateKeyPath
+		if privateKeyPath == "" {
+			privateKeyPath = c.PrivateKeyFile
+		}
+		privateKeyPassphrase := c.PrivateKeyPassphrase
+		if privateKeyPassphrase == "" {
+			privateKeyPassphrase = c.PrivateKeyFilePwd
+		}
 		cfg.Connections = append(cfg.Connections, Connection{
 			Name:                              name,
 			Account:                           c.Account,
@@ -136,8 +146,8 @@ func Load(path string) (*Config, error) {
 			Authenticator:                     c.Authenticator,
 			Passcode:                          c.Passcode,
 			OktaURL:                           c.OktaURL,
-			PrivateKeyPath:                    c.PrivateKeyPath,
-			PrivateKeyPassphrase:              c.PrivateKeyPassphrase,
+			PrivateKeyPath:                    privateKeyPath,
+			PrivateKeyPassphrase:              privateKeyPassphrase,
 			Token:                             c.Token,
 			TokenFilePath:                     c.TokenFilePath,
 			OAuthClientID:                     c.OAuthClientID,

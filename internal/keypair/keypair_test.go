@@ -3,17 +3,75 @@
 package keypair
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
 
+func setTestHome(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", dir)
+	} else {
+		t.Setenv("HOME", dir)
+	}
+}
+
 func TestCheckAvailableKeyToolsAlwaysHasGo(t *testing.T) {
 	tools := CheckAvailableKeyTools()
 	if !slices.Contains(tools, "go") {
 		t.Errorf("expected 'go' to always be available, got %v", tools)
+	}
+}
+
+func TestExpandKeyPath(t *testing.T) {
+	fakeHome := t.TempDir()
+	setTestHome(t, fakeHome)
+
+	got, err := ExpandKeyPath("~/keys/rsa_key.p8")
+	if err != nil {
+		t.Fatalf("ExpandKeyPath(~/keys/rsa_key.p8): %v", err)
+	}
+	want := filepath.Join(fakeHome, "keys", "rsa_key.p8")
+	if got != want {
+		t.Errorf("ExpandKeyPath(~/keys/rsa_key.p8) = %q, want %q", got, want)
+	}
+
+	gotBackslash, err := ExpandKeyPath(`~\keys\rsa_key.p8`)
+	if err != nil {
+		t.Fatalf("ExpandKeyPath(~\\keys\\rsa_key.p8): %v", err)
+	}
+	// On POSIX filepath.Join keeps literal backslashes inside a segment, so
+	// just verify the home prefix was expanded instead of creating a literal ~.
+	if !strings.HasPrefix(gotBackslash, fakeHome) {
+		t.Errorf("ExpandKeyPath(~\\...) = %q, want prefix %q", gotBackslash, fakeHome)
+	}
+
+	// Relative path resolves to an absolute path.
+	rel, err := ExpandKeyPath("relative/rsa_key.p8")
+	if err != nil {
+		t.Fatalf("ExpandKeyPath(relative): %v", err)
+	}
+	if !filepath.IsAbs(rel) {
+		t.Errorf("ExpandKeyPath(relative) = %q, want absolute path", rel)
+	}
+
+	// ~otheruser is NOT expanded to current user's home.
+	other, err := ExpandKeyPath("~otheruser/rsa_key.p8")
+	if err != nil {
+		t.Fatalf("ExpandKeyPath(~otheruser): %v", err)
+	}
+	if strings.HasPrefix(other, fakeHome) {
+		t.Errorf("~otheruser should not expand to current user's home, got %q", other)
+	}
+
+	if _, err := ExpandKeyPath("   "); err == nil {
+		t.Error("expected error for empty path")
 	}
 }
 
@@ -48,6 +106,69 @@ func TestGenerateKeyPairGo(t *testing.T) {
 	}
 	if res.PublicKey == "" {
 		t.Error("expected non-empty stripped public key")
+	}
+}
+
+func TestGenerateKeyPairTildeExpansion(t *testing.T) {
+	fakeHome := t.TempDir()
+	setTestHome(t, fakeHome)
+
+	res, err := GenerateKeyPair("go", "~/snowflake_keys/rsa_key.p8", "")
+	if err != nil {
+		t.Fatalf("GenerateKeyPair with ~ failed: %v", err)
+	}
+
+	wantPriv := filepath.Join(fakeHome, "snowflake_keys", "rsa_key.p8")
+	wantPub := filepath.Join(fakeHome, "snowflake_keys", "rsa_key_pub.pem")
+	if res.PrivateKeyPath != wantPriv {
+		t.Errorf("PrivateKeyPath = %q, want %q", res.PrivateKeyPath, wantPriv)
+	}
+	if res.PublicKeyPath != wantPub {
+		t.Errorf("PublicKeyPath = %q, want %q", res.PublicKeyPath, wantPub)
+	}
+	if _, err := os.Stat(wantPriv); err != nil {
+		t.Errorf("expected private key at expanded path %s: %v", wantPriv, err)
+	}
+	if _, err := os.Stat(wantPub); err != nil {
+		t.Errorf("expected public key at expanded path %s: %v", wantPub, err)
+	}
+}
+
+func TestGenerateKeyPairSSHKeygenShortPassphrase(t *testing.T) {
+	dir := t.TempDir()
+	privPath := filepath.Join(dir, "rsa_key.p8")
+	_, err := GenerateKeyPair("ssh-keygen", privPath, "abc")
+	if err == nil {
+		t.Fatal("expected error for 3-character ssh-keygen passphrase, got nil")
+	}
+	if !strings.Contains(err.Error(), "at least 5 characters") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+	if _, statErr := os.Stat(privPath); !errors.Is(statErr, os.ErrNotExist) {
+		t.Error("no private key file should be created when passphrase validation fails")
+	}
+}
+
+func TestGenerateKeyPairSSHKeygenRemovesIntermediatePub(t *testing.T) {
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen not found in PATH")
+	}
+	dir := t.TempDir()
+	privPath := filepath.Join(dir, "rsa_key.p8")
+
+	res, err := GenerateKeyPair("ssh-keygen", privPath, "")
+	if err != nil {
+		t.Fatalf("GenerateKeyPair(ssh-keygen): %v", err)
+	}
+	if _, err := os.Stat(privPath + ".pub"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("intermediate OpenSSH .pub file was left on disk at %s.pub", privPath)
+	}
+	priv, err := os.ReadFile(res.PrivateKeyPath)
+	if err != nil {
+		t.Fatalf("read private key: %v", err)
+	}
+	if strings.Contains(string(priv), "OPENSSH PRIVATE KEY") {
+		t.Errorf("ssh-keygen produced OpenSSH-format private key instead of PKCS#8/PEM")
 	}
 }
 

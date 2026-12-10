@@ -210,6 +210,11 @@ func init() {
 	for _, f := range connectionBoolFieldOrder {
 		knownConnectionKeys[f.tomlKey] = true
 	}
+	// Snowflake CLI / Python connector aliases read as fallbacks in reader.go;
+	// mark them as known so SaveProfile does not preserve stale duplicates when
+	// rewriting a profile originally created by `snow connection add`.
+	knownConnectionKeys["private_key_file"] = true
+	knownConnectionKeys["private_key_file_pwd"] = true
 }
 
 // atomicWriteFile writes data to a temp file and renames it into place.
