@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -66,7 +67,7 @@ func TestExistingKeyFiles(t *testing.T) {
 	pubPem := filepath.Join(dir, "rsa_key_pub.pem")
 	sshPub := privPath + ".pub"
 
-	got := ExistingKeyFiles(privPath)
+	got := ExistingKeyFiles("go", privPath)
 	if got == nil {
 		t.Fatal("ExistingKeyFiles returned nil slice; want non-nil empty slice for Wails IPC")
 	}
@@ -80,17 +81,23 @@ func TestExistingKeyFiles(t *testing.T) {
 	if err := os.WriteFile(sshPub, []byte("ssh-rsa"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	got = ExistingKeyFiles(privPath)
-	if !slices.Equal(got, []string{pubPem, sshPub}) {
-		t.Errorf("ExistingKeyFiles = %v, want [%s %s]", got, pubPem, sshPub)
+
+	// Unrelated .pub must NOT be reported for go/openssl, only for ssh-keygen.
+	if gotGo := ExistingKeyFiles("go", privPath); !slices.Equal(gotGo, []string{pubPem}) {
+		t.Errorf("ExistingKeyFiles(go) = %v, want [%s]", gotGo, pubPem)
+	}
+	if gotOSSL := ExistingKeyFiles("openssl", privPath); !slices.Equal(gotOSSL, []string{pubPem}) {
+		t.Errorf("ExistingKeyFiles(openssl) = %v, want [%s]", gotOSSL, pubPem)
+	}
+	if gotSSH := ExistingKeyFiles("ssh-keygen", privPath); !slices.Equal(gotSSH, []string{pubPem, sshPub}) {
+		t.Errorf("ExistingKeyFiles(ssh-keygen) = %v, want [%s %s]", gotSSH, pubPem, sshPub)
 	}
 
 	if err := os.WriteFile(privPath, []byte("priv"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	got = ExistingKeyFiles(privPath)
-	if !slices.Equal(got, []string{privPath, pubPem, sshPub}) {
-		t.Errorf("ExistingKeyFiles = %v, want [%s %s %s]", got, privPath, pubPem, sshPub)
+	if gotSSH := ExistingKeyFiles("ssh-keygen", privPath); !slices.Equal(gotSSH, []string{privPath, pubPem, sshPub}) {
+		t.Errorf("ExistingKeyFiles(ssh-keygen) = %v, want [%s %s %s]", gotSSH, privPath, pubPem, sshPub)
 	}
 }
 
@@ -180,5 +187,61 @@ func TestGenerateKeyPairOverwriteSiblingOnly(t *testing.T) {
 
 	if _, err := GenerateKeyPair("go", privPath, "", true); err != nil {
 		t.Fatalf("GenerateKeyPair(overwrite=true) with existing _pub.pem failed: %v", err)
+	}
+}
+
+// TestGenerateKeyPairOverwritePreservesExistingOnFailure ensures that when
+// overwrite=true and generation fails mid-way, the existing private and public
+// keys are never deleted or corrupted (atomic staging directory + rename).
+func TestGenerateKeyPairOverwritePreservesExistingOnFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell shim test")
+	}
+
+	for _, tool := range []string{"openssl", "ssh-keygen"} {
+		t.Run(tool, func(t *testing.T) {
+			binDir := t.TempDir()
+			shim := filepath.Join(binDir, tool)
+			if err := os.WriteFile(shim, []byte("#!/bin/sh\necho 'simulated failure' >&2\nexit 1\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir)
+
+			dir := t.TempDir()
+			privPath := filepath.Join(dir, "rsa_key.p8")
+			pubPath := filepath.Join(dir, "rsa_key_pub.pem")
+			origPriv := []byte("ORIGINAL-PRIVATE-KEY")
+			origPub := []byte("ORIGINAL-PUBLIC-KEY")
+			if err := os.WriteFile(privPath, origPriv, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(pubPath, origPub, 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := GenerateKeyPair(tool, privPath, "", true); err == nil {
+				t.Fatalf("expected simulated %s failure, got nil", tool)
+			}
+
+			gotPriv, err := os.ReadFile(privPath)
+			if err != nil || !bytes.Equal(gotPriv, origPriv) {
+				t.Errorf("existing private key was destroyed or altered on failed overwrite: got %q, err=%v", gotPriv, err)
+			}
+			gotPub, err := os.ReadFile(pubPath)
+			if err != nil || !bytes.Equal(gotPub, origPub) {
+				t.Errorf("existing public key was destroyed or altered on failed overwrite: got %q, err=%v", gotPub, err)
+			}
+
+			// Verify no leftover staging directories remain.
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".thaw-keypair-") {
+					t.Errorf("leftover staging directory found: %s", e.Name())
+				}
+			}
+		})
 	}
 }

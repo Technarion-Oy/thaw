@@ -44,11 +44,11 @@ Returns `["go"]` always, plus `"openssl"` and/or `"ssh-keygen"` when those
 executables are found on `PATH` via `exec.LookPath`. Called on startup to populate
 the key-generation method selector in the UI.
 
-### `ExistingKeyFiles(privateKeyPath string) []string`
-Returns any target files (`privateKeyPath`, `<stem>_pub.pem`, `<privateKeyPath>.pub`) that already exist on disk as a non-nil slice so the UI can prompt for confirmation before overwriting.
+### `ExistingKeyFiles(method, privateKeyPath string) []string`
+Returns any target files for `method` (`privateKeyPath`, `<stem>_pub.pem`, plus `<privateKeyPath>.pub` for `"ssh-keygen"`) that already exist on disk as a non-nil slice so the UI can prompt for confirmation before overwriting.
 
 ### `GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error)`
-Dispatches to one of three generators. When `overwrite` is `false` and any target file already exists, returns `ErrKeyFilesExist` without modifying disk. When `overwrite` is `true`, existing target files are removed first so all three methods behave identically and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
+Dispatches to one of three generators. When `overwrite` is `false` and any target file for `method` already exists, returns `ErrKeyFilesExist` without modifying disk. Generation always writes into a temporary staging directory inside `filepath.Dir(privateKeyPath)` and renames the completed files into place only after all steps succeed, so a failed regeneration never destroys an existing key and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
 
 | `method` | Implementation | Passphrase support | Private key format |
 |----------|---------------|-------------------|--------------------|
@@ -69,8 +69,8 @@ string, returning the concatenated base64 payload as a single string.
 
 ```go
 // internal/app/users.go (illustrative)
-func (s *AccountService) CheckKeyPairFilesExist(path string) []string {
-    return keypair.ExistingKeyFiles(path)
+func (s *AccountService) CheckKeyPairFilesExist(method, path string) []string {
+    return keypair.ExistingKeyFiles(method, path)
 }
 
 func (s *AccountService) GenerateKeyPair(method, path, passphrase string, overwrite bool) (keypair.KeyPairResult, error) {

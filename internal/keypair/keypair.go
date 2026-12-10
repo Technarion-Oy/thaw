@@ -49,24 +49,29 @@ func publicKeyPathFor(privateKeyPath string) string {
 }
 
 // keyPairCandidatePaths returns every file path that GenerateKeyPair may write
-// or collide with for privateKeyPath: the private key itself, the Snowflake
-// _pub.pem public key, and the OpenSSH .pub sibling produced by ssh-keygen.
-func keyPairCandidatePaths(privateKeyPath string) []string {
+// for the given method and privateKeyPath: the private key itself, the
+// Snowflake _pub.pem public key, and (for ssh-keygen only) the OpenSSH .pub
+// sibling.
+func keyPairCandidatePaths(method, privateKeyPath string) []string {
 	if strings.TrimSpace(privateKeyPath) == "" {
 		return nil
 	}
-	return []string{
+	paths := []string{
 		privateKeyPath,
 		publicKeyPathFor(privateKeyPath),
-		privateKeyPath + ".pub",
 	}
+	if method == "ssh-keygen" {
+		paths = append(paths, privateKeyPath+".pub")
+	}
+	return paths
 }
 
-// ExistingKeyFiles returns the subset of target key files (private key,
-// _pub.pem, and .pub) that already exist on disk. Always returns a non-nil
-// slice so Wails IPC marshals an empty result as [] rather than null.
-func ExistingKeyFiles(privateKeyPath string) []string {
-	candidates := keyPairCandidatePaths(privateKeyPath)
+// ExistingKeyFiles returns the subset of target key files for method (private
+// key, _pub.pem, and .pub for ssh-keygen) that already exist on disk. Always
+// returns a non-nil slice so Wails IPC marshals an empty result as [] rather
+// than null.
+func ExistingKeyFiles(method, privateKeyPath string) []string {
+	candidates := keyPairCandidatePaths(method, privateKeyPath)
 	existing := make([]string, 0, len(candidates))
 	for _, p := range candidates {
 		if _, err := os.Stat(p); err == nil {
@@ -83,40 +88,67 @@ func ExistingKeyFiles(privateKeyPath string) []string {
 //   - "ssh-keygen"— ssh-keygen CLI (OpenSSH/PKCS8 private key; passphrase
 //     encrypts the private key; public key saved as PKCS8 PEM)
 //
-// When overwrite is false and any target file (private key, _pub.pem, or .pub)
-// already exists, ErrKeyFilesExist is returned without modifying disk. When
-// overwrite is true, existing target files are removed before invoking the
-// generator so all three methods behave identically and ssh-keygen never stalls
-// on an interactive overwrite prompt.
+// When overwrite is false and any target file for method already exists,
+// ErrKeyFilesExist is returned without modifying disk. Generation always runs
+// inside a temporary staging directory in the target's parent directory and
+// renames the resulting files into place only after all steps succeed, so a
+// failed regeneration never destroys an existing key and ssh-keygen never
+// stalls on an interactive overwrite prompt.
 func GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error) {
 	switch method {
 	case "go", "openssl", "ssh-keygen":
 	default:
 		return KeyPairResult{}, fmt.Errorf("unknown key generation method %q", method)
 	}
-	if existing := ExistingKeyFiles(privateKeyPath); len(existing) > 0 {
-		if !overwrite {
+	if !overwrite {
+		if existing := ExistingKeyFiles(method, privateKeyPath); len(existing) > 0 {
 			return KeyPairResult{}, fmt.Errorf("%w: %s", ErrKeyFilesExist, existing[0])
 		}
-		for _, p := range existing {
-			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return KeyPairResult{}, fmt.Errorf("cannot remove existing key file %s: %w", p, err)
+	}
+	parentDir := filepath.Dir(privateKeyPath)
+	if err := os.MkdirAll(parentDir, 0700); err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot create directory: %w", err)
+	}
+
+	tmpDir, err := os.MkdirTemp(parentDir, ".thaw-keypair-*")
+	if err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot create staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	stagedPriv := filepath.Join(tmpDir, filepath.Base(privateKeyPath))
+	var res KeyPairResult
+	switch method {
+	case "go":
+		res, err = generateKeyPairGo(stagedPriv)
+	case "openssl":
+		res, err = generateKeyPairOpenSSL(stagedPriv, passphrase)
+	case "ssh-keygen":
+		res, err = generateKeyPairSSHKeygen(stagedPriv, passphrase)
+	}
+	if err != nil {
+		return KeyPairResult{}, err
+	}
+
+	finalPub := publicKeyPathFor(privateKeyPath)
+	if err := os.Rename(res.PrivateKeyPath, privateKeyPath); err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot move private key into place: %w", err)
+	}
+	if err := os.Rename(res.PublicKeyPath, finalPub); err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot move public key into place: %w", err)
+	}
+	if method == "ssh-keygen" {
+		stagedSSHPub := stagedPriv + ".pub"
+		if _, statErr := os.Stat(stagedSSHPub); statErr == nil {
+			if err := os.Rename(stagedSSHPub, privateKeyPath+".pub"); err != nil {
+				return KeyPairResult{}, fmt.Errorf("cannot move OpenSSH public key into place: %w", err)
 			}
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(privateKeyPath), 0700); err != nil {
-		return KeyPairResult{}, fmt.Errorf("cannot create directory: %w", err)
-	}
-	switch method {
-	case "go":
-		return generateKeyPairGo(privateKeyPath)
-	case "openssl":
-		return generateKeyPairOpenSSL(privateKeyPath, passphrase)
-	case "ssh-keygen":
-		return generateKeyPairSSHKeygen(privateKeyPath, passphrase)
-	default:
-		return KeyPairResult{}, fmt.Errorf("unknown key generation method %q", method)
-	}
+
+	res.PrivateKeyPath = privateKeyPath
+	res.PublicKeyPath = finalPub
+	return res, nil
 }
 
 // generateKeyPairGo uses the Go standard library to produce an unencrypted

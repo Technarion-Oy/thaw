@@ -115,7 +115,7 @@ export default function KeyPairAuthModal({
     if (!trimmed) return;
     let existing: string[] = [];
     try {
-      existing = (await CheckKeyPairFilesExist(trimmed)) ?? [];
+      existing = (await CheckKeyPairFilesExist(method, trimmed)) ?? [];
     } catch {
       existing = [];
     }

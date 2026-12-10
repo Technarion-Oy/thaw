@@ -166,11 +166,12 @@ export function CheckAvailableKeyTools(): $CancellablePromise<string[] | null> {
 }
 
 /**
- * CheckKeyPairFilesExist returns any target key files (private key, _pub.pem,
- * or .pub) that already exist on disk for privateKeyPath.
+ * CheckKeyPairFilesExist returns any target key files for method (private key,
+ * _pub.pem, and .pub for ssh-keygen) that already exist on disk for
+ * privateKeyPath.
  */
-export function CheckKeyPairFilesExist(privateKeyPath: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(4015550404, privateKeyPath);
+export function CheckKeyPairFilesExist(method: string, privateKeyPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(4015550404, method, privateKeyPath);
 }
 
 /**

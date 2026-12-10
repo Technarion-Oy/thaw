@@ -270,10 +270,11 @@ func (s *AccountService) CheckAvailableKeyTools() []string {
 	return keypair.CheckAvailableKeyTools()
 }
 
-// CheckKeyPairFilesExist returns any target key files (private key, _pub.pem,
-// or .pub) that already exist on disk for privateKeyPath.
-func (s *AccountService) CheckKeyPairFilesExist(privateKeyPath string) []string {
-	return keypair.ExistingKeyFiles(privateKeyPath)
+// CheckKeyPairFilesExist returns any target key files for method (private key,
+// _pub.pem, and .pub for ssh-keygen) that already exist on disk for
+// privateKeyPath.
+func (s *AccountService) CheckKeyPairFilesExist(method, privateKeyPath string) []string {
+	return keypair.ExistingKeyFiles(method, privateKeyPath)
 }
 
 // GenerateKeyPair generates an RSA-2048 key pair using the specified method
