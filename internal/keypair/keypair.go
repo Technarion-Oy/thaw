@@ -77,28 +77,59 @@ func ExpandKeyPath(path string) (string, error) {
 //   - "openssl"    — openssl CLI (PKCS#8 PEM; PBES2/AES-256-CBC when encrypted)
 //   - "ssh-keygen" — ssh-keygen CLI (PKCS#8 PEM via -m PKCS8, falling back to
 //     -m PEM on older OpenSSH; passphrase requires ≥5 chars; public key saved
-//     as PKCS#8 PEM and intermediate .pub file removed)
+//     as PKCS#8 PEM and intermediate .pub file discarded)
 //
 // Leading "~" and relative paths are expanded to absolute paths, which are
-// returned in KeyPairResult.
+// returned in KeyPairResult. Generation runs inside a temporary staging
+// directory in the target's parent directory and renames completed files into
+// place only after all steps succeed, so a failed call never leaves partial
+// files behind or deletes any pre-existing key files on disk.
 func GenerateKeyPair(method, privateKeyPath, passphrase string) (KeyPairResult, error) {
+	switch method {
+	case "go", "openssl", "ssh-keygen":
+	default:
+		return KeyPairResult{}, fmt.Errorf("unknown key generation method %q", method)
+	}
 	resolvedPath, err := ExpandKeyPath(privateKeyPath)
 	if err != nil {
 		return KeyPairResult{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(resolvedPath), 0700); err != nil {
+	parentDir := filepath.Dir(resolvedPath)
+	if err := os.MkdirAll(parentDir, 0700); err != nil {
 		return KeyPairResult{}, fmt.Errorf("cannot create directory: %w", err)
 	}
+
+	tmpDir, err := os.MkdirTemp(parentDir, ".thaw-keypair-*")
+	if err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot create staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	stagedPriv := filepath.Join(tmpDir, filepath.Base(resolvedPath))
+	var res KeyPairResult
 	switch method {
 	case "go":
-		return generateKeyPairGo(resolvedPath)
+		res, err = generateKeyPairGo(stagedPriv)
 	case "openssl":
-		return generateKeyPairOpenSSL(resolvedPath, passphrase)
+		res, err = generateKeyPairOpenSSL(stagedPriv, passphrase)
 	case "ssh-keygen":
-		return generateKeyPairSSHKeygen(resolvedPath, passphrase)
-	default:
-		return KeyPairResult{}, fmt.Errorf("unknown key generation method %q", method)
+		res, err = generateKeyPairSSHKeygen(stagedPriv, passphrase)
 	}
+	if err != nil {
+		return KeyPairResult{}, err
+	}
+
+	finalPub := publicKeyPathFor(resolvedPath)
+	if err := os.Rename(res.PrivateKeyPath, resolvedPath); err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot move private key into place: %w", err)
+	}
+	if err := os.Rename(res.PublicKeyPath, finalPub); err != nil {
+		return KeyPairResult{}, fmt.Errorf("cannot move public key into place: %w", err)
+	}
+
+	res.PrivateKeyPath = resolvedPath
+	res.PublicKeyPath = finalPub
+	return res, nil
 }
 
 func publicKeyPathFor(privateKeyPath string) string {
@@ -127,17 +158,14 @@ func generateKeyPairGo(privateKeyPath string) (KeyPairResult, error) {
 
 	pubDER, err := x509.MarshalPKIXPublicKey(&privKey.PublicKey)
 	if err != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, fmt.Errorf("public key marshal failed: %w", err)
 	}
 	pubKeyPath := publicKeyPathFor(privateKeyPath)
 	var pubBuf bytes.Buffer
 	if err = pem.Encode(&pubBuf, &pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}); err != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, err
 	}
 	if err = os.WriteFile(pubKeyPath, pubBuf.Bytes(), 0644); err != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, fmt.Errorf("cannot write public key: %w", err)
 	}
 	return KeyPairResult{
@@ -179,7 +207,6 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 		pkcs8Cmd.Env = append(os.Environ(), opensslPassEnvVar+"="+passphrase)
 	}
 	if out, err2 := pkcs8Cmd.CombinedOutput(); err2 != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, fmt.Errorf("openssl pkcs8 failed: %s", strings.TrimSpace(string(out)))
 	}
 	_ = os.Chmod(privateKeyPath, 0600)
@@ -195,15 +222,11 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 		rsaCmd.Env = append(os.Environ(), opensslPassEnvVar+"="+passphrase)
 	}
 	if out, err2 := rsaCmd.CombinedOutput(); err2 != nil {
-		_ = os.Remove(privateKeyPath)
-		_ = os.Remove(pubKeyPath)
 		return KeyPairResult{}, fmt.Errorf("openssl rsa pubout failed: %s", strings.TrimSpace(string(out)))
 	}
 
 	pubPEM, err := os.ReadFile(pubKeyPath)
 	if err != nil {
-		_ = os.Remove(privateKeyPath)
-		_ = os.Remove(pubKeyPath)
 		return KeyPairResult{}, fmt.Errorf("cannot read public key: %w", err)
 	}
 	return KeyPairResult{
@@ -216,7 +239,13 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 // generateKeyPairSSHKeygen uses ssh-keygen to produce an RSA-2048 private key
 // in PKCS#8 PEM format (-m PKCS8, falling back to -m PEM on older OpenSSH
 // builds that predate -m PKCS8) and converts the public key to PKCS#8 PEM
-// format suitable for Snowflake, removing the intermediate OpenSSH .pub file.
+// format suitable for Snowflake. Because callers invoke this in a private
+// staging directory, the intermediate OpenSSH .pub file never lands in the
+// user's target directory and is cleaned up automatically.
+//
+// Note: unlike OpenSSL (which reads the passphrase from env:), ssh-keygen has
+// no non-interactive env/fd passphrase option, so -N passes the passphrase via
+// argv and it may briefly appear in local process listings while running.
 func generateKeyPairSSHKeygen(privateKeyPath, passphrase string) (KeyPairResult, error) {
 	if passphrase != "" && len(passphrase) < sshKeygenMinPassphraseLen {
 		return KeyPairResult{}, fmt.Errorf("ssh-keygen requires a passphrase of at least %d characters (or leave blank for no passphrase)", sshKeygenMinPassphraseLen)
@@ -227,9 +256,6 @@ func generateKeyPairSSHKeygen(privateKeyPath, passphrase string) (KeyPairResult,
 	}
 
 	sshPubPath := privateKeyPath + ".pub"
-	// Always remove the intermediate OpenSSH .pub file so only the private key
-	// and Snowflake _pub.pem remain on disk.
-	defer func() { _ = os.Remove(sshPubPath) }()
 
 	// Generate RSA-2048 key pair in PKCS#8 PEM format so it loads in Snowflake
 	// and Thaw (OpenSSH >= 7.8 defaults to "BEGIN OPENSSH PRIVATE KEY" without -m).
@@ -243,11 +269,9 @@ func generateKeyPairSSHKeygen(privateKeyPath, passphrase string) (KeyPairResult,
 			_ = os.Remove(sshPubPath)
 			fallbackArgs := []string{"-t", "rsa", "-b", "2048", "-m", "PEM", "-f", privateKeyPath, "-N", passphrase}
 			if out2, err3 := exec.Command(tool, fallbackArgs...).CombinedOutput(); err3 != nil {
-				_ = os.Remove(privateKeyPath)
 				return KeyPairResult{}, fmt.Errorf("ssh-keygen failed: %s", strings.TrimSpace(string(out2)))
 			}
 		} else {
-			_ = os.Remove(privateKeyPath)
 			return KeyPairResult{}, fmt.Errorf("ssh-keygen failed: %s", strings.TrimSpace(string(out)))
 		}
 	}
@@ -256,12 +280,10 @@ func generateKeyPairSSHKeygen(privateKeyPath, passphrase string) (KeyPairResult,
 	// Convert the OpenSSH public key to PKCS#8 PEM format for Snowflake.
 	pubPEMBytes, err := exec.Command(tool, "-e", "-m", "pkcs8", "-f", sshPubPath).Output()
 	if err != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, fmt.Errorf("ssh-keygen public key export failed: %w", err)
 	}
 	pubKeyPath := publicKeyPathFor(privateKeyPath)
 	if err = os.WriteFile(pubKeyPath, pubPEMBytes, 0644); err != nil {
-		_ = os.Remove(privateKeyPath)
 		return KeyPairResult{}, fmt.Errorf("cannot write public key: %w", err)
 	}
 	return KeyPairResult{

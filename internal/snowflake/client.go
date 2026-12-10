@@ -27,6 +27,7 @@ import (
 	sf "github.com/snowflakedb/gosnowflake/v2"
 	"github.com/youmark/pkcs8"
 
+	"thaw/internal/keypair"
 	"thaw/internal/logger"
 	"thaw/internal/objectkind"
 	"thaw/internal/sqltok"
@@ -4323,27 +4324,8 @@ func keyReadHint(goos, path string, err error) error {
 	return err
 }
 
-func expandPrivateKeyPath(path string) (string, error) {
-	p := strings.TrimSpace(path)
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("cannot resolve home directory for %s: %w", path, err)
-		}
-		if p == "~" {
-			p = home
-		} else {
-			p = filepath.Join(home, p[2:])
-		}
-	}
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs, nil
-	}
-	return p, nil
-}
-
 func loadPrivateKey(path, passphrase string) (*rsa.PrivateKey, error) {
-	resolvedPath, err := expandPrivateKeyPath(path)
+	resolvedPath, err := keypair.ExpandKeyPath(path)
 	if err != nil {
 		return nil, err
 	}

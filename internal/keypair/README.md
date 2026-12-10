@@ -57,7 +57,7 @@ All generators:
 - Create the parent directory with `0700` permissions if absent.
 - Write the private key with `0600` permissions (on Unix/macOS; Windows `os.Chmod` does not enforce ACL restrictions).
 - Write the public key as `<privateKeyPath_without_ext>_pub.pem` with `0644`.
-- Remove newly written partial key files on failure so failed runs leave no orphan private key on disk.
+- Stage generation in a temporary directory inside `filepath.Dir(privateKeyPath)` and rename the completed files into place only after all steps succeed, so failed runs leave no orphan files and never destroy any pre-existing key on disk.
 
 ### `stripPEMContent(pemStr string) string`
 Removes `-----BEGIN/END ...-----` header/footer lines and blank lines from a PEM
@@ -95,8 +95,11 @@ the local filesystem and (for `openssl`/`ssh-keygen`) spawns subprocess. The
   OpenSSH builds that predate `-m PKCS8`) so the private key is Snowflake-compatible
   PKCS#8 PEM rather than OpenSSH's default `BEGIN OPENSSH PRIVATE KEY` format. With
   `-m PKCS8`, `ssh-keygen` enforces a minimum passphrase length of 5 characters (or
-  empty for unencrypted). The intermediate OpenSSH `<path>.pub` file is removed after
-  exporting `<stem>_pub.pem`.
+  empty for unencrypted). Because generation runs in a temporary staging directory,
+  the intermediate OpenSSH `<path>.pub` file is discarded automatically and never
+  touches the target directory. Unlike `openssl` (`env:THAW_KEY_PASSPHRASE`),
+  `ssh-keygen` has no non-interactive env/fd passphrase option, so `-N` still passes
+  the passphrase via `argv` (briefly visible in local process listings while running).
 - `os.Chmod(0600)` restricts file permissions on Unix/macOS only; on Windows, access
   follows the parent folder's ACLs.
 - `stripPEMContent` joins all non-header lines without any separator, producing

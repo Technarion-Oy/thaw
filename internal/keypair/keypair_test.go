@@ -3,6 +3,7 @@
 package keypair
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -175,5 +176,72 @@ func TestGenerateKeyPairSSHKeygenRemovesIntermediatePub(t *testing.T) {
 func TestGenerateKeyPairUnknownMethod(t *testing.T) {
 	if _, err := GenerateKeyPair("bogus", filepath.Join(t.TempDir(), "k.p8"), ""); err == nil {
 		t.Error("expected error for unknown method")
+	}
+}
+
+// TestGenerateKeyPairFailureDoesNotDeleteExistingKey ensures that a failing
+// generator (e.g. ssh-keygen or openssl error, or short passphrase) never
+// deletes or modifies pre-existing key files (private key, _pub.pem, or .pub).
+func TestGenerateKeyPairFailureDoesNotDeleteExistingKey(t *testing.T) {
+	dir := t.TempDir()
+	privPath := filepath.Join(dir, "rsa_key.p8")
+	pubPath := filepath.Join(dir, "rsa_key_pub.pem")
+	sshPubPath := privPath + ".pub"
+
+	origPriv := []byte("ORIGINAL-PRIVATE-KEY")
+	origPub := []byte("ORIGINAL-PUBLIC-KEY")
+	origSSHPub := []byte("ORIGINAL-SSH-PUB")
+	if err := os.WriteFile(privPath, origPriv, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pubPath, origPub, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sshPubPath, origSSHPub, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertUnchanged := func(t *testing.T) {
+		t.Helper()
+		for _, tc := range []struct {
+			path string
+			want []byte
+		}{
+			{privPath, origPriv},
+			{pubPath, origPub},
+			{sshPubPath, origSSHPub},
+		} {
+			got, err := os.ReadFile(tc.path)
+			if err != nil || !bytes.Equal(got, tc.want) {
+				t.Errorf("%s altered or deleted on failed generate: got %q, err=%v", tc.path, got, err)
+			}
+		}
+	}
+
+	// Short passphrase failure must leave existing keys intact.
+	if _, err := GenerateKeyPair("ssh-keygen", privPath, "abc"); err == nil {
+		t.Fatal("expected error for short ssh-keygen passphrase")
+	}
+	assertUnchanged(t)
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	// Simulated CLI failures in ssh-keygen and openssl must leave existing keys intact.
+	for _, tool := range []string{"ssh-keygen", "openssl"} {
+		t.Run(tool, func(t *testing.T) {
+			binDir := t.TempDir()
+			shim := filepath.Join(binDir, tool)
+			if err := os.WriteFile(shim, []byte("#!/bin/sh\necho 'simulated failure' >&2\nexit 1\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir)
+
+			if _, err := GenerateKeyPair(tool, privPath, "valid-pass"); err == nil {
+				t.Fatalf("expected simulated %s failure, got nil", tool)
+			}
+			assertUnchanged(t)
+		})
 	}
 }
