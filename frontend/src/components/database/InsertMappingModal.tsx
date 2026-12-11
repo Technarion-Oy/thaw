@@ -399,7 +399,7 @@ export default function InsertMappingModal() {
                 <Radio.Button value="overwrite">INSERT OVERWRITE</Radio.Button>
               </Radio.Group>
               <Tooltip title={insertMode === "overwrite"
-                ? "Replaces existing rows. Add a DELETING WHERE predicate below to replace only matching rows (requires INSERT and DELETE privileges, not TRUNCATE)."
+                ? "Replaces existing rows. Leave DELETING WHERE empty to overwrite the whole table, or enter a predicate below to replace only matching rows."
                 : "Appends rows to the target table (INSERT INTO)."}>
                 <InfoCircleOutlined style={{ fontSize: 12, color: "var(--text-muted)" }} />
               </Tooltip>

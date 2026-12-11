@@ -35,41 +35,72 @@ export interface InsertMappingSqlOptions {
  * Wraps a DELETING WHERE predicate in parentheses unless the entire trimmed
  * expression is already enclosed by a single matching pair of outer parens
  * (so `(a = 1) AND (b = 2)` becomes `((a = 1) AND (b = 2))`, while `(a = 1)`
- * stays `(a = 1)`).
+ * stays `(a = 1)`). If the predicate ends in a `--` or `//` line comment, the
+ * closing parenthesis is placed on a new line so the comment does not swallow
+ * it.
  */
 export function wrapDeletingWherePredicate(raw: string): string {
   const s = raw.trim();
   if (!s) return "";
-  if (s.startsWith("(") && s.endsWith(")")) {
-    let depth = 0;
-    let inSingle = false;
-    let inDouble = false;
-    let closesEarly = false;
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (ch === "'" && !inDouble) {
-        if (inSingle && s[i + 1] === "'") { i++; continue; }
-        inSingle = !inSingle;
-        continue;
-      }
-      if (ch === '"' && !inSingle) {
-        if (inDouble && s[i + 1] === '"') { i++; continue; }
-        inDouble = !inDouble;
-        continue;
-      }
-      if (inSingle || inDouble) continue;
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        depth--;
-        if (depth === 0 && i < s.length - 1) {
-          closesEarly = true;
-          break;
-        }
+
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let blockCommentDepth = 0;
+  let closesEarly = false;
+  const startsWithParen = s.startsWith("(");
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const next = s[i + 1];
+
+    if (inLineComment) {
+      if (ch === "\n") inLineComment = false;
+      continue;
+    }
+    if (blockCommentDepth > 0) {
+      if (ch === "/" && next === "*") { blockCommentDepth++; i++; continue; }
+      if (ch === "*" && next === "/") { blockCommentDepth--; i++; continue; }
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      if (inSingle && next === "'") { i++; continue; }
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      if (inDouble && next === '"') { i++; continue; }
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle || inDouble) continue;
+
+    if ((ch === "-" && next === "-") || (ch === "/" && next === "/")) {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      blockCommentDepth = 1;
+      i++;
+      continue;
+    }
+
+    if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (startsWithParen && depth === 0 && i < s.length - 1) {
+        closesEarly = true;
       }
     }
-    if (!closesEarly && depth === 0) return s;
   }
-  return `(${s})`;
+
+  if (startsWithParen && s.endsWith(")") && !inLineComment && blockCommentDepth === 0 && !closesEarly && depth === 0) {
+    return s;
+  }
+  return inLineComment ? `(${s}\n)` : `(${s})`;
 }
 
 /**
@@ -101,7 +132,11 @@ export function buildInsertMappingSql(opts: InsertMappingSqlOptions): string {
   const mode = opts.mode ?? "into";
   const verb = mode === "overwrite" ? "INSERT OVERWRITE INTO" : "INSERT INTO";
   const predicate = mode === "overwrite" ? wrapDeletingWherePredicate(opts.deletingWhere ?? "") : "";
-  const alias = predicate && opts.targetAlias?.trim() ? ` AS ${quote(opts.targetAlias.trim())}` : "";
+  // Emit the user-typed target alias verbatim (never auto-quoted by `quote`):
+  // the DELETING WHERE predicate is raw SQL, so auto-quoting `t` to `"t"` while
+  // the predicate references unquoted `t.col` (folded to `T`) breaks Snowflake
+  // identifier resolution.
+  const alias = predicate && opts.targetAlias?.trim() ? ` AS ${opts.targetAlias.trim()}` : "";
 
   if (predicate) {
     return [
