@@ -83,6 +83,7 @@ export default function KeyPairAuthModal({
   }, []);
 
   const isGo = method === "go";
+  const sshPassTooShort = method === "ssh-keygen" && passphrase.length > 0 && passphrase.length < 5;
 
   // The public key that "Apply" / "Use this key" will register — from the
   // generated result or the pasted (and stripped) input, depending on source.
@@ -322,15 +323,21 @@ export default function KeyPairAuthModal({
           <Form.Item
             label="Passphrase"
             style={{ marginBottom: 12 }}
+            validateStatus={sshPassTooShort ? "error" : undefined}
             help={
               isGo ? (
                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                   Go built-in crypto does not support encrypted private keys.
                   Choose OpenSSL or ssh-keygen to use a passphrase.
                 </span>
+              ) : sshPassTooShort ? (
+                <span style={{ fontSize: 11 }}>
+                  ssh-keygen requires a passphrase of at least 5 characters (or leave blank for no passphrase).
+                </span>
               ) : (
                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  Leave blank for an unencrypted key. If set, the private key will be encrypted.
+                  Leave blank for an unencrypted key. If set, the private key will be encrypted
+                  {method === "ssh-keygen" ? " (minimum 5 characters for ssh-keygen)" : ""}.
                 </span>
               )
             }
@@ -361,7 +368,7 @@ export default function KeyPairAuthModal({
             type="primary"
             icon={<ThunderboltOutlined />}
             loading={generating}
-            disabled={!keyPath.trim()}
+            disabled={!keyPath.trim() || sshPassTooShort}
             onClick={handleGenerate}
             style={{ marginBottom: 16 }}
           >

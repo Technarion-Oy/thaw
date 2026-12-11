@@ -840,3 +840,61 @@ func TestTomlEscape(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPrivateKeyFileFallbackAndSaveCleanup(t *testing.T) {
+	dir := t.TempDir()
+	// Profile written by `snow connection add` / Python connector uses
+	// private_key_file and private_key_file_pwd.
+	initial := `[connections.snowcli]
+account = "myorg-acct"
+user = "alice"
+authenticator = "SNOWFLAKE_JWT"
+private_key_file = "~/.snowflake/rsa_key.p8"
+private_key_file_pwd = "cli-secret"
+
+[connections.both]
+account = "myorg-acct"
+user = "bob"
+authenticator = "SNOWFLAKE_JWT"
+private_key_path = "/explicit/path.p8"
+private_key_file = "/fallback/file.p8"
+private_key_passphrase = "explicit-pass"
+private_key_file_pwd = "fallback-pass"
+`
+	path := writeTestFile(t, dir, "config.toml", initial)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Connections) != 2 {
+		t.Fatalf("got %d connections, want 2", len(cfg.Connections))
+	}
+	// Connections are sorted alphabetically: both, snowcli.
+	both := cfg.Connections[0]
+	if both.PrivateKeyPath != "/explicit/path.p8" || both.PrivateKeyPassphrase != "explicit-pass" {
+		t.Errorf("explicit private_key_path/passphrase should take precedence, got (%q, %q)", both.PrivateKeyPath, both.PrivateKeyPassphrase)
+	}
+	cli := cfg.Connections[1]
+	if cli.PrivateKeyPath != "~/.snowflake/rsa_key.p8" || cli.PrivateKeyPassphrase != "cli-secret" {
+		t.Errorf("fallback private_key_file/pwd not read, got (%q, %q)", cli.PrivateKeyPath, cli.PrivateKeyPassphrase)
+	}
+
+	// Saving an updated profile must not leave stale private_key_file / private_key_file_pwd lines behind.
+	cli.PrivateKeyPath = "/new/rsa_key.p8"
+	cli.PrivateKeyPassphrase = "new-pass"
+	if err := SaveProfile(path, cli); err != nil {
+		t.Fatalf("SaveProfile: %v", err)
+	}
+	saved := readTestFile(t, path)
+	if strings.Contains(saved, "cli-secret") || strings.Contains(saved, "~/.snowflake/rsa_key.p8") {
+		t.Errorf("stale private_key_file/pwd values remained after SaveProfile:\n%s", saved)
+	}
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load after SaveProfile: %v", err)
+	}
+	if reloaded.Connections[1].PrivateKeyPath != "/new/rsa_key.p8" || reloaded.Connections[1].PrivateKeyPassphrase != "new-pass" {
+		t.Errorf("reloaded profile mismatch: %+v", reloaded.Connections[1])
+	}
+}

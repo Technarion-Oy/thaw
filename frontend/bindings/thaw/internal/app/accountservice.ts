@@ -166,8 +166,8 @@ export function CheckAvailableKeyTools(): $CancellablePromise<string[] | null> {
 }
 
 /**
- * CheckKeyPairFilesExist returns any target key files for method (private key,
- * _pub.pem, and .pub for ssh-keygen) that already exist on disk for
+ * CheckKeyPairFilesExist returns any target key files (private key and _pub.pem,
+ * after expanding leading "~" and relative paths) that already exist on disk for
  * privateKeyPath.
  */
 export function CheckKeyPairFilesExist(method: string, privateKeyPath: string): $CancellablePromise<string[] | null> {

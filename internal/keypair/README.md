@@ -23,7 +23,7 @@ this package keeps a single responsibility.
 | File | Purpose |
 |------|---------|
 | `doc.go` | Package doc + `thaw:domain` annotation (Object Browser & Administration) |
-| `keypair.go` | `KeyPairResult`, `ErrKeyFilesExist`, `CheckAvailableKeyTools`, `ExistingKeyFiles`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
+| `keypair.go` | `KeyPairResult`, `ErrKeyFilesExist`, `CheckAvailableKeyTools`, `ExpandKeyPath`, `ExistingKeyFiles`, `GenerateKeyPair`, three private generators, `stripPEMContent` |
 | `keypair_test.go` | Unit tests for key generation |
 
 ## Key types & functions
@@ -44,22 +44,29 @@ Returns `["go"]` always, plus `"openssl"` and/or `"ssh-keygen"` when those
 executables are found on `PATH` via `exec.LookPath`. Called on startup to populate
 the key-generation method selector in the UI.
 
+### `ExpandKeyPath(path string) (string, error)`
+Expands a leading `~` (`~/...` or `~\...`) to the user's home directory and
+resolves relative paths to an absolute path. Shared with `internal/snowflake.loadPrivateKey`.
+
 ### `ExistingKeyFiles(method, privateKeyPath string) []string`
-Returns any target files for `method` (`privateKeyPath`, `<stem>_pub.pem`, plus `<privateKeyPath>.pub` for `"ssh-keygen"`) that already exist on disk as a non-nil slice so the UI can prompt for confirmation before overwriting.
+Expands `privateKeyPath` via `ExpandKeyPath` and returns any target files
+(`resolvedPath`, `<stem>_pub.pem`) that already exist on disk as a non-nil slice
+so the UI can prompt for confirmation before overwriting.
 
 ### `GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error)`
-Dispatches to one of three generators. When `overwrite` is `false` and any target file for `method` already exists, returns `ErrKeyFilesExist` without modifying disk. Generation always writes into a temporary staging directory inside `filepath.Dir(privateKeyPath)` and renames the completed files into place only after all steps succeed, so a failed regeneration never destroys an existing key and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
+Expands a leading `~` and resolves `privateKeyPath` to an absolute path via `ExpandKeyPath` (returning the resolved absolute paths in `KeyPairResult`), checks for existing target files when `overwrite` is `false` (returning `ErrKeyFilesExist` without modifying disk), and dispatches to one of three generators:
 
 | `method` | Implementation | Passphrase support | Private key format |
 |----------|---------------|-------------------|--------------------|
 | `"go"` | `crypto/rsa` + `x509.MarshalPKCS8PrivateKey` | No | PKCS#8 PEM |
-| `"openssl"` | `openssl genrsa` piped to `openssl pkcs8` | Yes (AES-256) | PKCS#8 PEM |
-| `"ssh-keygen"` | `ssh-keygen -t rsa -b 2048` + PEM export | Yes | OpenSSH/PKCS8 |
+| `"openssl"` | `openssl genrsa` piped to `openssl pkcs8 -topk8 -v2 aes-256-cbc` | Yes (PBES2 / AES-256-CBC) | PKCS#8 PEM |
+| `"ssh-keygen"` | `ssh-keygen -t rsa -b 2048 -m PKCS8` (fallback `-m PEM`) + PEM export | Yes (min 5 chars) | PKCS#8 PEM |
 
 All generators:
 - Create the parent directory with `0700` permissions if absent.
-- Write the private key with `0600` permissions.
+- Write the private key with `0600` permissions (on Unix/macOS; Windows `os.Chmod` does not enforce ACL restrictions).
 - Write the public key as `<privateKeyPath_without_ext>_pub.pem` with `0644`.
+- Stage generation in a temporary directory inside `filepath.Dir(resolvedPath)` and rename the completed files into place only after all steps succeed, so failed runs leave no orphan files, never destroy any pre-existing key on disk, and `ssh-keygen` never blocks on an interactive `(y/n)?` prompt.
 
 ### `stripPEMContent(pemStr string) string`
 Removes `-----BEGIN/END ...-----` header/footer lines and blank lines from a PEM
@@ -84,7 +91,7 @@ value)`, which routes to `internal/users.BuildAlterUserPropertySQL`.
 
 `GenerateKeyPair` does not require a live Snowflake connection. It only touches
 the local filesystem and (for `openssl`/`ssh-keygen`) spawns subprocess. The
-`*App` delegator does not nil-check `a.client` before calling it.
+`*AccountService` delegator does not nil-check `client` before calling it.
 
 ## Gotchas
 
@@ -92,12 +99,22 @@ the local filesystem and (for `openssl`/`ssh-keygen`) spawns subprocess. The
   silently ignored. Callers should communicate this limitation to the user in the
   UI (the method selector should hide the passphrase field when `"go"` is selected).
 - The `"openssl"` method generates a raw RSA key with `openssl genrsa` and pipes
-  it in-memory to `openssl pkcs8`. The raw key is never saved to disk, only the
-  PKCS#8 output. The passphrase is passed on the command line via `-passout
-  pass:<passphrase>`, which may be visible in process listings on some systems.
-- The `"ssh-keygen"` method saves a `.pub` file alongside the private key (the
-  OpenSSH format), then converts it to PKCS#8 PEM and saves that as `_pub.pem`.
-  The original `.pub` file is left on disk.
+  it in-memory to `openssl pkcs8 -topk8 -v2 aes-256-cbc`. The explicit `-v2 aes-256-cbc`
+  cipher flag is required so stock macOS LibreSSL emits PBES2/AES-256-CBC instead of
+  legacy PBES1 (`pbeWithMD5AndDES-CBC`), which `youmark/pkcs8` rejects. Passphrases are
+  passed via `-passout env:THAW_KEY_PASSPHRASE` / `-passin env:THAW_KEY_PASSPHRASE`
+  rather than `argv` so they do not appear in process listings.
+- The `"ssh-keygen"` method passes `-m PKCS8` (falling back to `-m PEM` on older
+  OpenSSH builds that predate `-m PKCS8`) so the private key is Snowflake-compatible
+  PKCS#8 PEM rather than OpenSSH's default `BEGIN OPENSSH PRIVATE KEY` format. With
+  `-m PKCS8`, `ssh-keygen` enforces a minimum passphrase length of 5 characters (or
+  empty for unencrypted). Because generation runs in a temporary staging directory,
+  the intermediate OpenSSH `<path>.pub` file is discarded automatically and never
+  touches the target directory. Unlike `openssl` (`env:THAW_KEY_PASSPHRASE`),
+  `ssh-keygen` has no non-interactive env/fd passphrase option, so `-N` still passes
+  the passphrase via `argv` (briefly visible in local process listings while running).
+- `os.Chmod(0600)` restricts file permissions on Unix/macOS only; on Windows, access
+  follows the parent folder's ACLs.
 - `stripPEMContent` joins all non-header lines without any separator, producing
   a single unbroken base64 string. Snowflake's `RSA_PUBLIC_KEY` parameter accepts
   this format, but some PEM validators expect 64-character line breaks.

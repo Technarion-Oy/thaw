@@ -16,6 +16,17 @@ import (
 	"strings"
 )
 
+const (
+	// opensslPassEnvVar is the environment variable used with OpenSSL's
+	// -passout env: / -passin env: options so passphrases stay off argv.
+	// #nosec G101 -- environment variable name for OpenSSL env: passphrase lookup, not a credential value.
+	opensslPassEnvVar = "THAW_KEY_PASSPHRASE"
+
+	// sshKeygenMinPassphraseLen is the minimum passphrase length enforced by
+	// ssh-keygen when writing PKCS#8 private keys (-m PKCS8).
+	sshKeygenMinPassphraseLen = 5
+)
+
 // KeyPairResult holds the paths and public key content produced by GenerateKeyPair.
 type KeyPairResult struct {
 	PrivateKeyPath string `json:"privateKeyPath"`
@@ -41,6 +52,31 @@ func CheckAvailableKeyTools() []string {
 // files already exist on disk and overwrite is false.
 var ErrKeyFilesExist = errors.New("key file already exists")
 
+// ExpandKeyPath expands a leading "~" (e.g. "~/rsa_key.p8" or "~\rsa_key.p8")
+// to the user's home directory and resolves relative paths to an absolute path.
+func ExpandKeyPath(path string) (string, error) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return "", fmt.Errorf("private key path is required")
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot resolve home directory for %s: %w", path, err)
+		}
+		if p == "~" {
+			p = home
+		} else {
+			p = filepath.Join(home, p[2:])
+		}
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve absolute path for %s: %w", path, err)
+	}
+	return abs, nil
+}
+
 // publicKeyPathFor returns the Snowflake PEM public key path derived from
 // privateKeyPath (e.g. rsa_key.p8 → rsa_key_pub.pem).
 func publicKeyPathFor(privateKeyPath string) string {
@@ -48,28 +84,26 @@ func publicKeyPathFor(privateKeyPath string) string {
 	return strings.TrimSuffix(privateKeyPath, ext) + "_pub.pem"
 }
 
-// keyPairCandidatePaths returns every file path that GenerateKeyPair may write
-// for the given method and privateKeyPath: the private key itself, the
-// Snowflake _pub.pem public key, and (for ssh-keygen only) the OpenSSH .pub
-// sibling.
-func keyPairCandidatePaths(method, privateKeyPath string) []string {
-	if strings.TrimSpace(privateKeyPath) == "" {
+// keyPairCandidatePaths returns every file path that GenerateKeyPair will write
+// for the given method and privateKeyPath after expanding leading "~" and
+// resolving relative paths. Because ssh-keygen runs in a staging directory and
+// its intermediate .pub file is discarded, all three methods write only the
+// private key and its _pub.pem Snowflake public key.
+func keyPairCandidatePaths(_ string, privateKeyPath string) []string {
+	resolved, err := ExpandKeyPath(privateKeyPath)
+	if err != nil {
 		return nil
 	}
-	paths := []string{
-		privateKeyPath,
-		publicKeyPathFor(privateKeyPath),
+	return []string{
+		resolved,
+		publicKeyPathFor(resolved),
 	}
-	if method == "ssh-keygen" {
-		paths = append(paths, privateKeyPath+".pub")
-	}
-	return paths
 }
 
-// ExistingKeyFiles returns the subset of target key files for method (private
-// key, _pub.pem, and .pub for ssh-keygen) that already exist on disk. Always
-// returns a non-nil slice so Wails IPC marshals an empty result as [] rather
-// than null.
+// ExistingKeyFiles returns the subset of target key files (private key and
+// _pub.pem, after expanding leading "~" and relative paths) that already exist
+// on disk. Always returns a non-nil slice so Wails IPC marshals an empty result
+// as [] rather than null.
 func ExistingKeyFiles(method, privateKeyPath string) []string {
 	candidates := keyPairCandidatePaths(method, privateKeyPath)
 	existing := make([]string, 0, len(candidates))
@@ -83,29 +117,35 @@ func ExistingKeyFiles(method, privateKeyPath string) []string {
 
 // GenerateKeyPair generates an RSA-2048 key pair using the specified method.
 //
-//   - "go"        — pure Go crypto (PKCS#8, no passphrase support)
-//   - "openssl"   — openssl CLI (PKCS#8; passphrase encrypts the private key)
-//   - "ssh-keygen"— ssh-keygen CLI (OpenSSH/PKCS8 private key; passphrase
-//     encrypts the private key; public key saved as PKCS8 PEM)
+//   - "go"         — pure Go crypto (unencrypted PKCS#8 PEM; no passphrase support)
+//   - "openssl"    — openssl CLI (PKCS#8 PEM; PBES2/AES-256-CBC when encrypted)
+//   - "ssh-keygen" — ssh-keygen CLI (PKCS#8 PEM via -m PKCS8, falling back to
+//     -m PEM on older OpenSSH; passphrase requires ≥5 chars; public key saved
+//     as PKCS#8 PEM and intermediate .pub file discarded)
 //
-// When overwrite is false and any target file for method already exists,
-// ErrKeyFilesExist is returned without modifying disk. Generation always runs
-// inside a temporary staging directory in the target's parent directory and
-// renames the resulting files into place only after all steps succeed, so a
-// failed regeneration never destroys an existing key and ssh-keygen never
-// stalls on an interactive overwrite prompt.
+// Leading "~" and relative paths are expanded to absolute paths, which are
+// returned in KeyPairResult. When overwrite is false and any target file
+// already exists, ErrKeyFilesExist is returned without modifying disk.
+// Generation always runs inside a temporary staging directory in the target's
+// parent directory and renames completed files into place only after all steps
+// succeed, so a failed call never leaves partial files behind, never destroys
+// an existing key, and ssh-keygen never stalls on an interactive overwrite prompt.
 func GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) (KeyPairResult, error) {
 	switch method {
 	case "go", "openssl", "ssh-keygen":
 	default:
 		return KeyPairResult{}, fmt.Errorf("unknown key generation method %q", method)
 	}
+	resolvedPath, err := ExpandKeyPath(privateKeyPath)
+	if err != nil {
+		return KeyPairResult{}, err
+	}
 	if !overwrite {
-		if existing := ExistingKeyFiles(method, privateKeyPath); len(existing) > 0 {
+		if existing := ExistingKeyFiles(method, resolvedPath); len(existing) > 0 {
 			return KeyPairResult{}, fmt.Errorf("%w: %s", ErrKeyFilesExist, existing[0])
 		}
 	}
-	parentDir := filepath.Dir(privateKeyPath)
+	parentDir := filepath.Dir(resolvedPath)
 	if err := os.MkdirAll(parentDir, 0700); err != nil {
 		return KeyPairResult{}, fmt.Errorf("cannot create directory: %w", err)
 	}
@@ -116,7 +156,7 @@ func GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) 
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	stagedPriv := filepath.Join(tmpDir, filepath.Base(privateKeyPath))
+	stagedPriv := filepath.Join(tmpDir, filepath.Base(resolvedPath))
 	var res KeyPairResult
 	switch method {
 	case "go":
@@ -130,23 +170,15 @@ func GenerateKeyPair(method, privateKeyPath, passphrase string, overwrite bool) 
 		return KeyPairResult{}, err
 	}
 
-	finalPub := publicKeyPathFor(privateKeyPath)
-	if err := os.Rename(res.PrivateKeyPath, privateKeyPath); err != nil {
+	finalPub := publicKeyPathFor(resolvedPath)
+	if err := os.Rename(res.PrivateKeyPath, resolvedPath); err != nil {
 		return KeyPairResult{}, fmt.Errorf("cannot move private key into place: %w", err)
 	}
 	if err := os.Rename(res.PublicKeyPath, finalPub); err != nil {
 		return KeyPairResult{}, fmt.Errorf("cannot move public key into place: %w", err)
 	}
-	if method == "ssh-keygen" {
-		stagedSSHPub := stagedPriv + ".pub"
-		if _, statErr := os.Stat(stagedSSHPub); statErr == nil {
-			if err := os.Rename(stagedSSHPub, privateKeyPath+".pub"); err != nil {
-				return KeyPairResult{}, fmt.Errorf("cannot move OpenSSH public key into place: %w", err)
-			}
-		}
-	}
 
-	res.PrivateKeyPath = privateKeyPath
+	res.PrivateKeyPath = resolvedPath
 	res.PublicKeyPath = finalPub
 	return res, nil
 }
@@ -190,7 +222,9 @@ func generateKeyPairGo(privateKeyPath string) (KeyPairResult, error) {
 }
 
 // generateKeyPairOpenSSL uses the openssl CLI to produce a PKCS#8 private key
-// (encrypted with AES-256 if passphrase is non-empty) and a PKIX public key.
+// (encrypted with PBES2/AES-256-CBC if passphrase is non-empty) and a PKIX
+// public key. The passphrase is passed via environment variable so it does not
+// appear in process argument listings.
 func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, error) {
 	tool, err := exec.LookPath("openssl")
 	if err != nil {
@@ -204,14 +238,20 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 	}
 
 	// Step 2: convert to PKCS#8 and write to privateKeyPath.
+	// -v2 aes-256-cbc forces PBES2/PBKDF2/AES-256-CBC so LibreSSL (macOS
+	// /usr/bin/openssl) does not default to legacy PBES1 pbeWithMD5AndDES-CBC,
+	// which youmark/pkcs8 rejects and which uses weak single-DES + MD5.
 	pkcs8Args := []string{"pkcs8", "-topk8", "-inform", "PEM", "-outform", "PEM", "-out", privateKeyPath}
 	if passphrase != "" {
-		pkcs8Args = append(pkcs8Args, "-passout", "pass:"+passphrase)
+		pkcs8Args = append(pkcs8Args, "-v2", "aes-256-cbc", "-passout", "env:"+opensslPassEnvVar)
 	} else {
 		pkcs8Args = append(pkcs8Args, "-nocrypt")
 	}
 	pkcs8Cmd := exec.Command(tool, pkcs8Args...)
-	pkcs8Cmd.Stdin = strings.NewReader(string(rawPEM))
+	pkcs8Cmd.Stdin = bytes.NewReader(rawPEM)
+	if passphrase != "" {
+		pkcs8Cmd.Env = append(os.Environ(), opensslPassEnvVar+"="+passphrase)
+	}
 	if out, err2 := pkcs8Cmd.CombinedOutput(); err2 != nil {
 		return KeyPairResult{}, fmt.Errorf("openssl pkcs8 failed: %s", strings.TrimSpace(string(out)))
 	}
@@ -221,9 +261,13 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 	pubKeyPath := publicKeyPathFor(privateKeyPath)
 	rsaArgs := []string{"rsa", "-in", privateKeyPath, "-pubout", "-out", pubKeyPath}
 	if passphrase != "" {
-		rsaArgs = append(rsaArgs, "-passin", "pass:"+passphrase)
+		rsaArgs = append(rsaArgs, "-passin", "env:"+opensslPassEnvVar)
 	}
-	if out, err2 := exec.Command(tool, rsaArgs...).CombinedOutput(); err2 != nil {
+	rsaCmd := exec.Command(tool, rsaArgs...)
+	if passphrase != "" {
+		rsaCmd.Env = append(os.Environ(), opensslPassEnvVar+"="+passphrase)
+	}
+	if out, err2 := rsaCmd.CombinedOutput(); err2 != nil {
 		return KeyPairResult{}, fmt.Errorf("openssl rsa pubout failed: %s", strings.TrimSpace(string(out)))
 	}
 
@@ -239,23 +283,47 @@ func generateKeyPairOpenSSL(privateKeyPath, passphrase string) (KeyPairResult, e
 }
 
 // generateKeyPairSSHKeygen uses ssh-keygen to produce an RSA-2048 private key
-// (encrypted if passphrase is non-empty) and converts the public key to
-// PKCS#8 PEM format suitable for Snowflake.
+// in PKCS#8 PEM format (-m PKCS8, falling back to -m PEM on older OpenSSH
+// builds that predate -m PKCS8) and converts the public key to PKCS#8 PEM
+// format suitable for Snowflake. Because callers invoke this in a private
+// staging directory, the intermediate OpenSSH .pub file never lands in the
+// user's target directory and is cleaned up automatically.
+//
+// Note: unlike OpenSSL (which reads the passphrase from env:), ssh-keygen has
+// no non-interactive env/fd passphrase option, so -N passes the passphrase via
+// argv and it may briefly appear in local process listings while running.
 func generateKeyPairSSHKeygen(privateKeyPath, passphrase string) (KeyPairResult, error) {
+	if passphrase != "" && len(passphrase) < sshKeygenMinPassphraseLen {
+		return KeyPairResult{}, fmt.Errorf("ssh-keygen requires a passphrase of at least %d characters (or leave blank for no passphrase)", sshKeygenMinPassphraseLen)
+	}
 	tool, err := exec.LookPath("ssh-keygen")
 	if err != nil {
 		return KeyPairResult{}, fmt.Errorf("ssh-keygen not found in PATH")
 	}
 
-	// Generate RSA-2048 key pair. -N sets the passphrase ("" = none).
-	genArgs := []string{"-t", "rsa", "-b", "2048", "-f", privateKeyPath, "-N", passphrase}
+	sshPubPath := privateKeyPath + ".pub"
+
+	// Generate RSA-2048 key pair in PKCS#8 PEM format so it loads in Snowflake
+	// and Thaw (OpenSSH >= 7.8 defaults to "BEGIN OPENSSH PRIVATE KEY" without -m).
+	genArgs := []string{"-t", "rsa", "-b", "2048", "-m", "PKCS8", "-f", privateKeyPath, "-N", passphrase}
 	if out, err2 := exec.Command(tool, genArgs...).CombinedOutput(); err2 != nil {
-		return KeyPairResult{}, fmt.Errorf("ssh-keygen failed: %s", strings.TrimSpace(string(out)))
+		lowerOut := strings.ToLower(string(out))
+		if strings.Contains(lowerOut, "invalid format") || strings.Contains(lowerOut, "unknown key format") {
+			// Older OpenSSH builds (e.g. legacy Windows 10) lack -m PKCS8; fall
+			// back to -m PEM (PKCS#1), which Snowflake and loadPrivateKey accept.
+			_ = os.Remove(privateKeyPath)
+			_ = os.Remove(sshPubPath)
+			fallbackArgs := []string{"-t", "rsa", "-b", "2048", "-m", "PEM", "-f", privateKeyPath, "-N", passphrase}
+			if out2, err3 := exec.Command(tool, fallbackArgs...).CombinedOutput(); err3 != nil {
+				return KeyPairResult{}, fmt.Errorf("ssh-keygen failed: %s", strings.TrimSpace(string(out2)))
+			}
+		} else {
+			return KeyPairResult{}, fmt.Errorf("ssh-keygen failed: %s", strings.TrimSpace(string(out)))
+		}
 	}
 	_ = os.Chmod(privateKeyPath, 0600)
 
 	// Convert the OpenSSH public key to PKCS#8 PEM format for Snowflake.
-	sshPubPath := privateKeyPath + ".pub"
 	pubPEMBytes, err := exec.Command(tool, "-e", "-m", "pkcs8", "-f", sshPubPath).Output()
 	if err != nil {
 		return KeyPairResult{}, fmt.Errorf("ssh-keygen public key export failed: %w", err)
