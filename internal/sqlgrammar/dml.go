@@ -1,5 +1,11 @@
 package sqlgrammar
 
+import (
+	"strings"
+
+	"thaw/internal/sqltok"
+)
+
 // Data Manipulation Language (DML) — grammar-rule stubs for issue #556.
 //
 // Each function corresponds to one Snowflake command reference (see the per-
@@ -25,7 +31,8 @@ func (v *Validator) ParseDelete() bool {
 	)
 }
 
-// ParseInsert validates the Snowflake `INSERT` command.
+// ParseInsert validates the Snowflake `INSERT` command, including conditional
+// `INSERT OVERWRITE ... DELETING WHERE`.
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/insert
 //
 // Syntax:
@@ -35,23 +42,179 @@ func (v *Validator) ParseDelete() bool {
 //	           VALUES ( { <value> | DEFAULT | NULL } [ , ... ] ) [ , ( ... ) ]
 //	         | <query>
 //	       }
+//
+//	INSERT OVERWRITE INTO <target_table> [ AS <target_alias> ]
+//	       [ USING ( <using_query> ) [ AS ] <delta_alias> ]
+//	       DELETING WHERE ( <predicate> )
+//	       [ ( <target_col_name> [ , ... ] ) ]
+//	       {
+//	           VALUES ( { <value> | DEFAULT | NULL } [ , ... ] ) [ , ( ... ) ]
+//	         | <query>
+//	       }
 func (v *Validator) ParseInsert() bool {
-	return v.Sequence(
-		func() bool { return v.MatchWord("INSERT") },
-		func() bool { return v.Optional(func() bool { return v.MatchWord("OVERWRITE") }) },
-		func() bool { return v.MatchWord("INTO") },
-		v.parseIdentPath,
-		// [ ( <target_col_name> [ , ... ] ) ] { VALUES (...) [, (...)] | <query> }.
-		// The body is free-form (a column list, VALUES, a SELECT, or a
-		// parenthesized subquery), so require at least one more token and consume
-		// the rest — handles INSERT INTO t (SELECT …) where the leading paren is
-		// the subquery itself, not a target column list.
-		func() bool {
+	peekWord := func(word string) bool {
+		saved := v.save()
+		ok := v.MatchWord(word)
+		v.restore(saved)
+		return ok
+	}
+	// nonEmptyParens matches a balanced `( ... )` group with at least one token
+	// inside, recording label as expected when empty or unterminated.
+	nonEmptyParens := func(label string) bool {
+		if !v.Match(sqltok.LParen) {
+			return false
+		}
+		if v.AtEnd() || v.Peek().Kind == sqltok.RParen {
+			v.expect(label)
+			return false
+		}
+		depth := 1
+		for depth > 0 {
 			if v.AtEnd() {
-				v.expect("VALUES or query")
+				v.expect(")")
 				return false
 			}
-			return v.consumeRest()
+			switch v.Peek().Kind {
+			case sqltok.LParen:
+				depth++
+			case sqltok.RParen:
+				depth--
+			}
+			v.advance()
+		}
+		return true
+	}
+	// sourceClause matches `{ VALUES ... | SELECT ... | WITH ... | ( <query> ) ... }`.
+	sourceClause := func() bool {
+		return v.Choice(
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.MatchWord("VALUES") },
+					func() bool {
+						if v.AtEnd() {
+							v.expect("(")
+							return false
+						}
+						return v.consumeRest()
+					},
+				)
+			},
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.MatchWord("SELECT") },
+					func() bool {
+						if v.AtEnd() {
+							v.expect("expression")
+							return false
+						}
+						return v.consumeRest()
+					},
+				)
+			},
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.MatchWord("WITH") },
+					func() bool {
+						if v.AtEnd() {
+							v.expect("identifier")
+							return false
+						}
+						return v.consumeRest()
+					},
+				)
+			},
+			// Parenthesized subquery: INSERT INTO t (SELECT 1) [ UNION ... ].
+			// Peek inside '(' so a bare column list with no trailing source
+			// (`INSERT INTO t (a, b)`) is not accepted as a query.
+			func() bool {
+				if v.Peek().Kind != sqltok.LParen {
+					return false
+				}
+				if v.pos+1 < len(v.tokens) {
+					inner := v.tokens[v.pos+1]
+					if inner.Kind == sqltok.LParen ||
+						(inner.Kind.IsIdentLike() &&
+							(strings.EqualFold(inner.Text(v.src), "SELECT") ||
+								strings.EqualFold(inner.Text(v.src), "WITH") ||
+								strings.EqualFold(inner.Text(v.src), "VALUES"))) {
+						return v.Sequence(
+							v.consumeBalancedParens,
+							v.consumeRest,
+						)
+					}
+				}
+				return false
+			},
+		)
+	}
+	// colsAndSource matches `[ ( <target_col_name> [, ...] ) ] { VALUES ... | <query> }`.
+	colsAndSource := func() bool {
+		return v.Choice(
+			func() bool {
+				return v.Sequence(
+					func() bool { return nonEmptyParens("column") },
+					sourceClause,
+				)
+			},
+			sourceClause,
+		)
+	}
+	// conditionalOverwrite matches the INSERT OVERWRITE conditional-overwrite tail:
+	// [ AS <target_alias> ] [ USING ( <using_query> ) [ AS ] <delta_alias> ]
+	// DELETING WHERE ( <predicate> ) [ ( <target_col_name> [, ...] ) ] { VALUES | <query> }.
+	conditionalOverwrite := func() bool {
+		return v.Sequence(
+			func() bool {
+				return v.Optional(func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("AS") },
+						func() bool {
+							if peekWord("USING") || peekWord("DELETING") {
+								v.expect("identifier")
+								return false
+							}
+							return v.parseIdentPathN(1)
+						},
+					)
+				})
+			},
+			func() bool {
+				return v.Optional(func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("USING") },
+						func() bool { return nonEmptyParens("query") },
+						func() bool { return v.Optional(func() bool { return v.MatchWord("AS") }) },
+						func() bool {
+							if peekWord("DELETING") {
+								v.expect("identifier")
+								return false
+							}
+							return v.parseIdentPathN(1)
+						},
+					)
+				})
+			},
+			func() bool { return v.MatchWord("DELETING") },
+			func() bool { return v.MatchWord("WHERE") },
+			func() bool { return nonEmptyParens("predicate") },
+			colsAndSource,
+		)
+	}
+
+	hasOverwrite := false
+	return v.Sequence(
+		func() bool { return v.MatchWord("INSERT") },
+		func() bool {
+			hasOverwrite = v.MatchWord("OVERWRITE")
+			return true
+		},
+		func() bool { return v.MatchWord("INTO") },
+		v.parseIdentPath,
+		func() bool {
+			if hasOverwrite {
+				return v.Choice(conditionalOverwrite, colsAndSource)
+			}
+			return colsAndSource()
 		},
 	)
 }

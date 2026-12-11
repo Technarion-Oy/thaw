@@ -297,6 +297,34 @@ export function getSnowflakeSnippets(monaco: typeof monacoLib): monacoLib.langua
       documentation: "Describe the structure of a database object",
       range: range as any,
     },
+
+    // 3.8. DML Statements
+    {
+      label: "insert_overwrite_deleting_where",
+      kind: monaco.languages.CompletionItemKind.Snippet,
+      insertText: [
+        "INSERT OVERWRITE INTO ${1:target_table} AS ${2:t}",
+        "  DELETING WHERE (${3:t.column = 'value'})",
+        "  SELECT ${4:*}",
+        "  FROM ${5:source_table};",
+      ].join("\n"),
+      insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+      documentation: "Conditional INSERT OVERWRITE replacing only rows matching DELETING WHERE",
+      range: range as any,
+    },
+    {
+      label: "insert_overwrite_using",
+      kind: monaco.languages.CompletionItemKind.Snippet,
+      insertText: [
+        "INSERT OVERWRITE INTO ${1:target_table} AS ${2:t}",
+        "  USING (${3:SELECT id, value FROM source_table}) AS ${4:d}",
+        "  DELETING WHERE (${2:t}.${5:id} IN (SELECT ${5:id} FROM ${4:d}))",
+        "  SELECT * FROM ${4:d};",
+      ].join("\n"),
+      insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+      documentation: "Conditional INSERT OVERWRITE with USING delta query and DELETING WHERE",
+      range: range as any,
+    },
   ];
 }
 
@@ -505,5 +533,13 @@ export const SNIPPET_CATEGORIES: {
       drop: "DROP IF EXISTS ...",
       describe: "DESCRIBE ..."
     } 
+  },
+  {
+    header: "DML Statements",
+    labels: ["insert_overwrite_deleting_where", "insert_overwrite_using"],
+    titles: {
+      insert_overwrite_deleting_where: "INSERT OVERWRITE ... DELETING WHERE",
+      insert_overwrite_using: "INSERT OVERWRITE ... USING ... DELETING WHERE",
+    },
   },
 ];

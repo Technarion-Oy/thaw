@@ -1702,3 +1702,23 @@ $proc$;`
 	refs := parseSQLReferences(body, "DB", "SC")
 	assertContainsRef(t, refs, sqlRef{db: "DB", schema: "SC", name: "TAGGED_SOURCE"})
 }
+
+// TestParseSQLReferences_InsertOverwriteDeletingWhere verifies that a delta
+// alias introduced by `INSERT OVERWRITE INTO ... USING (...) [AS] d` is
+// treated as a local alias and never emitted as a phantom table dependency,
+// while both the target table and the USING source table are extracted (#1070).
+func TestParseSQLReferences_InsertOverwriteDeletingWhere(t *testing.T) {
+	sql := `INSERT OVERWRITE INTO db.sc.target_tbl AS tgt
+USING (SELECT id, val FROM db.sc.staging_tbl) AS d
+DELETING WHERE (tgt.id IN (SELECT id FROM d))
+SELECT id, val FROM d;`
+
+	refs := parseSQLReferences(sql, "DB", "SC")
+	assertContainsRef(t, refs, sqlRef{db: "db", schema: "sc", name: "target_tbl"})
+	assertContainsRef(t, refs, sqlRef{db: "db", schema: "sc", name: "staging_tbl"})
+	for _, r := range refs {
+		if strings.EqualFold(r.name, "d") {
+			t.Errorf("USING delta alias 'd' must not appear as a table reference: %+v", refs)
+		}
+	}
+}
