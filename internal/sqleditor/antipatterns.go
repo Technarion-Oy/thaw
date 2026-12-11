@@ -86,7 +86,7 @@ func ValidateAntiPatterns(sql string, stmtRanges []StatementRange) []DiagMarker 
 			markers = append(markers, validateTimeTravelClauses(stripped, r)...)
 		}
 
-		// ── INSERT ALL / FIRST / OVERWRITE ────────────────────────────────
+		// ── INSERT ALL / FIRST / OVERWRITE / INTO ─────────────────────────
 		// Gated on the literal leading INSERT: the multi-table validators index
 		// from sig[0]=INSERT, so the (non-standard) WITH-prefixed form is out of
 		// scope. stmtKind confirms the classification; firstTok pins sig[0].
@@ -103,6 +103,10 @@ func ValidateAntiPatterns(sql string, stmtRanges []StatementRange) []DiagMarker 
 				markers = append(markers, validateInsertFirst(stripped, r)...)
 			case "OVERWRITE":
 				markers = append(markers, validateInsertOverwrite(stripped, r)...)
+			case "INTO":
+				if present["DELETING"] {
+					markers = append(markers, validateInsertIntoNoDeletingWhere(stripped, r)...)
+				}
 			}
 		}
 
@@ -1152,7 +1156,7 @@ func validateInsertMultiTable(keyword string, stripped string, r StatementRange)
 		scanEnd = trailingSelectIdx
 	}
 	var whenIdxs []int
-	hasElse, hasInto := false, false
+	hasElse, hasInto, hasDeleting := false, false, false
 	depth = 0
 	for i := 0; i < scanEnd; i++ {
 		switch sig[i].Kind {
@@ -1173,8 +1177,14 @@ func validateInsertMultiTable(keyword string, stripped string, r StatementRange)
 				hasElse = true
 			case "INTO":
 				hasInto = true
+			case "DELETING":
+				hasDeleting = true
 			}
 		}
+	}
+	if hasDeleting {
+		markers = append(markers, diagMarkerSpan(r,
+			"DELETING WHERE is not supported with multi-table INSERT. Use single-target INSERT OVERWRITE INTO."))
 	}
 	hasWhen := len(whenIdxs) > 0
 
@@ -1216,10 +1226,52 @@ func validateInsertMultiTable(keyword string, stripped string, r StatementRange)
 	return markers
 }
 
-// validateInsertOverwrite validates INSERT OVERWRITE INTO statements.
+// validateInsertIntoNoDeletingWhere flags DELETING WHERE on a plain INSERT INTO
+// (without OVERWRITE): Snowflake only supports DELETING WHERE on single-target
+// INSERT OVERWRITE INTO statements (issue #1070).
+func validateInsertIntoNoDeletingWhere(stripped string, r StatementRange) []DiagMarker {
+	sig := sigTokens(stripped)
+	// Walk past `INSERT INTO <target>` and any optional `[AS <alias>]` / `USING (...)`
+	// at depth 0 before checking for top-level DELETING.
+	i := 2
+	if i < len(sig) && isIdent(sig[i]) {
+		_, i = readIdentPath(sig, stripped, i)
+	}
+	depth := 0
+	for ; i < len(sig); i++ {
+		switch sig[i].Kind {
+		case sqltok.LParen:
+			depth++
+		case sqltok.RParen:
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth != 0 {
+				continue
+			}
+			u := tokUpper(sig[i], stripped)
+			if u == "SELECT" || u == "VALUES" || u == "WITH" {
+				return nil
+			}
+			if u == "DELETING" {
+				return []DiagMarker{diagMarkerSpan(r,
+					"DELETING WHERE is only supported with INSERT OVERWRITE INTO. Add OVERWRITE after INSERT.")}
+			}
+		}
+	}
+	return nil
+}
+
+// validateInsertOverwrite validates INSERT OVERWRITE INTO statements, including
+// conditional overwrite (`AS <target_alias>`, `USING (<query>) [AS] <delta_alias>`,
+// `DELETING WHERE (<predicate>)`).
 // Rules:
 //   - INTO is required after OVERWRITE (bare INSERT OVERWRITE <table> is invalid)
-//   - A source SELECT or VALUES is required
+//   - DELETING must be followed by WHERE (<non-empty predicate>)
+//   - USING and AS <target_alias> require DELETING WHERE
+//   - A source SELECT, VALUES, WITH, or parenthesized query is required AFTER
+//     any conditional-overwrite clauses and optional column list
 func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 	var markers []DiagMarker
 
@@ -1230,7 +1282,6 @@ func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 
 	// If this is actually INSERT OVERWRITE ALL or INSERT OVERWRITE FIRST,
 	// those are handled by validateInsertAll/validateInsertFirst.
-	// Check: INSERT [OVERWRITE] ALL/FIRST
 	idx := 1 // start after INSERT
 	if tokUpper(sig[idx], stripped) == "OVERWRITE" {
 		idx++
@@ -1238,7 +1289,7 @@ func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 	if idx < len(sig) {
 		kw := tokUpper(sig[idx], stripped)
 		if kw == "ALL" || kw == "FIRST" {
-			return nil
+			return validateInsertMultiTable(kw, stripped, r)
 		}
 	}
 
@@ -1250,27 +1301,108 @@ func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 		return markers
 	}
 
-	// Check for a source: SELECT or VALUES must appear after the table name
-	// and optional column list.
+	// Advance past `<target_table>`.
 	i := 3 // after INTO
 	if i < len(sig) && isIdent(sig[i]) {
 		_, i = readIdentPath(sig, stripped, i)
 	}
-	// Skip optional column list (parenthesized).
+
+	// Optional `AS <target_alias>` (conditional overwrite only).
+	hasTargetAlias := false
+	if i < len(sig) && tokUpper(sig[i], stripped) == "AS" {
+		hasTargetAlias = true
+		i++
+		if i < len(sig) && isIdent(sig[i]) && tokUpper(sig[i], stripped) != "USING" && tokUpper(sig[i], stripped) != "DELETING" {
+			i++
+		}
+	}
+
+	// Optional `USING ( <using_query> ) [ AS ] <delta_alias>` (conditional overwrite only).
+	hasUsing := false
+	if i < len(sig) && tokUpper(sig[i], stripped) == "USING" {
+		hasUsing = true
+		i++
+		if i < len(sig) && sig[i].Kind == sqltok.LParen {
+			if _, closeIdx, ok := parenInnerRange(sig, i); ok {
+				i = closeIdx + 1
+			} else {
+				i = len(sig)
+			}
+		}
+		if i < len(sig) && tokUpper(sig[i], stripped) == "AS" {
+			i++
+		}
+		if i < len(sig) && isIdent(sig[i]) {
+			u := tokUpper(sig[i], stripped)
+			if u != "DELETING" && u != "WHERE" && u != "SELECT" && u != "VALUES" && u != "WITH" {
+				i++
+			}
+		}
+	}
+
+	// Optional `DELETING WHERE ( <predicate> )`.
+	hasDeleting := false
+	if i < len(sig) && tokUpper(sig[i], stripped) == "DELETING" {
+		hasDeleting = true
+		i++
+		if i >= len(sig) || tokUpper(sig[i], stripped) != "WHERE" {
+			markers = append(markers, diagMarkerSpan(r,
+				"DELETING must be followed by WHERE (<predicate>)."))
+			return markers
+		}
+		i++ // past WHERE
+		if i >= len(sig) || sig[i].Kind != sqltok.LParen {
+			markers = append(markers, diagMarkerSpan(r,
+				"DELETING WHERE requires a parenthesized predicate. Use DELETING WHERE (<predicate>)."))
+			return markers
+		}
+		innerStart, closeIdx, ok := parenInnerRange(sig, i)
+		if !ok {
+			return markers // Unbalanced — ValidateSyntax already flags it.
+		}
+		if innerStart == closeIdx {
+			markers = append(markers, diagMarkerSpan(r,
+				"DELETING WHERE predicate must not be empty."))
+		}
+		i = closeIdx + 1
+	}
+
+	if hasUsing && !hasDeleting {
+		markers = append(markers, diagMarkerSpan(r,
+			"USING clause in INSERT OVERWRITE requires DELETING WHERE (<predicate>)."))
+	} else if hasTargetAlias && !hasDeleting {
+		markers = append(markers, diagMarkerSpan(r,
+			"Target table alias (AS <alias>) in INSERT OVERWRITE requires DELETING WHERE (<predicate>)."))
+	}
+
+	// Skip optional column list `( <col1>, ... )` — but NOT a parenthesized
+	// source subquery `(SELECT ...)` / `(WITH ...)` / `(VALUES ...)`.
 	if i < len(sig) && sig[i].Kind == sqltok.LParen {
-		if _, closeIdx, ok := parenInnerRange(sig, i); ok {
-			i = closeIdx + 1
+		if innerStart, closeIdx, ok := parenInnerRange(sig, i); ok {
+			isSubq := innerStart < closeIdx && (sig[innerStart].Kind == sqltok.LParen ||
+				kwAtAny(sig, stripped, innerStart, "SELECT", "WITH", "VALUES") != "")
+			if !isSubq {
+				i = closeIdx + 1
+			}
 		} else {
 			i = len(sig)
 		}
 	}
 
+	// Check for the mandatory insertion source (SELECT, VALUES, WITH, or parenthesized query)
+	// strictly AFTER any conditional-overwrite clauses and column list.
 	hasSource := false
-	for ; i < len(sig); i++ {
+	if i < len(sig) {
 		u := tokUpper(sig[i], stripped)
-		if u == "SELECT" || u == "VALUES" {
+		if u == "SELECT" || u == "VALUES" || u == "WITH" {
 			hasSource = true
-			break
+		} else if sig[i].Kind == sqltok.LParen {
+			if innerStart, closeIdx, ok := parenInnerRange(sig, i); ok && innerStart < closeIdx {
+				if sig[innerStart].Kind == sqltok.LParen ||
+					kwAtAny(sig, stripped, innerStart, "SELECT", "WITH", "VALUES") != "" {
+					hasSource = true
+				}
+			}
 		}
 	}
 	if !hasSource {

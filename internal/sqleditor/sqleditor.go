@@ -325,7 +325,9 @@ var joinStopKW = map[string]bool{
 	// alias scan swallows USING (giving the target a bogus "USING" alias) and
 	// skips past it, so the source table `s` is never extracted and later
 	// `s.col` references are wrongly flagged as unknown columns.
-	"USING": true, "WHEN": true,
+	// INSERT OVERWRITE: `INSERT OVERWRITE INTO t DELETING WHERE (...) VALUES (...)`
+	// — DELETING and VALUES must not be captured as implicit table aliases.
+	"USING": true, "WHEN": true, "DELETING": true, "VALUES": true,
 }
 
 func isWordChar(c rune) bool {
@@ -1632,6 +1634,14 @@ func ParseJoinTables(sql string) []JoinTableRef {
 			if j := i + 1; j < len(toks) && strings.EqualFold(toks[j].Text(sql), "INTO") {
 				tableAt = j + 1 // MERGE INTO <target>
 			}
+		case "INSERT":
+			j := i + 1
+			if j < len(toks) && strings.EqualFold(toks[j].Text(sql), "OVERWRITE") {
+				j++
+			}
+			if j < len(toks) && strings.EqualFold(toks[j].Text(sql), "INTO") {
+				tableAt = j + 1 // INSERT [OVERWRITE] INTO <target>
+			}
 		case "USE":
 			i = parseUseRef(toks, sql, i+1, &result)
 			continue
@@ -2624,9 +2634,19 @@ func extractCTEProjections(stripped string, globalRegistry map[string][]ColInfo)
 	// later CTEs can reference earlier ones. It also descends into nested WITH
 	// clauses; we skip those (cursor guard) to keep this the top-level
 	// WITH-clause scope the projection registry has always tracked.
+	// Conditional INSERT OVERWRITE ... USING (<query>) [AS] <delta_alias>
+	// clauses are projected through the exact same pipeline (issue #1070).
 	sig := sqltok.SignificantTokens(stripped)
+	defs := sqlgrammar.CollectCTEDefs(stripped, sig)
+	usingDefs := sqlgrammar.CollectInsertUsingDefs(stripped, sig)
+	if len(usingDefs) > 0 {
+		defs = append(defs, usingDefs...)
+		sort.SliceStable(defs, func(i, j int) bool {
+			return defs[i].BodyStart < defs[j].BodyStart
+		})
+	}
 	cursor := 0
-	for _, def := range sqlgrammar.CollectCTEDefs(stripped, sig) {
+	for _, def := range defs {
 		if def.BodyStart < cursor {
 			continue // nested inside an already-processed body
 		}
@@ -2872,9 +2892,10 @@ func ValidateSemantics(sql string, resolvedRefs []ResolvedRef, colEntries []ColE
 			applyAlterAddToLocalCache(aPath, aCols, localColCache, true)
 		}
 
-		// 2. CTE projections in this statement
+		// 2. CTE and INSERT OVERWRITE ... USING (...) delta-alias projections in this statement
 		var cteProjMap map[string][]ColInfo
-		if strings.Contains(strings.ToUpper(stripped), "WITH") {
+		upperStripped := strings.ToUpper(stripped)
+		if strings.Contains(upperStripped, "WITH") || strings.Contains(upperStripped, "USING") {
 			cteProjMap = extractCTEProjections(stripped, tableOnlyScope(localColCache, use))
 		}
 
@@ -2924,7 +2945,7 @@ func ValidateSemantics(sql string, resolvedRefs []ResolvedRef, colEntries []ColE
 			ctx.colInfoCache[k] = v
 		}
 
-		// Add CTEs
+		// Add CTEs (and INSERT OVERWRITE ... USING delta aliases)
 		for cteNameU, cols := range cteProjMap {
 			cacheKey := "__cte__\x00\x00" + cteNameU
 			ctx.colInfoCache[cacheKey] = cols
@@ -2937,6 +2958,17 @@ func ValidateSemantics(sql string, resolvedRefs []ResolvedRef, colEntries []ColE
 		// false positives on column references from those unknown tables.
 		hasUnknownTable := false
 		hasValuesSource := false
+		// Any INSERT OVERWRITE ... USING (<query>) [AS] <delta_alias> whose
+		// projection could not be derived (e.g. SELECT * over a non-script table)
+		// must still register as an unknown relation alias so neither the alias
+		// itself nor `d.col` triggers false positives (issue #1070).
+		for _, uName := range sqlgrammar.CollectInsertUsingAliases(stripped, strippedSig) {
+			nameU := strings.ToUpper(normIdent(uName, true))
+			if _, known := ctx.aliasMap[nameU]; !known {
+				ctx.aliasMap[nameU] = "__unknown__"
+				hasUnknownTable = true
+			}
+		}
 		for _, ta := range findFromJoinWithAlias(strippedSig, stripped) {
 			parts := extractIdentParts(ta.tablePath, true)
 			if len(parts) == 0 {
@@ -3586,9 +3618,11 @@ func GetAutocompleteContext(sql string, cursorOffset int) AutocompleteContext {
 // extractCTEProjections machinery with an empty global registry.
 func getCTEColumnsAtCursor(stmtText string) []CTEColumnEntry {
 	// FirstToken skips leading comments and matches whole tokens, so a leading
-	// comment does not hide the WITH and an identifier like WITHDRAWALS does
-	// not look like one.
-	if sqltok.FirstToken(stmtText) != "WITH" {
+	// comment does not hide WITH/INSERT and an identifier like WITHDRAWALS does
+	// not look like one. INSERT is included for conditional INSERT OVERWRITE
+	// USING (...) [AS] <delta_alias> (issue #1070).
+	first := sqltok.FirstToken(stmtText)
+	if first != "WITH" && first != "INSERT" {
 		return nil
 	}
 	stripped := stripCommentsSQL(stmtText)

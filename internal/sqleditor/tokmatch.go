@@ -764,14 +764,19 @@ func findDynAsSelect(sig []sqltok.Token, sql string) int {
 }
 
 // findCTENames returns the normalised set of CTE alias names declared by any
-// WITH clause in sig. Scanning is delegated to the shared
-// sqlgrammar.CollectCTENames (issue #559), which walks WITH lists structurally
-// — so WITH RECURSIVE, CTE column lists, nested WITH clauses, and an
+// WITH clause in sig, plus any <delta_alias> declared by conditional
+// INSERT OVERWRITE ... USING (...) [AS] <delta_alias> (issue #1070).
+// Scanning is delegated to the shared sqlgrammar.CollectCTENames /
+// CollectInsertUsingAliases scanners (issue #559), which walk structurally —
+// so WITH RECURSIVE, CTE column lists, nested WITH clauses, and an
 // unterminated body mid-typing are all handled, while non-CTE `x AS (…)`
 // shapes (computed columns, MATCH_RECOGNIZE DEFINE) are no longer collected.
 func findCTENames(sig []sqltok.Token, sql string, ic bool) map[string]struct{} {
 	names := make(map[string]struct{})
 	for _, n := range sqlgrammar.CollectCTENames(sql, sig) {
+		names[normIdent(n, ic)] = struct{}{}
+	}
+	for _, n := range sqlgrammar.CollectInsertUsingAliases(sql, sig) {
 		names[normIdent(n, ic)] = struct{}{}
 	}
 	return names
@@ -875,15 +880,25 @@ func matchCreateTableGuard(sig []sqltok.Token, sql string) bool {
 	return kwAt(sig, sql, i, "TABLE")
 }
 
-// matchInsertColList matches INSERT [OVERWRITE] INTO <ident_path> (<col_list>)
-// and returns the raw table path and column list text.
+// matchInsertColList matches
+//
+//	INSERT [OVERWRITE] INTO <ident_path>
+//	  [AS <target_alias>]
+//	  [USING (<using_query>) [AS] <delta_alias>]
+//	  [DELETING WHERE (<predicate>)]
+//	  (<col_list>)
+//
+// and returns the raw table path and column list text. A parenthesized source
+// query `(SELECT ...)` / `(WITH ...)` / `(VALUES ...)` is not matched as a
+// column list.
 func matchInsertColList(sig []sqltok.Token, sql string) (tablePath, colListRaw string, ok bool) {
 	i := 0
 	if !kwAt(sig, sql, i, "INSERT") {
 		return
 	}
 	i++
-	if kwAt(sig, sql, i, "OVERWRITE") {
+	hasOverwrite := kwAt(sig, sql, i, "OVERWRITE")
+	if hasOverwrite {
 		i++
 	}
 	if !kwAt(sig, sql, i, "INTO") {
@@ -894,26 +909,44 @@ func matchInsertColList(sig []sqltok.Token, sql string) (tablePath, colListRaw s
 	if tablePath == "" {
 		return
 	}
-	if i >= len(sig) || sig[i].Kind != sqltok.LParen {
-		return
-	}
-	// Find the matching ')' and extract the column list text.
-	parenStart := sig[i].Start
-	depth := 0
-	for j := i; j < len(sig); j++ {
-		switch sig[j].Kind {
-		case sqltok.LParen:
-			depth++
-		case sqltok.RParen:
-			depth--
-			if depth == 0 {
-				// Column list is between the parens (exclusive)
-				colListRaw = sql[parenStart+1 : sig[j].Start]
-				ok = true
-				return
+	if hasOverwrite {
+		// Skip optional `AS <target_alias>`.
+		if kwAt(sig, sql, i, "AS") && i+1 < len(sig) && isIdent(sig[i+1]) {
+			i += 2
+		}
+		// Skip optional `USING ( <using_query> ) [ AS ] <delta_alias>`.
+		if kwAt(sig, sql, i, "USING") && i+1 < len(sig) && sig[i+1].Kind == sqltok.LParen {
+			if _, closeIdx, matched := parenInnerRange(sig, i+1); matched {
+				i = closeIdx + 1
+				if kwAt(sig, sql, i, "AS") {
+					i++
+				}
+				if i < len(sig) && isIdent(sig[i]) && kwAtAny(sig, sql, i, "DELETING", "WHERE", "SELECT", "VALUES", "WITH") == "" {
+					i++
+				}
+			}
+		}
+		// Skip optional `DELETING WHERE ( <predicate> )`.
+		if kwAt(sig, sql, i, "DELETING") && kwAt(sig, sql, i+1, "WHERE") && i+2 < len(sig) && sig[i+2].Kind == sqltok.LParen {
+			if _, closeIdx, matched := parenInnerRange(sig, i+2); matched {
+				i = closeIdx + 1
 			}
 		}
 	}
+	if i >= len(sig) || sig[i].Kind != sqltok.LParen {
+		return
+	}
+	// Do not misread a parenthesized source query `(SELECT ...)` as a column list.
+	innerStart, closeIdx, matched := parenInnerRange(sig, i)
+	if !matched {
+		return
+	}
+	if innerStart < closeIdx && (sig[innerStart].Kind == sqltok.LParen ||
+		kwAtAny(sig, sql, innerStart, "SELECT", "WITH", "VALUES") != "") {
+		return
+	}
+	colListRaw = sql[sig[i].Start+1 : sig[closeIdx].Start]
+	ok = true
 	return
 }
 
@@ -1136,6 +1169,10 @@ func scanFromSources(sig []sqltok.Token, sql string, singleKW map[string]bool, t
 		} else if i+1 < len(sig) && slices.Contains(twoPartKW[u], tokUpper(sig[i+1], sql)) {
 			matched = true
 			i += 2
+		} else if u == "INSERT" && i+2 < len(sig) && tokUpper(sig[i+1], sql) == "OVERWRITE" &&
+			slices.Contains(twoPartKW["INSERT"], tokUpper(sig[i+2], sql)) {
+			matched = true
+			i += 3
 		}
 		if !matched {
 			continue
