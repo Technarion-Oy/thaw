@@ -109,11 +109,11 @@ The Thaw application icon was generated with AppLaunchFlow (https://applaunchflo
 | `github.com/zeebo/xxh3` | v1.1.0 | BSD-2-Clause |
 | `go.opentelemetry.io/otel` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/trace` | v1.47.0 | Apache-2.0 |
-| `golang.org/x/crypto` | v0.59.0 | BSD-3-Clause |
+| `golang.org/x/crypto` | v0.60.0 | BSD-3-Clause |
 | `golang.org/x/exp` | v0.0.0-20260410095643-746e56fc9e2f | BSD-3-Clause |
 | `golang.org/x/image` | v0.45.0 | BSD-3-Clause |
 | `golang.org/x/mod` | v0.43.0 | BSD-3-Clause |
-| `golang.org/x/net` | v0.62.0 | BSD-3-Clause |
+| `golang.org/x/net` | v0.64.0 | BSD-3-Clause |
 | `golang.org/x/oauth2` | v0.35.0 | BSD-3-Clause |
 | `golang.org/x/sync` | v0.25.0 | BSD-3-Clause |
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause |
@@ -8638,7 +8638,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### golang.org/x/crypto
 
-- **Version:** v0.59.0
+- **Version:** v0.60.0
 - **License:** BSD-3-Clause
 
 ```
@@ -8778,7 +8778,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### golang.org/x/net
 
-- **Version:** v0.62.0
+- **Version:** v0.64.0
 - **License:** BSD-3-Clause
 
 ```
