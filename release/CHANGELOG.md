@@ -1,3 +1,61 @@
+# [0.12.0](https://github.com/Technarion-Oy/thaw/compare/v0.11.2...v0.12.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* generate PKCS#8/PBES2 RSA keys, expand ~ paths, and improve key loader errors ([#1091](https://github.com/Technarion-Oy/thaw/issues/1091)) ([a075683](https://github.com/Technarion-Oy/thaw/commit/a075683aa6c923cbd870cd2ce1caea8fe2259a8c)), closes [#1088](https://github.com/Technarion-Oy/thaw/issues/1088)
+* preserve Windows path separator and confirm overwrite on key-pair generation ([#1090](https://github.com/Technarion-Oy/thaw/issues/1090)) ([dc35916](https://github.com/Technarion-Oy/thaw/commit/dc35916057c0595812411a13e95f914f6b50b8e8)), closes [#1086](https://github.com/Technarion-Oy/thaw/issues/1086)
+* Update dependency terser to v5.51.3 [SECURITY] ([#1075](https://github.com/Technarion-Oy/thaw/issues/1075)) ([8d4ffd4](https://github.com/Technarion-Oy/thaw/commit/8d4ffd4514a3c8a2ab2cb9e847877c6e3f3e81a8))
+
+
+### Features
+
+* test connection and save profile from Connect dialog ([#1089](https://github.com/Technarion-Oy/thaw/issues/1089)) ([670cc54](https://github.com/Technarion-Oy/thaw/commit/670cc54176a7ebc6634bfacc9e49832389ae5b7c)), closes [#1087](https://github.com/Technarion-Oy/thaw/issues/1087)
+
+## [0.11.2](https://github.com/Technarion-Oy/thaw/compare/v0.11.1...v0.11.2) (2026-12-04)
+
+
+### Performance Improvements
+
+* eliminate editor drag-selection and hover lag ([#1081](https://github.com/Technarion-Oy/thaw/issues/1081)) ([848b22e](https://github.com/Technarion-Oy/thaw/commit/848b22e76c01fd204be2697b9e71c204944bfc9f))
+
+## [0.11.1](https://github.com/Technarion-Oy/thaw/compare/v0.11.0...v0.11.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* restore missing Windows go.sum entries and CI cross-compile check ([#1079](https://github.com/Technarion-Oy/thaw/issues/1079)) ([5608df4](https://github.com/Technarion-Oy/thaw/commit/5608df42f023ece5d169e45f67e5c1199ec3f788)), closes [#1073](https://github.com/Technarion-Oy/thaw/issues/1073)
+
+# [0.11.0](https://github.com/Technarion-Oy/thaw/compare/v0.10.1...v0.11.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* cap asset request concurrency to fix blank wails dev window ([#1056](https://github.com/Technarion-Oy/thaw/issues/1056)) ([3498680](https://github.com/Technarion-Oy/thaw/commit/34986803b2e6e51ec39b4e41168e5ff1818554e1))
+
+
+### Features
+
+* add in-app self-update via Wails v3 updater ([#1078](https://github.com/Technarion-Oy/thaw/issues/1078)) ([061fa72](https://github.com/Technarion-Oy/thaw/commit/061fa729eaea653356c5d8ab57483a3dcf954080)), closes [#1050](https://github.com/Technarion-Oy/thaw/issues/1050) [#845](https://github.com/Technarion-Oy/thaw/issues/845) [#463](https://github.com/Technarion-Oy/thaw/issues/463)
+* add Linux AppImage, deb, rpm packages and arm64 builds ([#1069](https://github.com/Technarion-Oy/thaw/issues/1069)) ([bbd45bb](https://github.com/Technarion-Oy/thaw/commit/bbd45bb88e444051d47f74e72a4622461c05cae8)), closes [#1052](https://github.com/Technarion-Oy/thaw/issues/1052)
+* add multi-window manager and in-process folder windows ([#1065](https://github.com/Technarion-Oy/thaw/issues/1065)) ([1b5a5e9](https://github.com/Technarion-Oy/thaw/commit/1b5a5e9ec4bf7fbf85ccbef39404146903716a58)), closes [#1047](https://github.com/Technarion-Oy/thaw/issues/1047)
+* add native desktop notifications and macOS dock badge ([#1073](https://github.com/Technarion-Oy/thaw/issues/1073)) ([03ca9bb](https://github.com/Technarion-Oy/thaw/commit/03ca9bb4f947d1a8e4226ce8d806f1a5b904b173)), closes [#845](https://github.com/Technarion-Oy/thaw/issues/845) [#1048](https://github.com/Technarion-Oy/thaw/issues/1048)
+* add opt-in system tray icon with quick actions ([#1074](https://github.com/Technarion-Oy/thaw/issues/1074)) ([646329f](https://github.com/Technarion-Oy/thaw/commit/646329f8043e547b7f8af0ce969798c74b4a868d)), closes [#1049](https://github.com/Technarion-Oy/thaw/issues/1049)
+* add single-instance handling and SQL file associations ([#1071](https://github.com/Technarion-Oy/thaw/issues/1071)) ([ceb337c](https://github.com/Technarion-Oy/thaw/commit/ceb337ccb8276d86026fe3c38ef2e5a186bed599)), closes [#1050](https://github.com/Technarion-Oy/thaw/issues/1050)
+* add thaw:// deep links for objects and query history ([#1072](https://github.com/Technarion-Oy/thaw/issues/1072)) ([4b37299](https://github.com/Technarion-Oy/thaw/commit/4b37299feb1f111b33b35246351c5073c2a6f6a4)), closes [#1050](https://github.com/Technarion-Oy/thaw/issues/1050)
+* migrate desktop runtime and build pipeline to Wails v3 ([#1059](https://github.com/Technarion-Oy/thaw/issues/1059)) ([0b804bd](https://github.com/Technarion-Oy/thaw/commit/0b804bdcb058f8a0b5cbb7902a31541dfe6e6d88)), closes [#1058](https://github.com/Technarion-Oy/thaw/issues/1058) [#23](https://github.com/Technarion-Oy/thaw/issues/23) [#820](https://github.com/Technarion-Oy/thaw/issues/820)
+* support detaching tabs, results, ER diagrams, and notebooks ([#1066](https://github.com/Technarion-Oy/thaw/issues/1066)) ([ecd49a0](https://github.com/Technarion-Oy/thaw/commit/ecd49a01686e9ca41b92bb4641212c39efa350b6)), closes [#1047](https://github.com/Technarion-Oy/thaw/issues/1047)
+
+## [0.10.1](https://github.com/Technarion-Oy/thaw/compare/v0.10.0...v0.10.1) (2026-11-22)
+
+
+### Bug Fixes
+
+* Install gcc explicitly for race-enabled unit tests ([#1028](https://github.com/Technarion-Oy/thaw/issues/1028)) ([0166836](https://github.com/Technarion-Oy/thaw/commit/0166836c53dbdeaf520eb28a2145586b8ec99922)), closes [#1027](https://github.com/Technarion-Oy/thaw/issues/1027)
+* Update go toolchain directive to v1.26.11 [SECURITY] ([#1025](https://github.com/Technarion-Oy/thaw/issues/1025)) ([f2a58fd](https://github.com/Technarion-Oy/thaw/commit/f2a58fda0cf7a854d3ee8c28fa9df1f42756b8ec))
+* Update module go.opentelemetry.io/otel/trace to v1.47.0 [SECURITY] ([#1027](https://github.com/Technarion-Oy/thaw/issues/1027)) ([a169cef](https://github.com/Technarion-Oy/thaw/commit/a169cef3ab0f3ff79520b0034318f69d))
+* Update module golang.org/x/crypto to v0.59.0 [SECURITY] ([#1026](https://github.com/Technarion-Oy/thaw/issues/1026)) ([e161ff3](https://github.com/Technarion-Oy/thaw/commit/e161ff3a86899707029f06177b36e53a61302b10))
+
 # [0.10.0](https://github.com/Technarion-Oy/thaw/compare/v0.9.3...v0.10.0) (2026-11-08)
 
 

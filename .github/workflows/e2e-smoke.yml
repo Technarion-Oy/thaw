@@ -15,6 +15,11 @@ on:
       - "Taskfile.yml"
       - "build/**"
       - "e2e/**"
+      - "package.json"
+      - "package-lock.json"
+      - "release/**"
+      - "scripts/update-version.js"
+      - "scripts/verify-semantic-release-config.mjs"
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/build.yml"
       - ".github/workflows/manual-release.yml"
@@ -28,6 +33,11 @@ on:
       - "Taskfile.yml"
       - "build/**"
       - "e2e/**"
+      - "package.json"
+      - "package-lock.json"
+      - "release/**"
+      - "scripts/update-version.js"
+      - "scripts/verify-semantic-release-config.mjs"
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/build.yml"
       - ".github/workflows/manual-release.yml"
@@ -86,10 +96,19 @@ jobs:
         run: go mod download
 
       # Verify release/signing workflows never pass Wails's `mcp` app-control
-      # tag, `production,mcp` fails at compile time, and `e2e/` stays decoupled
-      # from Thaw's Snowflake `internal/mcp/` server.
+      # tag, `production,mcp` fails at compile time, `e2e/` stays decoupled
+      # from Thaw's Snowflake `internal/mcp/` server, and semantic-release
+      # resolves ./release/release.config.js with the expected plugins.
+      - name: Verify semantic-release config resolution
+        run: |
+          npm ci --ignore-scripts
+          node scripts/verify-semantic-release-config.mjs
+
       - name: Run release-tag and isolation guards
         run: go test -race -v -count=1 ./e2e/...
+
+      - name: Clean up root semantic-release node_modules
+        run: rm -rf node_modules
 
       # Build the real React/TypeScript frontend bundle embedded via main.go.
       # THAW_FAST_BUILD skips slow minification/obfuscation passes (this is a

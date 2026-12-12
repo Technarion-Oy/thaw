@@ -53,6 +53,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Fail before creating any tag or GitHub Release if semantic-release
+      # silently drops ./release/release.config.js plugins (e.g. semantic-release#4351).
+      - name: Verify semantic-release config resolution
+        run: node scripts/verify-semantic-release-config.mjs
+
       - name: Run semantic-release
         run: npx semantic-release --extends ./release/release.config.js ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
@@ -62,11 +67,22 @@ jobs:
       - name: Check if new release was created
         id: check-version
         run: |
+          set -euo pipefail
           NEW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo '')
           if [ "$NEW_TAG" != "${{ steps.pre-release.outputs.old_tag }}" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            NEW_VERSION="${NEW_TAG#v}"
+            TAG_SUBJECT=$(git log -1 --format=%s "$NEW_TAG")
+            if [[ "$TAG_SUBJECT" != "chore(release): ${NEW_VERSION} "* ]]; then
+              echo "::error::Tag ${NEW_TAG} points to unexpected commit '${TAG_SUBJECT}' instead of 'chore(release): ${NEW_VERSION} [skip ci]' — @semantic-release/git did not create the release commit."
+              exit 1
+            fi
+            if ! git show "${NEW_TAG}:build/config.yml" | grep -Eq "^[[:space:]]+version:[[:space:]]*[\"']${NEW_VERSION}[\"']$"; then
+              echo "::error::${NEW_TAG}:build/config.yml does not contain info.version=${NEW_VERSION} — scripts/update-version.js did not run."
+              exit 1
+            fi
             echo "published=true" >> $GITHUB_OUTPUT
             # Strip the 'v' prefix for the binaries (v1.2.3 -> 1.2.3)
-            echo "version=${NEW_TAG#v}" >> $GITHUB_OUTPUT 
+            echo "version=${NEW_VERSION}" >> $GITHUB_OUTPUT
           else
             echo "published=false" >> $GITHUB_OUTPUT
           fi

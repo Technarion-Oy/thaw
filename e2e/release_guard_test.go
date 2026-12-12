@@ -228,3 +228,155 @@ func TestE2ENoOverlapWithSnowflakeMCP(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseSemanticReleaseConfigAndVersionScript guards the semantic-release
+// pipeline against regressions like semantic-release#4351 (where default
+// plugins silently overrode ./release/release.config.js and skipped release
+// commits, CHANGELOG updates, and scripts/update-version.js):
+//   - manual-release.yml runs scripts/verify-semantic-release-config.mjs before
+//     semantic-release and asserts the release commit + updated build/config.yml.
+//   - release/release.config.js keeps the required plugins and non-deprecated
+//     @semantic-release/github options.
+//   - build/config.yml, build/darwin/Info.plist, and build/darwin/Info.dev.plist
+//     agree on the same X.Y.Z version.
+//   - scripts/update-version.js successfully updates a temp copy of all three
+//     versioned files without clobbering build/config.yml's top-level schema version.
+func TestReleaseSemanticReleaseConfigAndVersionScript(t *testing.T) {
+	root := repoRoot(t)
+
+	// 1. manual-release.yml must pre-flight verify config resolution and
+	// post-verify the release commit + version file before running builds.
+	manualData, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "manual-release.yml"))
+	if err != nil {
+		t.Fatalf("reading manual-release.yml: %v", err)
+	}
+	manualWF := stripYAMLComments(string(manualData))
+	for _, want := range []string{
+		"node scripts/verify-semantic-release-config.mjs",
+		"semantic-release --extends ./release/release.config.js",
+		"chore(release): ${NEW_VERSION} ",
+		"git show \"${NEW_TAG}:build/config.yml\"",
+	} {
+		if !strings.Contains(manualWF, want) {
+			t.Errorf(".github/workflows/manual-release.yml missing release guard %q", want)
+		}
+	}
+
+	// 2. release/release.config.js must configure the expected plugins and
+	// avoid deprecated @semantic-release/github boolean options.
+	cfgData, err := os.ReadFile(filepath.Join(root, "release", "release.config.js"))
+	if err != nil {
+		t.Fatalf("reading release/release.config.js: %v", err)
+	}
+	cfgText := string(cfgData)
+	for _, want := range []string{
+		`"@semantic-release/commit-analyzer"`,
+		`"@semantic-release/release-notes-generator"`,
+		`"@semantic-release/changelog"`,
+		`"@semantic-release/exec"`,
+		`"@semantic-release/git"`,
+		`"@semantic-release/github"`,
+		`scripts/update-version.js`,
+		`successCommentCondition: false`,
+		`failCommentCondition: false`,
+	} {
+		if !strings.Contains(cfgText, want) {
+			t.Errorf("release/release.config.js missing %q", want)
+		}
+	}
+	for _, deprecated := range []string{
+		`successComment: false`,
+		`failComment: false`,
+		`failTitle: false`,
+	} {
+		if strings.Contains(cfgText, deprecated) {
+			t.Errorf("release/release.config.js must not use deprecated option %q", deprecated)
+		}
+	}
+
+	// 3. Versioned build files must all carry the same X.Y.Z version.
+	configVersionRe := regexp.MustCompile(`(?m)^[ \t]+version:\s*["'](\d+\.\d+\.\d+)["']$`)
+	bundleVersionRe := regexp.MustCompile(`<key>CFBundleVersion</key>\s*<string>(\d+\.\d+\.\d+)</string>`)
+	shortVersionRe := regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>(\d+\.\d+\.\d+)</string>`)
+
+	extractVersion := func(rel string, re *regexp.Regexp) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("reading %s: %v", rel, err)
+		}
+		m := re.FindSubmatch(raw)
+		if len(m) < 2 {
+			t.Fatalf("%s did not match expected version pattern %s", rel, re.String())
+		}
+		return string(m[1])
+	}
+
+	cfgVer := extractVersion("build/config.yml", configVersionRe)
+	for _, plist := range []string{"build/darwin/Info.plist", "build/darwin/Info.dev.plist"} {
+		if got := extractVersion(plist, bundleVersionRe); got != cfgVer {
+			t.Errorf("%s CFBundleVersion = %q, want %q (matching build/config.yml)", plist, got, cfgVer)
+		}
+		if got := extractVersion(plist, shortVersionRe); got != cfgVer {
+			t.Errorf("%s CFBundleShortVersionString = %q, want %q (matching build/config.yml)", plist, got, cfgVer)
+		}
+	}
+
+	// 4. Smoke-test scripts/update-version.js against an isolated temp copy.
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node binary not found on PATH; skipping scripts/update-version.js smoke test")
+	}
+
+	tmpDir := t.TempDir()
+	copyIntoTmp := func(rel string) {
+		t.Helper()
+		src := filepath.Join(root, rel)
+		dst := filepath.Join(tmpDir, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			t.Fatalf("MkdirAll(%s): %v", dst, err)
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", src, err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			t.Fatalf("WriteFile(%s): %v", dst, err)
+		}
+	}
+	copyIntoTmp("package.json")
+	copyIntoTmp("scripts/update-version.js")
+	copyIntoTmp("build/config.yml")
+	copyIntoTmp("build/darwin/Info.plist")
+	copyIntoTmp("build/darwin/Info.dev.plist")
+
+	cmd := exec.Command(nodeBin, filepath.Join(tmpDir, "scripts", "update-version.js"), "9.8.7")
+	cmd.Dir = tmpDir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("scripts/update-version.js failed: %v\n%s", err, string(out))
+	}
+
+	updatedConfig, err := os.ReadFile(filepath.Join(tmpDir, "build", "config.yml"))
+	if err != nil {
+		t.Fatalf("reading updated build/config.yml: %v", err)
+	}
+	if !strings.Contains(string(updatedConfig), "version: '3'") {
+		t.Errorf("scripts/update-version.js altered top-level Wails schema version in build/config.yml")
+	}
+	if m := configVersionRe.FindSubmatch(updatedConfig); len(m) < 2 || string(m[1]) != "9.8.7" {
+		t.Errorf("updated build/config.yml info.version = %q, want 9.8.7", m)
+	}
+
+	for _, plist := range []string{"build/darwin/Info.plist", "build/darwin/Info.dev.plist"} {
+		raw, err := os.ReadFile(filepath.Join(tmpDir, plist))
+		if err != nil {
+			t.Fatalf("reading updated %s: %v", plist, err)
+		}
+		if m := bundleVersionRe.FindSubmatch(raw); len(m) < 2 || string(m[1]) != "9.8.7" {
+			t.Errorf("updated %s CFBundleVersion = %q, want 9.8.7", plist, m)
+		}
+		if m := shortVersionRe.FindSubmatch(raw); len(m) < 2 || string(m[1]) != "9.8.7" {
+			t.Errorf("updated %s CFBundleShortVersionString = %q, want 9.8.7", plist, m)
+		}
+	}
+}
