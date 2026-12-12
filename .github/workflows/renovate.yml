@@ -150,10 +150,10 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      # Node 24, not the "20" the app builds with: renovate 44 declares
-      # `engines.node ^24.11.0` and logs "Unsupported node environment detected"
-      # on anything older. This is the bot's own runtime, plus the npm that
-      # regenerates package-lock.json (lockfileVersion 3 either way).
+      # Matches the Node 26 toolchain used by the app's build and test jobs
+      # (and satisfies Renovate 44's `engines.node >= 24.11.0`). Renovate uses
+      # the bundled npm 11 via `binarySource: global` so regenerated lockfiles
+      # match what the build jobs run `npm ci` with.
       #
       # No `cache:` input — this job never runs `npm ci` against the repo's own
       # lockfile, and setup-node rejects `cache: false` outright (unlike
@@ -161,21 +161,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26"
-
-      # Node 24 bundles npm 11, but every build job here runs Node 20 / npm 10,
-      # and the two majors resolve nested dependencies differently: for
-      # vitest's `vite: ^6 || ^7 || ^8`, npm 11 nests vite 8 (no esbuild
-      # dependency) while npm 10 nests vite 7 (needs esbuild ^0.27). A lockfile
-      # written by npm 11 then fails `npm ci` on every Node 20 job with
-      # "Missing: esbuild@… from lock file" (PR #899).
-      #
-      # Renovate shells out to whatever npm is on PATH (binarySource: global),
-      # so pinning it here is what makes the lockfiles it writes consumable by
-      # the toolchain the app actually builds with. Keep this in step with the
-      # npm bundled in the `node-version` used by build.yml et al; drop it if
-      # those jobs ever move to Node 24.
-      - name: Pin npm to the project's major
-        run: npm install -g npm@10.9.8
 
       - name: Install Renovate
         run: npm install -g renovate@44.252.7

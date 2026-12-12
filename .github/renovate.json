@@ -34,9 +34,11 @@
     "commitMessagePrefix": "chore:"
   },
   "vulnerabilityAlerts": {
-    "description": "Security fixes bypass the batching/scheduling rules and ship as a released patch.",
+    "description": "Security fixes bypass the batching/scheduling rules and ship as a released patch. They share one group because govulncheck fails on ANY reachable advisory: a toolchain (stdlib) bump and an x/net bump in separate PRs each fail CI on the other half.",
     "enabled": true,
     "labels": ["dependencies", "security"],
+    "groupName": "Go security updates",
+    "groupSlug": "security",
     "commitMessagePrefix": "fix:",
     "schedule": ["at any time"],
     "minimumReleaseAge": null,
