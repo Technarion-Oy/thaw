@@ -29,7 +29,7 @@ const SQL_KW = new Set([
   "COMMIT","CONNECT","CONSTRAINT","COPY","CREATE","CROSS","CURRENT",
   "CURRENT_DATE","CURRENT_ROLE","CURRENT_SCHEMA","CURRENT_TIME",
   "CURRENT_TIMESTAMP","CURRENT_USER","CURRENT_WAREHOUSE","DATABASE",
-  "DEFAULT","DELETE","DESC","DESCRIBE","DISTINCT","DROP","ELSE","END",
+  "DEFAULT","DELETE","DELETING","DESC","DESCRIBE","DISTINCT","DROP","ELSE","END",
   "EXCEPT","EXECUTE","EXISTS","EXPLAIN","EXTRACT","FALSE","FILE","FIRST",
   "FLATTEN","FOLLOWING","FOR","FORCE","FOREIGN","FROM","FULL","FUNCTION",
   "DEFINE","GRANT","GROUP","GROUPING","HAVING","IF","ILIKE","IN","INDEX",
@@ -981,5 +981,17 @@ describe("complex queries", () => {
     const first = await formatSQL(q, p);
     const second = await formatSQL(first, p);
     expect(normalize(second)).toBe(normalize(first));
+  });
+
+  it("formats conditional INSERT OVERWRITE ... DELETING WHERE with keyword casing", async () => {
+    const q = `insert overwrite into target_tbl as t using (select id, region from staging_tbl) as d deleting where (t.id in (select id from d)) select id, region from d`;
+    const out = await formatSQL(q, prefs({ keywordCase: "UPPER", identifierCase: "lower" }));
+    expect(out).toContain("INSERT");
+    expect(out).toContain("OVERWRITE");
+    expect(out).toContain("DELETING");
+    expect(out).toContain("WHERE");
+    expect(out).toContain("USING");
+    expect(out).toContain("target_tbl");
+    expect(out).toContain("staging_tbl");
   });
 });

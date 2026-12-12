@@ -13,6 +13,7 @@ import type * as snowflake from "../../../bindings/thaw/internal/snowflake/model
 import { useInsertMappingStore } from "../../store/insertMappingStore";
 import { useObjectStore } from "../../store/objectStore";
 import { useQueryStore } from "../../store/queryStore";
+import { buildInsertMappingSql, type InsertMappingMode } from "./insertMappingSql";
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -52,6 +53,9 @@ export default function InsertMappingModal() {
   const [allSourceCols, setAllSourceCols] = useState<(snowflake.ColumnInfo[] | undefined)[]>([]);
   const [allMappings, setAllMappings]     = useState<(Record<string, ColumnMapping> | undefined)[]>([]);
   const [unionAll, setUnionAll]           = useState(true);
+  const [insertMode, setInsertMode]       = useState<InsertMappingMode>("into");
+  const [targetAlias, setTargetAlias]     = useState("");
+  const [deletingWhere, setDeletingWhere] = useState("");
   const [loadingTarget, setLoadingTarget] = useState(false);
   const [loadingSources, setLoadingSources] = useState(false);
   const [quoteIdentifiers, setQuoteIdentifiers] = useState(true);
@@ -236,32 +240,30 @@ export default function InsertMappingModal() {
   // ── SQL generation ──────────────────────────────────────────────────────────
   const generateSQL = () => {
     if (!target || sources.length === 0) return "";
-
-    const targetRef = `${q(target.db)}.${q(target.schema)}.${q(target.name)}`;
-    const cols      = targetCols.map((tc) => q(tc.name));
-    const pad       = "    ";
-    const colLines  = cols.map((c) => `${pad}${c}`).join(",\n");
-
-    const selects = sources.map((src, i) => {
-      const srcRef   = `${q(src.db)}.${q(src.schema)}.${q(src.name)}`;
-      const mappings = allMappings[i] ?? {};
-      const exprs    = targetCols.map((tc) => {
-        const m = mappings[tc.name];
-        if (!m || m.isConstant) return m?.sourceExpr ?? "NULL";
-        if (m.sourceExpr.includes("(") || m.sourceExpr.includes(" ")) return m.sourceExpr;
-        return q(m.sourceExpr);
-      });
-      return `SELECT\n${exprs.map((e) => `${pad}${e}`).join(",\n")}\nFROM ${srcRef}`;
+    return buildInsertMappingSql({
+      target,
+      sources,
+      targetCols,
+      allMappings,
+      unionAll,
+      quote: q,
+      mode: insertMode,
+      targetAlias,
+      deletingWhere,
     });
+  };
 
-    const unionKw = unionAll ? "\nUNION ALL\n" : "\nUNION\n";
-    return [`INSERT INTO ${targetRef} (`, colLines, `)`, selects.join(unionKw) + ";"].join("\n");
+  const resetLocal = () => {
+    setInsertMode("into");
+    setTargetAlias("");
+    setDeletingWhere("");
   };
 
   const handleInsert = () => {
     const sql = generateSQL();
     useQueryStore.getState().loadInNewTab(sql);
     setModalOpen(false);
+    resetLocal();
     reset();
   };
 
@@ -373,7 +375,7 @@ export default function InsertMappingModal() {
         </Space>
       }
       open={modalOpen}
-      onCancel={() => { setModalOpen(false); reset(); }}
+      onCancel={() => { setModalOpen(false); resetLocal(); reset(); }}
       width="95vw"
       style={{ top: 20 }}
       onOk={handleInsert}
@@ -382,25 +384,68 @@ export default function InsertMappingModal() {
       destroyOnHidden
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-        <Space direction="vertical" size={4}>
-          <Space>
-            <Text type="secondary" style={{ fontSize: 12 }}>Combine mode:</Text>
-            <Radio.Group
-              value={unionAll ? "all" : "distinct"}
-              onChange={(e) => setUnionAll(e.target.value === "all")}
-              size="small"
-              optionType="button"
-              buttonStyle="solid"
-            >
-              <Radio.Button value="all">UNION ALL</Radio.Button>
-              <Radio.Button value="distinct">UNION</Radio.Button>
-            </Radio.Group>
-            <Tooltip title={unionAll
-              ? "Multiple rows with the same data are kept (UNION ALL)." 
-              : "Duplicate rows are removed (UNION)."}>
-              <InfoCircleOutlined style={{ fontSize: 12, color: "var(--text-muted)" }} />
-            </Tooltip>
+        <Space direction="vertical" size={6}>
+          <Space wrap size={12}>
+            <Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>Insert mode:</Text>
+              <Radio.Group
+                value={insertMode}
+                onChange={(e) => setInsertMode(e.target.value as InsertMappingMode)}
+                size="small"
+                optionType="button"
+                buttonStyle="solid"
+              >
+                <Radio.Button value="into">INSERT INTO</Radio.Button>
+                <Radio.Button value="overwrite">INSERT OVERWRITE</Radio.Button>
+              </Radio.Group>
+              <Tooltip title={insertMode === "overwrite"
+                ? "Replaces existing rows. Leave DELETING WHERE empty to overwrite the whole table, or enter a predicate below to replace only matching rows."
+                : "Appends rows to the target table (INSERT INTO)."}>
+                <InfoCircleOutlined style={{ fontSize: 12, color: "var(--text-muted)" }} />
+              </Tooltip>
+            </Space>
+            <Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>Combine mode:</Text>
+              <Radio.Group
+                value={unionAll ? "all" : "distinct"}
+                onChange={(e) => setUnionAll(e.target.value === "all")}
+                size="small"
+                optionType="button"
+                buttonStyle="solid"
+              >
+                <Radio.Button value="all">UNION ALL</Radio.Button>
+                <Radio.Button value="distinct">UNION</Radio.Button>
+              </Radio.Group>
+              <Tooltip title={unionAll
+                ? "Multiple rows with the same data are kept (UNION ALL)." 
+                : "Duplicate rows are removed (UNION)."}>
+                <InfoCircleOutlined style={{ fontSize: 12, color: "var(--text-muted)" }} />
+              </Tooltip>
+            </Space>
           </Space>
+          {insertMode === "overwrite" && (
+            <Space wrap size={8}>
+              <Text type="secondary" style={{ fontSize: 12 }}>DELETING WHERE:</Text>
+              <Input
+                size="small"
+                style={{ width: 320 }}
+                placeholder="Optional predicate, e.g. t.region = 'Europe'"
+                value={deletingWhere}
+                onChange={(e) => setDeletingWhere(e.target.value)}
+                allowClear
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>Target alias (AS):</Text>
+              <Input
+                size="small"
+                style={{ width: 110 }}
+                placeholder="Optional, e.g. t"
+                value={targetAlias}
+                onChange={(e) => setTargetAlias(e.target.value)}
+                disabled={!deletingWhere.trim()}
+                allowClear
+              />
+            </Space>
+          )}
         </Space>
 
         <Space direction="vertical" align="end" size={4}>

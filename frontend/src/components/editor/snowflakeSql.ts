@@ -127,7 +127,7 @@ export const snowflakeMonarchLanguage = {
     "LIMIT", "OFFSET", "FETCH", "NEXT", "ONLY", "UNION", "INTERSECT", "EXCEPT",
     "MINUS", "BY", "PARTITION", "OVER", "ROWS", "RANGE", "WINDOW", "UNBOUNDED",
     "PRECEDING", "FOLLOWING", "INTO", "VALUES", "WITH", "RECURSIVE",
-    "EXCLUDE", "AT", "BEFORE", "AFTER",
+    "EXCLUDE", "AT", "BEFORE", "AFTER", "OVERWRITE", "DELETING",
   ],
 
   ddl: [

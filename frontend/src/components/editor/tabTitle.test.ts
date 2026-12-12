@@ -25,6 +25,7 @@ describe("provisionalTitle", () => {
     // DML names the write target.
     ["INSERT INTO staging.orders SELECT * FROM raw", "INSERT · ORDERS"],
     ["insert overwrite into daily_totals values (1)", "INSERT · DAILY_TOTALS"],
+    ["INSERT OVERWRITE INTO daily_totals AS t USING (SELECT id FROM src) AS d DELETING WHERE (t.id IN (SELECT id FROM d)) SELECT id FROM d", "INSERT · DAILY_TOTALS"],
     ["UPDATE orders SET status = 'x'", "UPDATE · ORDERS"],
     ["DELETE FROM orders WHERE id = 1", "DELETE · ORDERS"],
     ["MERGE INTO target t USING src s ON t.id = s.id", "MERGE · TARGET"],

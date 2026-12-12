@@ -22,12 +22,95 @@ func TestParseInsert(t *testing.T) {
 		`INSERT INTO t VALUES (1, 2)`,
 		`INSERT OVERWRITE INTO t (a, b) VALUES (1, 2)`,
 		`INSERT INTO db.s.t SELECT * FROM other`,
+		`INSERT INTO t (SELECT 1)`,
+		`INSERT INTO t (a, b) (SELECT 1, 2)`,
+		`INSERT INTO t WITH c AS (SELECT 1) SELECT * FROM c`,
+		// Conditional INSERT OVERWRITE ... DELETING WHERE (issue #1070)
+		`INSERT OVERWRITE INTO t DELETING WHERE (region = 'Europe') SELECT region, id FROM staging`,
+		`INSERT OVERWRITE INTO t AS tgt DELETING WHERE (tgt.region = 'Europe') VALUES ('Europe', 1)`,
+		`INSERT OVERWRITE INTO db.s.t AS tgt DELETING WHERE (tgt.region = 'Europe') (region, id) VALUES ('Europe', 1)`,
+		`INSERT OVERWRITE INTO t AS tgt USING (SELECT id, val FROM src) AS d DELETING WHERE (tgt.id IN (SELECT id FROM d)) SELECT id, val FROM d`,
+		`INSERT OVERWRITE INTO t AS tgt USING (SELECT id, val FROM src) d DELETING WHERE (tgt.id IN (SELECT id FROM d)) (id, val) SELECT id, val FROM d`,
+		`INSERT OVERWRITE INTO t USING (SELECT id FROM src) AS d DELETING WHERE (id IN (SELECT id FROM d)) WITH c AS (SELECT * FROM d) SELECT * FROM c`,
+		`INSERT OVERWRITE INTO SELF AS tgt USING (SELECT id FROM src) AS d DELETING WHERE (tgt.id IN (SELECT id FROM d)) SELECT id FROM d`,
 	)
 	assertInvalid(t, (*Validator).ParseInsert,
 		``,
 		`UPDATE t SET a = 1`,
 		`INSERT INTO t`,
+		`INSERT INTO t (a, b)`,
+		`INSERT INTO t () VALUES (1)`,
+		// DELETING WHERE / USING / AS alias require OVERWRITE
+		`INSERT INTO t DELETING WHERE (a = 1) SELECT 1`,
+		`INSERT INTO t AS tgt DELETING WHERE (tgt.a = 1) SELECT 1`,
+		`INSERT INTO t USING (SELECT 1) AS d DELETING WHERE (a = 1) SELECT 1`,
+		// Malformed conditional INSERT OVERWRITE
+		`INSERT OVERWRITE INTO t DELETING WHERE (a = 1)`,
+		`INSERT OVERWRITE INTO t DELETING (a = 1) SELECT 1`,
+		`INSERT OVERWRITE INTO t DELETING WHERE () SELECT 1`,
+		`INSERT OVERWRITE INTO t DELETING WHERE a = 1 SELECT 1`,
+		`INSERT OVERWRITE INTO t AS tgt SELECT 1`,
+		`INSERT OVERWRITE INTO t USING (SELECT 1) AS d SELECT 1`,
+		`INSERT OVERWRITE INTO t USING () AS d DELETING WHERE (a = 1) SELECT 1`,
+		`INSERT OVERWRITE INTO t USING (SELECT 1) DELETING WHERE (a = 1) SELECT 1`,
 	)
+}
+
+func TestInsertOverwriteExpectedAt(t *testing.T) {
+	has := func(list []string, want string) bool {
+		for _, s := range list {
+			if s == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	// After INSERT OVERWRITE INTO t : conditional-overwrite keywords + source keywords
+	s1 := "INSERT OVERWRITE INTO t "
+	got1 := New(s1).ExpectedAt(len(s1))
+	for _, want := range []string{"AS", "USING", "DELETING", "VALUES", "SELECT", "WITH"} {
+		if !has(got1, want) {
+			t.Errorf("ExpectedAt(%q) = %v, missing %q", s1, got1, want)
+		}
+	}
+
+	// After INSERT INTO t (no OVERWRITE): must NOT suggest DELETING or USING
+	s2 := "INSERT INTO t "
+	got2 := New(s2).ExpectedAt(len(s2))
+	for _, want := range []string{"VALUES", "SELECT", "WITH"} {
+		if !has(got2, want) {
+			t.Errorf("ExpectedAt(%q) = %v, missing %q", s2, got2, want)
+		}
+	}
+	for _, forbid := range []string{"DELETING", "USING", "AS"} {
+		if has(got2, forbid) {
+			t.Errorf("ExpectedAt(%q) = %v, must not suggest %q without OVERWRITE", s2, got2, forbid)
+		}
+	}
+
+	// After INSERT OVERWRITE INTO t DELETING : expects WHERE
+	s3 := "INSERT OVERWRITE INTO t DELETING "
+	got3 := New(s3).ExpectedAt(len(s3))
+	if !has(got3, "WHERE") {
+		t.Errorf("ExpectedAt(%q) = %v, missing WHERE", s3, got3)
+	}
+
+	// After INSERT OVERWRITE INTO t USING (SELECT 1) AS d : expects DELETING
+	s4 := "INSERT OVERWRITE INTO t USING (SELECT 1) AS d "
+	got4 := New(s4).ExpectedAt(len(s4))
+	if !has(got4, "DELETING") {
+		t.Errorf("ExpectedAt(%q) = %v, missing DELETING", s4, got4)
+	}
+
+	// After INSERT OVERWRITE INTO t DELETING WHERE (a = 1) : expects VALUES/SELECT/WITH
+	s5 := "INSERT OVERWRITE INTO t DELETING WHERE (a = 1) "
+	got5 := New(s5).ExpectedAt(len(s5))
+	for _, want := range []string{"VALUES", "SELECT", "WITH"} {
+		if !has(got5, want) {
+			t.Errorf("ExpectedAt(%q) = %v, missing %q", s5, got5, want)
+		}
+	}
 }
 
 func TestParseInsertMultiTable(t *testing.T) {

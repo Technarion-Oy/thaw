@@ -78,3 +78,43 @@ func TestCollectCTEDefsSpans(t *testing.T) {
 		t.Errorf("no-column-list ColsStart = %d, want -1", nc[0].ColsStart)
 	}
 }
+
+func TestCollectInsertUsingAliases(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want []string
+	}{
+		{"plain insert", `INSERT INTO t SELECT 1`, nil},
+		{"overwrite without using", `INSERT OVERWRITE INTO t DELETING WHERE (a = 1) SELECT 1`, nil},
+		{"using with AS", `INSERT OVERWRITE INTO t AS tgt USING (SELECT id, val FROM src) AS d DELETING WHERE (tgt.id IN (SELECT id FROM d)) SELECT id, val FROM d`, []string{"d"}},
+		{"using without AS", `INSERT OVERWRITE INTO db.s.t USING (SELECT id FROM src) delta DELETING WHERE (id IN (SELECT id FROM delta)) SELECT id FROM delta`, []string{"delta"}},
+		{"quoted delta alias", `INSERT OVERWRITE INTO t USING (SELECT id FROM src) AS "Delta" DELETING WHERE (id IN (SELECT id FROM "Delta")) SELECT id FROM "Delta"`, []string{`"Delta"`}},
+		{"inside dynamic table refresh using", `CREATE DYNAMIC TABLE dt TARGET_LAG = '1 hour' WAREHOUSE = wh REFRESH USING (INSERT OVERWRITE INTO SELF AS t USING (SELECT id FROM src) AS d DELETING WHERE (t.id IN (SELECT id FROM d)) SELECT id FROM d)`, []string{"d"}},
+		{"missing delta alias before DELETING", `INSERT OVERWRITE INTO t USING (SELECT id FROM src) DELETING WHERE (a = 1) SELECT 1`, nil},
+		{"join using is not insert using", `SELECT * FROM a JOIN b USING (id)`, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CollectInsertUsingAliases(tc.sql, sqltok.SignificantTokens(tc.sql))
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("CollectInsertUsingAliases(%q) = %v, want %v", tc.sql, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCollectInsertUsingDefsSpans(t *testing.T) {
+	sql := `INSERT OVERWRITE INTO target AS t USING (SELECT id, val FROM staging) AS d DELETING WHERE (t.id IN (SELECT id FROM d)) SELECT id, val FROM d`
+	defs := CollectInsertUsingDefs(sql, sqltok.SignificantTokens(sql))
+	if len(defs) != 1 {
+		t.Fatalf("got %d defs, want 1", len(defs))
+	}
+	d := defs[0]
+	if d.Name != "d" || !d.Closed || d.ColsStart != -1 {
+		t.Fatalf("unexpected def: %+v", d)
+	}
+	if body := sql[d.BodyStart:d.BodyEnd]; body != "(SELECT id, val FROM staging)" {
+		t.Errorf("body span = %q, want %q", body, "(SELECT id, val FROM staging)")
+	}
+}

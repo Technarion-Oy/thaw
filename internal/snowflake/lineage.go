@@ -211,13 +211,18 @@ func commaWalk(tokens []sqltok.Token, src string, start int, refs *[]rawRef) int
 }
 
 // collectCTENames returns the set of CTE alias names (upper-cased, unquoted)
-// declared by any WITH clause. These are local aliases and must never be
-// treated as object references. Scanning is delegated to the shared
-// sqlgrammar.CollectCTENames (issue #559), which also handles WITH RECURSIVE,
-// CTE column lists, and nested WITH clauses.
+// declared by any WITH clause, plus any <delta_alias> declared by conditional
+// INSERT OVERWRITE ... USING (...) [AS] <delta_alias> (issue #1070). These are
+// local aliases and must never be treated as object references. Scanning is
+// delegated to the shared sqlgrammar scanners (issue #559), which also handle
+// WITH RECURSIVE, CTE column lists, and nested WITH clauses.
 func collectCTENames(src string, tokens []sqltok.Token) map[string]bool {
+	sig := sqltok.Significant(tokens)
 	names := map[string]bool{}
-	for _, n := range sqlgrammar.CollectCTENames(src, sqltok.Significant(tokens)) {
+	for _, n := range sqlgrammar.CollectCTENames(src, sig) {
+		names[strings.ToUpper(stripQuotes(n))] = true
+	}
+	for _, n := range sqlgrammar.CollectInsertUsingAliases(src, sig) {
 		names[strings.ToUpper(stripQuotes(n))] = true
 	}
 	return names

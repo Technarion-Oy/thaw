@@ -89,7 +89,7 @@ var keywords = map[string]struct{}{
 	"ANY": {}, "AT": {}, "BEFORE": {},
 	"CASCADE": {}, "COMMENT": {}, "COMMIT": {}, "CONNECT": {}, "CONSTRAINT": {}, "COPY": {},
 	"CURRENT_ROLE": {}, "CURRENT_SCHEMA": {}, "CURRENT_TIME": {}, "CURRENT_USER": {}, "CURRENT_WAREHOUSE": {},
-	"DEFAULT": {}, "DESCRIBE": {},
+	"DEFAULT": {}, "DELETING": {}, "DESCRIBE": {},
 	"EXPLAIN": {}, "EXTRACT": {},
 	"FORCE": {}, "FOREIGN": {},
 	"GROUPING": {},

@@ -152,3 +152,77 @@ func onlyIdentsAndCommas(sig []sqltok.Token, from, to int) bool {
 	}
 	return true
 }
+
+// CollectInsertUsingAliases returns the raw source text of every <delta_alias>
+// declared by an `INSERT OVERWRITE INTO <target> [ AS <target_alias> ]
+// USING ( <using_query> ) [ AS ] <delta_alias>` clause in sig, in source order.
+// Shared by lineage extraction (internal/snowflake) and editor diagnostics
+// (internal/sqleditor) so `FROM <delta_alias>` in DELETING WHERE and the
+// insertion query is treated as a local relation alias rather than a missing
+// catalog table (issue #1070).
+func CollectInsertUsingAliases(src string, sig []sqltok.Token) []string {
+	var names []string
+	for _, d := range CollectInsertUsingDefs(src, sig) {
+		names = append(names, d.Name)
+	}
+	return names
+}
+
+// CollectInsertUsingDefs is the span-returning sibling of
+// CollectInsertUsingAliases. Each match returns a CTEDef whose Name is the
+// <delta_alias>, ColsStart is -1, and BodyStart..BodyEnd spans the
+// parenthesized `( <using_query> )` body.
+func CollectInsertUsingDefs(src string, sig []sqltok.Token) []CTEDef {
+	var defs []CTEDef
+	for i := 0; i+3 < len(sig); i++ {
+		if !sig[i].Kind.IsIdentLike() || !strings.EqualFold(sig[i].Text(src), "INSERT") {
+			continue
+		}
+		if !sig[i+1].Kind.IsIdentLike() || !strings.EqualFold(sig[i+1].Text(src), "OVERWRITE") {
+			continue
+		}
+		if !sig[i+2].Kind.IsIdentLike() || !strings.EqualFold(sig[i+2].Text(src), "INTO") {
+			continue
+		}
+		// Skip <target_table> ident path.
+		_, k := sqltok.ReadIdentParts(sig, src, i+3, 0)
+		if k == i+3 {
+			continue
+		}
+		// Skip optional `AS <target_alias>`.
+		if k+1 < len(sig) && sig[k].Kind.IsIdentLike() && strings.EqualFold(sig[k].Text(src), "AS") &&
+			sig[k+1].Kind.IsIdentLike() {
+			k += 2
+		}
+		// Match `USING ( <using_query> ) [ AS ] <delta_alias>`.
+		if k+1 >= len(sig) || !sig[k].Kind.IsIdentLike() || !strings.EqualFold(sig[k].Text(src), "USING") ||
+			sig[k+1].Kind != sqltok.LParen {
+			continue
+		}
+		lparen := k + 1
+		afterParen := skipBalanced(sig, lparen)
+		if afterParen < 0 {
+			continue
+		}
+		aliasIdx := afterParen
+		if aliasIdx < len(sig) && sig[aliasIdx].Kind.IsIdentLike() && strings.EqualFold(sig[aliasIdx].Text(src), "AS") {
+			aliasIdx++
+		}
+		if aliasIdx >= len(sig) || !sig[aliasIdx].Kind.IsIdentLike() {
+			continue
+		}
+		aliasWord := strings.ToUpper(sig[aliasIdx].Text(src))
+		// Guard against swallowing the next clause keyword when <delta_alias> is omitted.
+		if aliasWord == "DELETING" || aliasWord == "WHERE" || aliasWord == "SELECT" || aliasWord == "VALUES" || aliasWord == "WITH" {
+			continue
+		}
+		defs = append(defs, CTEDef{
+			Name:      sig[aliasIdx].Text(src),
+			ColsStart: -1,
+			BodyStart: sig[lparen].Start,
+			BodyEnd:   sig[afterParen-1].End,
+			Closed:    true,
+		})
+	}
+	return defs
+}

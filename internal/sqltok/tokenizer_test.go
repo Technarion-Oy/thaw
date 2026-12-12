@@ -415,11 +415,14 @@ func TestTokenizeMultiCharOperators(t *testing.T) {
 }
 
 func TestTokenizeKeywordCaseInsensitive(t *testing.T) {
-	for _, kw := range []string{"select", "SELECT", "Select", "sElEcT"} {
+	for _, kw := range []string{"select", "SELECT", "Select", "sElEcT", "deleting", "DELETING", "overwrite", "OVERWRITE"} {
 		tokens := Tokenize(kw)
 		if tokens[0].Kind != Keyword {
 			t.Errorf("%q: kind=%s, want Keyword", kw, tokens[0].Kind)
 		}
+	}
+	if IsReserved("DELETING") {
+		t.Error("DELETING must be a non-reserved keyword, not in reservedKeywords")
 	}
 }
 
