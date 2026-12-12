@@ -1,3 +1,15 @@
+# [0.13.0](https://github.com/Technarion-Oy/thaw/compare/v0.12.0...v0.13.0) (2026-12-12)
+
+
+### Bug Fixes
+
+* Update Go security updates [SECURITY] ([#1096](https://github.com/Technarion-Oy/thaw/issues/1096)) ([517a90d](https://github.com/Technarion-Oy/thaw/commit/517a90da454a5ab0e74f05515772f233e6a47fcc))
+
+
+### Features
+
+* support conditional INSERT OVERWRITE ... DELETING WHERE ([#1094](https://github.com/Technarion-Oy/thaw/issues/1094)) ([a521b05](https://github.com/Technarion-Oy/thaw/commit/a521b0560e7ca0c5e43b3b5321cff650df0fef56)), closes [#1070](https://github.com/Technarion-Oy/thaw/issues/1070)
+
 # [0.12.0](https://github.com/Technarion-Oy/thaw/compare/v0.11.2...v0.12.0) (2026-12-11)
 
 
