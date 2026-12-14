@@ -777,9 +777,10 @@ var fromTableNameExcluded = []string{
 	"SELECT", "FROM", "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER", "FOR",
 	"UNION", "INTERSECT", "MINUS", "INTO",
 	"JOIN", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "ASOF", "ON", "USING",
+	"LATERAL",
 	"WHEN", "THEN", "ELSE", "END", "AND", "OR", "NOT", "AS", "BY",
 	"SET", "UPDATE", "DELETE", "INSERT", "CREATE", "ALTER", "DROP", "GRANT", "REVOKE",
-	"WITH", "DISTINCT", "ALL", "CASE",
+	"WITH", "DISTINCT", "ALL", "CASE", "VALUES",
 }
 
 // fromAsAliasExcluded lists unquoted reserved keywords that cannot be used as
@@ -809,6 +810,7 @@ var fromBareAliasExcluded = map[string]bool{
 	"AT": true, "BEFORE": true, "CHANGES": true, "END": true,
 	"MATCH_RECOGNIZE": true, "PIVOT": true, "UNPIVOT": true,
 	"SAMPLE": true, "TABLESAMPLE": true, "RESAMPLE": true, "LATERAL": true,
+	"REPEATABLE": true, "SEED": true,
 	"START": true, "CONNECT": true, "PRIOR": true,
 	"AS": true, "SET": true, "VALUES": true, "WITH": true,
 	"WHEN": true, "THEN": true, "ELSE": true, "AND": true, "OR": true, "NOT": true, "BY": true,
@@ -968,6 +970,12 @@ func (v *Validator) consumeClauseBody(requireOne bool, label string) bool {
 
 func (v *Validator) consumeClauseBodyOpts(requireOne bool, label string, stopAtInto bool, stopAtRowLimit bool) bool {
 	start := v.pos
+	// In the SELECT projection list, a second leading ALL / DISTINCT modifier
+	// (e.g. `SELECT DISTINCT ALL a`) is invalid — ALL and DISTINCT are reserved.
+	if stopAtInto && (v.peekUnquotedWord("ALL") || v.peekUnquotedWord("DISTINCT")) {
+		v.expect(label)
+		return false
+	}
 	for !v.atSelectBoundary() {
 		if stopAtInto && v.peekUnquotedWord("INTO") {
 			break
@@ -988,6 +996,13 @@ func (v *Validator) consumeClauseBodyOpts(requireOne bool, label string, stopAtI
 		return false
 	}
 	if label != "" && v.pos > start && v.tokens[v.pos-1].Kind == sqltok.Comma {
+		// Snowflake supports a trailing comma in a SELECT projection list
+		// (e.g. `SELECT a, b, FROM t`), provided at least one expression item
+		// precedes it and a clause boundary follows (not EOF, so mid-typing
+		// `SELECT a, |` still offers another expression instead of FROM).
+		if stopAtInto && !v.AtEnd() && v.pos-start >= 2 && v.tokens[v.pos-2].Kind != sqltok.Comma {
+			return true
+		}
 		v.expect(label)
 		return false
 	}
@@ -1045,25 +1060,39 @@ func (v *Validator) parseWithTrailingStmt() bool {
 // [ALL|DISTINCT]. Commits to requiring a NumberLit whenever TOP is not followed
 // by an expression continuation (`,`, `.`, `(`, operator, `AS`), so `SELECT TOP `
 // offers only NumberLit and `SELECT TOP FROM t` is flagged while `SELECT top, b FROM t`
-// remains valid.
+// remains valid. Also rejects a duplicate `TOP <n>` modifier (`SELECT TOP 5 TOP 5 a`).
 func (v *Validator) selectTopClause() bool {
-	if !v.peekUnquotedWord("TOP") {
+	isTopModifier := func() bool {
+		if !v.peekUnquotedWord("TOP") {
+			return false
+		}
+		if v.pos+1 < len(v.tokens) {
+			nt := v.tokens[v.pos+1]
+			switch {
+			case nt.Kind == sqltok.Comma || nt.Kind == sqltok.Dot || nt.Kind == sqltok.LParen || nt.Kind == sqltok.Operator:
+				return false
+			case nt.Kind != sqltok.QuotedIdent && nt.Kind.IsIdentLike() && strings.EqualFold(nt.Text(v.src), "AS"):
+				return false
+			}
+		}
+		return true
+	}
+	if !isTopModifier() {
 		if v.AtEnd() {
 			v.expect("TOP")
 		}
 		return true
 	}
-	if v.pos+1 < len(v.tokens) {
-		nt := v.tokens[v.pos+1]
-		switch {
-		case nt.Kind == sqltok.Comma || nt.Kind == sqltok.Dot || nt.Kind == sqltok.LParen || nt.Kind == sqltok.Operator:
-			return true
-		case nt.Kind != sqltok.QuotedIdent && nt.Kind.IsIdentLike() && strings.EqualFold(nt.Text(v.src), "AS"):
-			return true
-		}
-	}
 	v.advance() // consume TOP
-	return v.Match(sqltok.NumberLit)
+	if !v.Match(sqltok.NumberLit) {
+		return false
+	}
+	// Reject a second TOP modifier immediately following TOP <n>.
+	if isTopModifier() {
+		v.expect("expression")
+		return false
+	}
+	return true
 }
 
 // selectIntoClause matches `INTO :<var> [ , :<var> ]*`.
@@ -1169,6 +1198,7 @@ func (v *Validator) parseTablePrimaryBase() bool {
 		v.parseTableFnPrimary,
 		v.parseIdentifierFn,
 		v.parseStagePrimary,
+		v.parseValuesBody, // unparenthesized `FROM VALUES (1, 'one'), (2, 'two')`
 		v.parseParenTablePrimary,
 		v.parseNamedObjectPrimary,
 	)
@@ -1272,6 +1302,7 @@ func (v *Validator) parseSemanticViewPrimary() bool {
 			},
 		)
 	}
+	hasProjection := false
 	return v.Sequence(
 		func() bool { return v.MatchWord("SEMANTIC_VIEW") },
 		func() bool { return v.Match(sqltok.LParen) },
@@ -1279,7 +1310,7 @@ func (v *Validator) parseSemanticViewPrimary() bool {
 		func() bool {
 			return v.unorderedOnce(
 				func() bool {
-					return v.Choice(
+					if v.Choice(
 						func() bool {
 							return v.Sequence(
 								func() bool { return v.MatchWord("METRICS") },
@@ -1292,13 +1323,21 @@ func (v *Validator) parseSemanticViewPrimary() bool {
 								func() bool { return consumeSVBody("fact") },
 							)
 						},
-					)
+					) {
+						hasProjection = true
+						return true
+					}
+					return false
 				},
 				func() bool {
-					return v.Sequence(
+					if v.Sequence(
 						func() bool { return v.MatchWord("DIMENSIONS") },
 						func() bool { return consumeSVBody("dimension") },
-					)
+					) {
+						hasProjection = true
+						return true
+					}
+					return false
 				},
 				func() bool {
 					return v.Sequence(
@@ -1318,6 +1357,15 @@ func (v *Validator) parseSemanticViewPrimary() bool {
 					)
 				},
 			)
+		},
+		func() bool {
+			if !hasProjection {
+				v.expect("METRICS")
+				v.expect("FACTS")
+				v.expect("DIMENSIONS")
+				return false
+			}
+			return true
 		},
 		func() bool { return v.Match(sqltok.RParen) },
 	)
@@ -1365,24 +1413,10 @@ func (v *Validator) parseTableFnPrimary() bool {
 // parseStagePrimary matches `@[<namespace>.]<stage>[/<path>] [ ( FILE_FORMAT => ..., PATTERN => ... ) ]`.
 func (v *Validator) parseStagePrimary() bool {
 	stageParam := func() bool {
-		return v.Choice(
-			func() bool {
-				return v.Sequence(
-					v.wordsValue("FILE_FORMAT", "PATTERN"),
-					func() bool { return v.MatchOp("=>") },
-					v.parseParenArgExpr,
-				)
-			},
-			func() bool {
-				if v.AtEnd() || v.Peek().Kind == sqltok.RParen {
-					return false
-				}
-				return v.Sequence(
-					v.matchIdentLike,
-					func() bool { return v.MatchOp("=>") },
-					v.parseParenArgExpr,
-				)
-			},
+		return v.Sequence(
+			v.wordsValue("FILE_FORMAT", "PATTERN"),
+			func() bool { return v.MatchOp("=>") },
+			v.parseParenArgExpr,
 		)
 	}
 	stageParams := func() bool {
@@ -1403,14 +1437,17 @@ func (v *Validator) parseStagePrimary() bool {
 	)
 }
 
-// parseValuesBody matches `VALUES ( ... ) [ , ( ... ) ]*`.
+// parseValuesBody matches `VALUES ( <expr>, ... ) [ , ( <expr>, ... ) ]*`.
 func (v *Validator) parseValuesBody() bool {
 	return v.Sequence(
 		func() bool { return v.MatchWord("VALUES") },
-		v.consumeBalancedParens,
+		func() bool { return v.parseNonEmptyParens("value") },
 		func() bool {
 			return v.ZeroOrMore(func() bool {
-				return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, v.consumeBalancedParens)
+				return v.Sequence(
+					func() bool { return v.Match(sqltok.Comma) },
+					func() bool { return v.parseNonEmptyParens("value") },
+				)
 			})
 		},
 	)
@@ -1444,7 +1481,8 @@ func (v *Validator) parseNamedObjectPrimary() bool {
 			v.peekUnquotedWord("ERROR_TABLE") ||
 			v.peekUnquotedWord("DYNAMIC_TABLE_REFRESH_BOUNDARY") ||
 			v.peekUnquotedWord("TABLE") ||
-			v.peekUnquotedWord("IDENTIFIER") {
+			v.peekUnquotedWord("IDENTIFIER") ||
+			v.peekUnquotedWord("VALUES") {
 			return false
 		}
 	}
@@ -1629,25 +1667,75 @@ func (v *Validator) parseChangesClause() bool {
 
 // parseSampleClause matches:
 //
-//	{ SAMPLE | TABLESAMPLE } [ { BERNOULLI | ROW | SYSTEM | BLOCK } ]
-//	  ( { <probability> | <num> ROWS } )
+//	{ SAMPLE | TABLESAMPLE }
+//	  { [ BERNOULLI | ROW ] ( { <probability> | <num> ROWS } )
+//	  | { SYSTEM | BLOCK } ( <probability> ) }
 //	  [ { REPEATABLE | SEED } ( <seed> ) ]
+//
+// Probability, row count, and seed accept numeric literals or session/bind
+// variables (:var, :1, $var, ?). Fixed-size `<num> ROWS` is rejected for
+// SYSTEM / BLOCK sampling.
 func (v *Validator) parseSampleClause() bool {
 	numOrBind := func() bool {
+		colonBind := func() bool {
+			return v.Sequence(
+				func() bool { return v.Match(sqltok.Colon) },
+				func() bool {
+					return v.Choice(
+						func() bool { return v.parseIdentPathN(1) },
+						func() bool { return v.Match(sqltok.NumberLit) },
+					)
+				},
+			)
+		}
+		qmarkBind := func() bool {
+			t := v.Peek()
+			if t.Kind == sqltok.Other && t.Text(v.src) == "?" {
+				v.advance()
+				return true
+			}
+			return false
+		}
 		return v.Choice(
 			func() bool { return v.Match(sqltok.NumberLit) },
-			v.parseBindVar,
+			colonBind,
+			qmarkBind,
 			v.parseDollarVar,
 		)
 	}
+	isBlock := false
 	return v.Sequence(
 		v.wordsValue("SAMPLE", "TABLESAMPLE"),
 		func() bool {
-			return v.Optional(v.wordsValue("BERNOULLI", "ROW", "SYSTEM", "BLOCK"))
+			return v.Optional(func() bool {
+				return v.Choice(
+					func() bool { return v.MatchWord("BERNOULLI") },
+					func() bool { return v.MatchWord("ROW") },
+					func() bool {
+						if v.MatchWord("SYSTEM") {
+							isBlock = true
+							return true
+						}
+						return false
+					},
+					func() bool {
+						if v.MatchWord("BLOCK") {
+							isBlock = true
+							return true
+						}
+						return false
+					},
+				)
+			})
 		},
 		func() bool { return v.Match(sqltok.LParen) },
 		numOrBind,
-		func() bool { return v.Optional(func() bool { return v.MatchWord("ROWS") }) },
+		func() bool {
+			if isBlock {
+				return true
+			}
+			return v.Optional(func() bool { return v.MatchWord("ROWS") })
+		},
 		func() bool { return v.Match(sqltok.RParen) },
 		func() bool {
 			return v.Optional(func() bool {
@@ -2024,9 +2112,38 @@ func (v *Validator) parseResampleClause() bool {
 					)
 				},
 				func() bool {
+					metaAlias := func() bool {
+						return v.Choice(
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.MatchWord("AS") },
+									func() bool { return v.parseIdentPathN(1) },
+								)
+							},
+							func() bool {
+								if atResampleBoundary() || v.Peek().Kind == sqltok.Comma {
+									return false
+								}
+								return v.parseIdentPathN(1)
+							},
+						)
+					}
+					metaItem := func() bool {
+						return v.Sequence(
+							v.wordsValue("IS_GENERATED", "BUCKET_START"),
+							func() bool { return v.Match(sqltok.LParen) },
+							func() bool { return v.Match(sqltok.RParen) },
+							func() bool { return v.Optional(metaAlias) },
+						)
+					}
 					return v.Sequence(
 						func() bool { return v.MatchWord("METADATA_COLUMNS") },
-						func() bool { return consumeResampleBody("metadata column") },
+						metaItem,
+						func() bool {
+							return v.ZeroOrMore(func() bool {
+								return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, metaItem)
+							})
+						},
 					)
 				},
 			)
@@ -2128,7 +2245,7 @@ func (v *Validator) parseAsofJoinClause() bool {
 					func() bool {
 						return v.Sequence(
 							func() bool { return v.MatchWord("ON") },
-							func() bool { return v.parseJoinOnCondition(false) },
+							v.parseAsofOnCondition,
 						)
 					},
 					func() bool {
@@ -2143,12 +2260,116 @@ func (v *Validator) parseAsofJoinClause() bool {
 	)
 }
 
+// parseAsofOnCondition matches ASOF JOIN's restricted ON clause: one or more
+// equality conditions joined exclusively with AND (`a.k = b.k [ AND ... ]`).
+// OR and non-equality comparisons are rejected per Snowflake ASOF JOIN docs.
+func (v *Validator) parseAsofOnCondition() bool {
+	atAsofStop := func(start int) bool {
+		if v.atSelectBoundary() || v.Peek().Kind == sqltok.Comma {
+			return true
+		}
+		if v.rowLimitBeginsClause(start, false) {
+			return true
+		}
+		if v.pos > start && v.tokens[v.pos-1].Kind != sqltok.Dot && v.Peek().Kind != sqltok.QuotedIdent && v.Peek().Kind.IsIdentLike() {
+			u := strings.ToUpper(v.Peek().Text(v.src))
+			nextIsLParen := v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen
+			switch u {
+			case "AND", "OR", "USING":
+				return true
+			case "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "DIRECTED", "ASOF":
+				if !nextIsLParen {
+					return true
+				}
+			case "START":
+				if v.pos+1 >= len(v.tokens) || v.peekUnquotedWordAt(v.pos+1, "WITH") {
+					return true
+				}
+			case "CONNECT":
+				if v.pos+1 >= len(v.tokens) || v.peekUnquotedWordAt(v.pos+1, "BY") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	eqCond := func() bool {
+		return v.Sequence(
+			func() bool {
+				start := v.pos
+				for !atAsofStop(start) {
+					t := v.Peek()
+					if t.Kind == sqltok.Operator {
+						op := t.Text(v.src)
+						if op == "=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "!=" || op == "<>" {
+							break
+						}
+					}
+					if t.Kind == sqltok.LParen {
+						if !v.consumeBalancedParens() {
+							return false
+						}
+						continue
+					}
+					v.advance()
+				}
+				if v.pos == start {
+					v.expect("expression")
+					return false
+				}
+				return true
+			},
+			func() bool { return v.MatchOp("=") },
+			func() bool {
+				start := v.pos
+				for !atAsofStop(start) {
+					if v.Peek().Kind == sqltok.LParen {
+						if !v.consumeBalancedParens() {
+							return false
+						}
+						continue
+					}
+					v.advance()
+				}
+				if v.pos == start {
+					v.expect("expression")
+					return false
+				}
+				return true
+			},
+		)
+	}
+	eqOrParen := func() bool {
+		return v.Choice(
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.Match(sqltok.LParen) },
+					v.parseAsofOnCondition,
+					func() bool { return v.Match(sqltok.RParen) },
+				)
+			},
+			eqCond,
+		)
+	}
+	return v.Sequence(
+		eqOrParen,
+		func() bool {
+			return v.ZeroOrMore(func() bool {
+				return v.Sequence(func() bool { return v.MatchWord("AND") }, eqOrParen)
+			})
+		},
+	)
+}
+
 // parseRegularJoinClause matches:
 //
 //	CROSS [ DIRECTED ] JOIN <tablePrimary>
-//	| NATURAL [ INNER | { LEFT | RIGHT | FULL } [ OUTER ] ] [ DIRECTED ] JOIN <tablePrimary>
-//	| [ INNER | { LEFT | RIGHT | FULL } [ OUTER ] ] [ DIRECTED ] JOIN <tablePrimary>
+//	| NATURAL [ { INNER | { LEFT | RIGHT | FULL } [ OUTER ] } [ DIRECTED ] ] JOIN <tablePrimary>
+//	| [ { INNER | { LEFT | RIGHT | FULL } [ OUTER ] } [ DIRECTED ] ] JOIN <tablePrimary>
 //	    [ ON <condition> | USING ( <col_list> ) ] [ { FIRST | LAST } ( <alias> ) ]
+//
+// Per Snowflake JOIN docs, DIRECTED requires an explicit join type (INNER,
+// LEFT/RIGHT/FULL [OUTER], or CROSS); bare `a DIRECTED JOIN b` is rejected.
 func (v *Validator) parseRegularJoinClause() bool {
 	crossJoin := func() bool {
 		return v.Sequence(
@@ -2163,18 +2384,22 @@ func (v *Validator) parseRegularJoinClause() bool {
 			func() bool { return v.MatchWord("NATURAL") },
 			func() bool {
 				return v.Optional(func() bool {
-					return v.Choice(
-						func() bool { return v.MatchWord("INNER") },
+					return v.Sequence(
 						func() bool {
-							return v.Sequence(
-								v.wordsValue("LEFT", "RIGHT", "FULL"),
-								func() bool { return v.Optional(func() bool { return v.MatchWord("OUTER") }) },
+							return v.Choice(
+								func() bool { return v.MatchWord("INNER") },
+								func() bool {
+									return v.Sequence(
+										v.wordsValue("LEFT", "RIGHT", "FULL"),
+										func() bool { return v.Optional(func() bool { return v.MatchWord("OUTER") }) },
+									)
+								},
 							)
 						},
+						func() bool { return v.Optional(func() bool { return v.MatchWord("DIRECTED") }) },
 					)
 				})
 			},
-			func() bool { return v.Optional(func() bool { return v.MatchWord("DIRECTED") }) },
 			func() bool { return v.MatchWord("JOIN") },
 			v.parseTablePrimary,
 		)
@@ -2185,24 +2410,28 @@ func (v *Validator) parseRegularJoinClause() bool {
 		return v.Sequence(
 			func() bool {
 				return v.Optional(func() bool {
-					return v.Choice(
-						func() bool { return v.MatchWord("INNER") },
+					return v.Sequence(
 						func() bool {
-							return v.Sequence(
-								v.wordsValue("LEFT", "RIGHT", "FULL"),
-								func() bool { return v.Optional(func() bool { return v.MatchWord("OUTER") }) },
+							return v.Choice(
+								func() bool { return v.MatchWord("INNER") },
+								func() bool {
+									return v.Sequence(
+										v.wordsValue("LEFT", "RIGHT", "FULL"),
+										func() bool { return v.Optional(func() bool { return v.MatchWord("OUTER") }) },
+									)
+								},
 							)
 						},
+						func() bool {
+							return v.Optional(func() bool {
+								if v.MatchWord("DIRECTED") {
+									directed = true
+									return true
+								}
+								return false
+							})
+						},
 					)
-				})
-			},
-			func() bool {
-				return v.Optional(func() bool {
-					if v.MatchWord("DIRECTED") {
-						directed = true
-						return true
-					}
-					return false
 				})
 			},
 			func() bool { return v.MatchWord("JOIN") },
@@ -2213,7 +2442,7 @@ func (v *Validator) parseRegularJoinClause() bool {
 						func() bool {
 							return v.Sequence(
 								func() bool { return v.MatchWord("ON") },
-								func() bool { return v.parseJoinOnCondition(directed) },
+								func() bool { return v.parseJoinOnCondition() },
 							)
 						},
 						func() bool {
@@ -2248,10 +2477,11 @@ func (v *Validator) parseRegularJoinClause() bool {
 }
 
 // parseJoinOnCondition consumes a non-empty JOIN ON condition up to the next
-// join keyword, comma, START WITH / CONNECT BY, directed read-order FIRST/LAST,
-// or SELECT clause boundary. Function calls like LEFT(a.s, 2) / RIGHT(b.s, 2)
-// and qualified columns like a.left are NOT treated as join boundaries.
-func (v *Validator) parseJoinOnCondition(directed bool) bool {
+// join keyword, USING, comma, START WITH / CONNECT BY, read-order FIRST/LAST
+// following a value, or SELECT clause boundary. Function calls like
+// LEFT(a.s, 2) / RIGHT(b.s, 2) and qualified columns like a.left are NOT
+// treated as join boundaries.
+func (v *Validator) parseJoinOnCondition() bool {
 	start := v.pos
 	for !v.atSelectBoundary() {
 		if v.Peek().Kind == sqltok.Comma {
@@ -2264,6 +2494,8 @@ func (v *Validator) parseJoinOnCondition(directed bool) bool {
 			u := strings.ToUpper(v.Peek().Text(v.src))
 			nextIsLParen := v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen
 			switch u {
+			case "USING":
+				return true
 			case "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "DIRECTED", "ASOF":
 				if !nextIsLParen {
 					return true
@@ -2277,8 +2509,16 @@ func (v *Validator) parseJoinOnCondition(directed bool) bool {
 					return true
 				}
 			case "FIRST", "LAST":
-				if directed && nextIsLParen {
-					return true
+				// Stop at a trailing `FIRST(alias)` / `LAST(alias)` read-order clause
+				// after a completed value token (not after `=` / `AND` / etc.).
+				if nextIsLParen {
+					prev := v.tokens[v.pos-1]
+					prevIsValue := prev.Kind == sqltok.Identifier || prev.Kind == sqltok.QuotedIdent ||
+						prev.Kind == sqltok.NumberLit || prev.Kind == sqltok.StringLit ||
+						prev.Kind == sqltok.RParen || prev.Kind == sqltok.RBracket
+					if prevIsValue {
+						return true
+					}
 				}
 			}
 		}
@@ -2324,14 +2564,86 @@ func (v *Validator) parseHierarchicalClause() bool {
 		}
 		return true
 	}
-	connectByBody := func(stopAtStart bool) bool {
-		stopWord, stopNext := "", ""
-		if stopAtStart {
-			stopWord, stopNext = "START", "WITH"
+	// Each CONNECT BY relationship expression (separated by `,` or `AND`) must
+	// contain PRIOR exactly once (on either side of `=`, never zero or twice).
+	connectByCond := func(stopAtStart bool) bool {
+		if v.AtEnd() {
+			v.expect("PRIOR")
+			v.expect("predicate")
+			return false
 		}
+		start := v.pos
+		priorCount := 0
+		nonPriorTokens := 0
+		for !v.atSelectBoundary() {
+			if v.Peek().Kind == sqltok.Comma {
+				break
+			}
+			if v.peekUnquotedWord("AND") {
+				break
+			}
+			if v.rowLimitBeginsClause(start, false) {
+				break
+			}
+			if stopAtStart && v.peekUnquotedWord("START") &&
+				(v.pos+1 >= len(v.tokens) || v.peekUnquotedWordAt(v.pos+1, "WITH")) {
+				break
+			}
+			if v.peekUnquotedWord("PRIOR") {
+				priorCount++
+				if priorCount > 1 {
+					v.expect("expression")
+					return false
+				}
+				v.advance()
+				continue
+			}
+			if v.Peek().Kind == sqltok.LParen {
+				parenStart := v.pos
+				if !v.consumeBalancedParens() {
+					return false
+				}
+				for i := parenStart + 1; i < v.pos-1; i++ {
+					if v.peekUnquotedWordAt(i, "PRIOR") {
+						priorCount++
+					} else {
+						nonPriorTokens++
+					}
+				}
+				if priorCount > 1 {
+					return false
+				}
+				continue
+			}
+			nonPriorTokens++
+			v.advance()
+		}
+		if v.pos == start || nonPriorTokens == 0 {
+			v.expect("predicate")
+			return false
+		}
+		if priorCount != 1 {
+			v.expect("PRIOR")
+			return false
+		}
+		return true
+	}
+	connectByBody := func(stopAtStart bool) bool {
 		return v.Sequence(
-			func() bool { return v.Optional(func() bool { return v.MatchWord("PRIOR") }) },
-			func() bool { return consumeUntil(stopWord, stopNext, "predicate") },
+			func() bool { return connectByCond(stopAtStart) },
+			func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(
+						func() bool {
+							return v.Choice(
+								func() bool { return v.Match(sqltok.Comma) },
+								func() bool { return v.MatchWord("AND") },
+							)
+						},
+						func() bool { return connectByCond(stopAtStart) },
+					)
+				})
+			},
 		)
 	}
 	return v.Choice(
@@ -2377,9 +2689,22 @@ func (v *Validator) selectWhereClause() bool {
 //	| GROUP BY <groupElem> [ , <groupElem> ]*
 //
 // where <groupElem> is `CUBE (...)`, `ROLLUP (...)`, `GROUPING SETS (...)`, or
-// an expression. Bare CUBE / ROLLUP / GROUPING SETS without parens are rejected.
+// an expression. CUBE / ROLLUP / GROUPING are non-reserved in Snowflake, so
+// `GROUP BY cube, rollup` parses as column names; the extension form is
+// committed when `(` or `SETS` follows, or when CUBE / ROLLUP / GROUPING stands
+// alone at the end of the GROUP BY clause (`GROUP BY CUBE`, `GROUP BY GROUPING SETS`).
 func (v *Validator) selectGroupByClause() bool {
-	groupElem := func() bool {
+	nextIsClauseEnd := func(idx int) bool {
+		if idx >= len(v.tokens) {
+			return true
+		}
+		saved := v.save()
+		v.pos = idx
+		atEnd := v.atSelectBoundary() || v.rowLimitBeginsClause(idx-1, false)
+		v.restore(saved)
+		return atEnd
+	}
+	groupElem := func(elemIdx int) bool {
 		return v.Choice(
 			func() bool {
 				return v.Sequence(
@@ -2400,8 +2725,17 @@ func (v *Validator) selectGroupByClause() bool {
 				)
 			},
 			func() bool {
-				// Reject bare CUBE / ROLLUP / GROUPING (without parens / SETS).
-				if v.peekUnquotedWord("CUBE") || v.peekUnquotedWord("ROLLUP") || v.peekUnquotedWord("GROUPING") {
+				// Commit to the extension (and flag missing parens / SETS) when:
+				// - `CUBE (` / `ROLLUP (` / `GROUPING SETS` failed above, OR
+				// - bare `CUBE` / `ROLLUP` / `GROUPING` stands alone at clause end.
+				if (v.peekUnquotedWord("CUBE") || v.peekUnquotedWord("ROLLUP")) &&
+					((v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen) ||
+						(elemIdx == 0 && nextIsClauseEnd(v.pos+1))) {
+					return false
+				}
+				if v.peekUnquotedWord("GROUPING") &&
+					(v.peekUnquotedWordAt(v.pos+1, "SETS") ||
+						(elemIdx == 0 && nextIsClauseEnd(v.pos+1))) {
 					return false
 				}
 				start := v.pos
@@ -2434,11 +2768,16 @@ func (v *Validator) selectGroupByClause() bool {
 			return v.Choice(
 				func() bool { return v.MatchWord("ALL") },
 				func() bool {
+					elemIdx := 0
 					return v.Sequence(
-						groupElem,
+						func() bool { return groupElem(0) },
 						func() bool {
 							return v.ZeroOrMore(func() bool {
-								return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, groupElem)
+								elemIdx++
+								return v.Sequence(
+									func() bool { return v.Match(sqltok.Comma) },
+									func() bool { return groupElem(elemIdx) },
+								)
 							})
 						},
 					)

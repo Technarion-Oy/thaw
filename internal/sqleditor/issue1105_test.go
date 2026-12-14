@@ -39,12 +39,18 @@ func TestIssue1105_GrammarExpectedAt(t *testing.T) {
 			name: "after FROM t offers join, time-travel, transform, sample, resample, connect-by keywords",
 			sql:  "SELECT * FROM t |",
 			wantKeywords: []string{
-				"JOIN", "INNER", "LEFT", "RIGHT", "FULL", "NATURAL", "CROSS", "DIRECTED", "ASOF",
+				"JOIN", "INNER", "LEFT", "RIGHT", "FULL", "NATURAL", "CROSS", "ASOF",
 				"AT", "BEFORE", "CHANGES", "MATCH_RECOGNIZE", "PIVOT", "UNPIVOT",
 				"SAMPLE", "TABLESAMPLE", "RESAMPLE", "START", "CONNECT",
 				"WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "FETCH", "FOR",
 			},
-			notKeywords: []string{"FROM", "OUTER", "ON", "USING", "MATCH_CONDITION"},
+			notKeywords: []string{"FROM", "OUTER", "DIRECTED", "ON", "USING", "MATCH_CONDITION"},
+		},
+		{
+			name:         "after FROM t INNER offers DIRECTED and JOIN",
+			sql:          "SELECT * FROM t INNER |",
+			wantKeywords: []string{"DIRECTED", "JOIN"},
+			notKeywords:  []string{"OUTER", "WHERE"},
 		},
 		{
 			name:         "ORDER BY a offers ASC, DESC, NULLS",
@@ -146,8 +152,10 @@ func TestIssue1105_ValidateGrammarAndAntiPatterns(t *testing.T) {
 	malformed := []string{
 		`SELECT * FROM a ASOF JOIN b ON a.id = b.id`,
 		`SELECT * FROM a ASOF JOIN b MATCH_CONDITION (a.t = b.t)`,
+		`SELECT * FROM a ASOF JOIN b MATCH_CONDITION (a.ts >= b.ts) ON a.x = b.x OR a.y = b.y`,
 		`SELECT * FROM t SAMPLE`,
 		`SELECT * FROM t SAMPLE FOO (10)`,
+		`SELECT * FROM t SAMPLE SYSTEM (10 ROWS)`,
 		`SELECT * FROM t AT`,
 		`SELECT * FROM t AT (BOGUS => 1)`,
 		`SELECT * FROM t BEFORE (TIMESTAMP => 1)`,
@@ -157,6 +165,7 @@ func TestIssue1105_ValidateGrammarAndAntiPatterns(t *testing.T) {
 		`SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY c)`,
 		`SELECT * FROM a LEFT INNER JOIN b ON a.id = b.id`,
 		`SELECT * FROM a CROSS JOIN b ON a.id = b.id`,
+		`SELECT * FROM a DIRECTED JOIN b ON a.id = b.id`,
 		`SELECT a FROM t GROUP BY CUBE`,
 		`SELECT a FROM t ORDER BY a NULLS MIDDLE`,
 		`SELECT a FROM t LIMIT`,
@@ -165,8 +174,12 @@ func TestIssue1105_ValidateGrammarAndAntiPatterns(t *testing.T) {
 		`SELECT TOP FROM t`,
 		`SELECT a INTO FROM t`,
 		`SELECT * FROM t START WITH a = 1`,
+		`SELECT * FROM t CONNECT BY a = b`,
+		`SELECT * FROM t CONNECT BY PRIOR a = PRIOR b`,
 		`SELECT * FROM t RESAMPLE (PARTITION BY id)`,
 		`SELECT * FROM SEMANTIC_VIEW()`,
+		`SELECT * FROM SEMANTIC_VIEW(sv)`,
+		`SELECT * FROM SEMANTIC_VIEW(sv WHERE x = 1)`,
 		`WITH c AS (SELECT 1)`,
 	}
 	for _, sql := range malformed {
@@ -189,6 +202,10 @@ func TestIssue1105_ValidateGrammarAndAntiPatterns(t *testing.T) {
 		`SELECT a FROM t LIMIT $$$$`,
 		`SELECT * FROM sample SAMPLE (10)`,
 		`SELECT * FROM limit LIMIT 5`,
+		`SELECT * FROM VALUES (1, 'one'), (2, 'two')`,
+		`SELECT * FROM t SAMPLE (?)`,
+		`SELECT a FROM t GROUP BY cube, rollup`,
+		`SELECT a, b, FROM t`,
 	}
 	for _, sql := range clean {
 		if m := grammarMarkers(sql); len(m) != 0 {

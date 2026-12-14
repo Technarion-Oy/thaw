@@ -59,7 +59,7 @@ func TestIssue1105_ExpectedAt(t *testing.T) {
 			name: "SELECT * FROM t | offers joins, time travel, transforms, sample, resample, connect by, and clauses",
 			sql:  "SELECT * FROM t |",
 			want: []string{
-				"JOIN", "INNER", "LEFT", "RIGHT", "FULL", "NATURAL", "CROSS", "DIRECTED", "ASOF",
+				"JOIN", "INNER", "LEFT", "RIGHT", "FULL", "NATURAL", "CROSS", "ASOF",
 				"AT", "BEFORE", "CHANGES",
 				"MATCH_RECOGNIZE", "PIVOT", "UNPIVOT",
 				"SAMPLE", "TABLESAMPLE", "RESAMPLE",
@@ -67,7 +67,13 @@ func TestIssue1105_ExpectedAt(t *testing.T) {
 				"WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER", "LIMIT", "OFFSET", "FETCH", "FOR",
 				"UNION", "INTERSECT", "EXCEPT", "MINUS",
 			},
-			notWant: []string{"FROM", "OUTER", "ON", "USING", "MATCH_CONDITION"},
+			notWant: []string{"FROM", "OUTER", "DIRECTED", "ON", "USING", "MATCH_CONDITION"},
+		},
+		{
+			name:    "SELECT * FROM t INNER | offers DIRECTED, JOIN",
+			sql:     "SELECT * FROM t INNER |",
+			want:    []string{"DIRECTED", "JOIN"},
+			notWant: []string{"OUTER", "WHERE"},
 		},
 		{
 			name:    "SELECT * FROM t LEFT | offers OUTER, DIRECTED, JOIN",
@@ -76,10 +82,16 @@ func TestIssue1105_ExpectedAt(t *testing.T) {
 			notWant: []string{"INNER", "WHERE"},
 		},
 		{
-			name:    "SELECT * FROM t NATURAL | offers INNER, LEFT, RIGHT, FULL, DIRECTED, JOIN",
+			name:    "SELECT * FROM t NATURAL | offers INNER, LEFT, RIGHT, FULL, JOIN",
 			sql:     "SELECT * FROM t NATURAL |",
-			want:    []string{"INNER", "LEFT", "RIGHT", "FULL", "DIRECTED", "JOIN"},
-			notWant: []string{"CROSS", "WHERE"},
+			want:    []string{"INNER", "LEFT", "RIGHT", "FULL", "JOIN"},
+			notWant: []string{"CROSS", "DIRECTED", "WHERE"},
+		},
+		{
+			name:    "SELECT * FROM t NATURAL INNER | offers DIRECTED, JOIN",
+			sql:     "SELECT * FROM t NATURAL INNER |",
+			want:    []string{"DIRECTED", "JOIN"},
+			notWant: []string{"OUTER", "WHERE"},
 		},
 		{
 			name:    "SELECT * FROM t CROSS | offers DIRECTED, JOIN",
@@ -254,6 +266,12 @@ func TestIssue1105_ExpectedAt(t *testing.T) {
 			want:    []string{"USING", "INCREMENT", "PARTITION", "METADATA_COLUMNS"},
 			notWant: []string{"WHERE"},
 		},
+		{
+			name:    "SELECT * FROM t RESAMPLE (USING ts INCREMENT BY 1 METADATA_COLUMNS | offers IS_GENERATED, BUCKET_START",
+			sql:     "SELECT * FROM t RESAMPLE (USING ts INCREMENT BY 1 METADATA_COLUMNS |",
+			want:    []string{"IS_GENERATED", "BUCKET_START"},
+			notWant: []string{"WHERE"},
+		},
 
 		// ── SEMANTIC_VIEW ──
 		{
@@ -391,10 +409,15 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		`SELECT * FROM a ASOF JOIN b ON a.id = b.id`,
 		`SELECT * FROM a ASOF JOIN b MATCH_CONDITION (a.t = b.t)`,
 		`SELECT * FROM a ASOF JOIN b`,
+		`SELECT * FROM a ASOF JOIN b MATCH_CONDITION (a.ts >= b.ts) ON a.x = b.x OR a.y = b.y`,
+		`SELECT * FROM a ASOF JOIN b MATCH_CONDITION (a.ts >= b.ts) ON a.x > b.x`,
 		// SAMPLE / TABLESAMPLE
 		`SELECT * FROM t SAMPLE`,
 		`SELECT * FROM t SAMPLE FOO (10)`,
 		`SELECT * FROM t SAMPLE ()`,
+		`SELECT * FROM t SAMPLE SYSTEM (10 ROWS)`,
+		`SELECT * FROM t SAMPLE BLOCK (10 ROWS)`,
+		`SELECT * FROM t SAMPLE (10 ROWS) SEED`,
 		// AT / BEFORE
 		`SELECT * FROM t AT`,
 		`SELECT * FROM t AT (BOGUS => 1)`,
@@ -422,6 +445,16 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		`SELECT * FROM a JOIN`,
 		`SELECT * FROM a CROSS JOIN b ON a.id = b.id`,
 		`SELECT * FROM a NATURAL JOIN b ON a.id = b.id`,
+		`SELECT * FROM a DIRECTED JOIN b ON a.id = b.id`,
+		`SELECT * FROM a NATURAL DIRECTED JOIN b`,
+		`SELECT * FROM a JOIN b ON a.id = b.id USING (id)`,
+		`SELECT * FROM a JOIN b ON a.id = b.id FIRST(b)`,
+		// LATERAL / VALUES / stage params
+		`SELECT * FROM LATERAL t`,
+		`SELECT * FROM (VALUES ())`,
+		`SELECT * FROM (VALUES)`,
+		`SELECT * FROM VALUES ()`,
+		`SELECT * FROM @stage (BOGUS => 1)`,
 		// GROUP BY
 		`SELECT a FROM t GROUP BY CUBE`,
 		`SELECT a FROM t GROUP BY ROLLUP`,
@@ -440,19 +473,29 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		// FOR UPDATE
 		`SELECT a FROM t FOR UPDATE WAIT`,
 		`SELECT a FROM t FOR UPDATE BOGUS`,
-		// TOP / INTO
+		// SELECT header / TOP / INTO
 		`SELECT TOP FROM t`,
+		`SELECT TOP 5 TOP 5 a FROM t`,
+		`SELECT DISTINCT ALL a FROM t`,
+		`SELECT ALL DISTINCT a FROM t`,
+		`SELECT , FROM t`,
+		`SELECT a,, FROM t`,
 		`SELECT a INTO FROM t`,
 		`SELECT INTO :v FROM t`,
 		// START WITH / CONNECT BY
 		`SELECT * FROM t START WITH a = 1`,
 		`SELECT * FROM t CONNECT BY`,
 		`SELECT * FROM t START WITH a = 1 CONNECT BY`,
+		`SELECT * FROM t CONNECT BY a = b`,
+		`SELECT * FROM t CONNECT BY PRIOR a = PRIOR b`,
 		// RESAMPLE
 		`SELECT * FROM t RESAMPLE (PARTITION BY id)`,
 		`SELECT * FROM t RESAMPLE ()`,
+		`SELECT * FROM t RESAMPLE (USING ts INCREMENT BY 1 METADATA_COLUMNS FOO())`,
 		// SEMANTIC_VIEW
 		`SELECT * FROM SEMANTIC_VIEW()`,
+		`SELECT * FROM SEMANTIC_VIEW(sv)`,
+		`SELECT * FROM SEMANTIC_VIEW(sv WHERE x = 1)`,
 		// WITH without trailing query
 		`WITH c AS (SELECT 1)`,
 		// Stray tokens / dangling AS after FROM ref
@@ -494,11 +537,17 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT 1 INTO :v`,
 		`SELECT a, b INTO :x, :y FROM t WHERE id = 1`,
 
+		// SELECT trailing comma in column list
+		`SELECT a, b, FROM t`,
+		`SELECT a, FROM t`,
+
 		// FROM objectReference variants
 		`SELECT * FROM db.sch.tbl AS t`,
 		`SELECT * FROM t1, t2`,
 		`SELECT * FROM (SELECT 1 AS a) AS s`,
 		`SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS v (id, name)`,
+		`SELECT * FROM VALUES (1, 'one'), (2, 'two')`,
+		`SELECT * FROM VALUES (1, 'one'), (2, 'two') AS v (id, name)`,
 		`SELECT * FROM (VALUES (1, 2)) SAMPLE (50)`,
 		`SELECT * FROM TABLE(FLATTEN(input => parse_json('[1,2]'))) f`,
 		`SELECT * FROM TABLE(GENERATOR(ROWCOUNT => 10))`,
@@ -543,7 +592,6 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM a NATURAL INNER DIRECTED JOIN b`,
 		`SELECT * FROM a INNER DIRECTED JOIN b ON a.id = b.id FIRST(b)`,
 		`SELECT * FROM a LEFT DIRECTED JOIN b USING (id) LAST(a)`,
-		`SELECT * FROM a DIRECTED JOIN b ON a.id = b.id`,
 		`SELECT * FROM (a JOIN b ON a.id = b.id) LEFT JOIN c ON a.id = c.id`,
 		`SELECT * FROM a JOIN b ON LEFT(a.code, 2) = RIGHT(b.code, 2)`,
 		`SELECT * FROM a JOIN b ON a.id = b.id, c`,
@@ -551,6 +599,7 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		// ASOF JOIN
 		`SELECT * FROM trades ASOF JOIN quotes MATCH_CONDITION (trades.ts >= quotes.ts)`,
 		`SELECT * FROM trades t ASOF JOIN quotes q MATCH_CONDITION (t.ts <= q.ts) ON t.sym = q.sym`,
+		`SELECT * FROM trades t ASOF JOIN quotes q MATCH_CONDITION (t.ts <= q.ts) ON t.sym = q.sym AND t.exch = q.exch`,
 		`SELECT * FROM trades ASOF JOIN quotes MATCH_CONDITION (trades.ts > quotes.ts) USING (sym)`,
 
 		// LATERAL
@@ -575,11 +624,14 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 
 		// SAMPLE / TABLESAMPLE
 		`SELECT * FROM t SAMPLE (10)`,
+		`SELECT * FROM t SAMPLE (?)`,
+		`SELECT * FROM t SAMPLE (? ROWS)`,
 		`SELECT * FROM t SAMPLE (100 ROWS)`,
 		`SELECT * FROM t TABLESAMPLE BERNOULLI (20.5)`,
 		`SELECT * FROM t SAMPLE ROW (10 ROWS)`,
 		`SELECT * FROM t SAMPLE SYSTEM (5) REPEATABLE (99)`,
 		`SELECT * FROM t SAMPLE BLOCK (10) SEED (42)`,
+		`SELECT * FROM t SAMPLE SYSTEM (?) SEED (?)`,
 		`SELECT * FROM t AS a SAMPLE (10)`,
 		`SELECT * FROM t SAMPLE (10) AS a`,
 
@@ -595,6 +647,8 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT id, parent_id, LEVEL FROM emp START WITH parent_id IS NULL CONNECT BY parent_id = PRIOR id`,
 		`SELECT id, LEVEL FROM emp CONNECT BY PRIOR id = parent_id`,
 		`SELECT id FROM emp CONNECT BY PRIOR id = parent_id START WITH parent_id IS NULL`,
+		`SELECT id FROM emp CONNECT BY PRIOR a = b, c = PRIOR d`,
+		`SELECT id FROM emp CONNECT BY PRIOR a = b AND c = PRIOR d`,
 
 		// GROUP BY / CUBE / ROLLUP / GROUPING SETS
 		`SELECT a, b, COUNT(*) FROM t GROUP BY a, b`,
@@ -603,6 +657,7 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT a, b, COUNT(*) FROM t GROUP BY x, ROLLUP (a, b)`,
 		`SELECT a, b, COUNT(*) FROM t GROUP BY GROUPING SETS ((a, b), (a), ())`,
 		`SELECT a, b, COUNT(*) FROM t GROUP BY a, CUBE (b, c) HAVING COUNT(*) > 1`,
+		`SELECT a FROM t GROUP BY cube, rollup`,
 
 		// ORDER BY
 		`SELECT a, b FROM t ORDER BY a ASC NULLS FIRST, b DESC NULLS LAST`,
