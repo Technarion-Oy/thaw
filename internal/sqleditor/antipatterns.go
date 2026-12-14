@@ -1417,8 +1417,9 @@ func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 
 // validateTimeTravelClauses checks AT(...) / BEFORE(...) Time Travel clauses:
 //   - parentheses are required (bare AT TIMESTAMP ... is invalid)
-//   - exactly one keyword argument (TIMESTAMP/OFFSET/STATEMENT/STREAM/VERSION_TAG/VERSION_REF/VERSION for AT; STATEMENT only for BEFORE)
+//   - exactly one keyword argument (TIMESTAMP/OFFSET/STATEMENT/STREAM/VERSION_TAG/VERSION_REF/VERSION for AT; TIMESTAMP/OFFSET/STATEMENT for BEFORE)
 //   - the => operator is required
+//   - STREAM / Iceberg VERSION_* are not valid inside BEFORE
 func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 	var markers []DiagMarker
 
@@ -1503,7 +1504,7 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 					"Missing '=>' operator in "+keyword+" clause. Use "+bareKW+" => <value>."))
 			} else if keyword == "BEFORE" {
 				markers = append(markers, diagMarkerSpan(r,
-					"Invalid BEFORE clause. Expected STATEMENT => <query_id>."))
+					"Invalid BEFORE clause. Expected one of: TIMESTAMP =>, OFFSET =>, STATEMENT =>."))
 			} else {
 				markers = append(markers, diagMarkerSpan(r,
 					"Invalid AT clause. Expected one of: TIMESTAMP =>, OFFSET =>, STATEMENT =>, STREAM =>, VERSION_TAG =>, VERSION_REF =>, VERSION =>."))
@@ -1517,10 +1518,10 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 			continue
 		}
 
-		// Exactly one argument — BEFORE only supports STATEMENT =>.
-		if keyword == "BEFORE" && args[0] != "STATEMENT" {
+		// Exactly one argument — STREAM and Iceberg VERSION_* are AT-only.
+		if keyword == "BEFORE" && args[0] != "TIMESTAMP" && args[0] != "OFFSET" && args[0] != "STATEMENT" {
 			markers = append(markers, diagMarkerSpan(r,
-				args[0]+" => is not valid in a BEFORE clause. BEFORE only supports STATEMENT =>."))
+				args[0]+" => is not valid in a BEFORE clause. "+args[0]+" is only supported with AT."))
 		}
 	}
 

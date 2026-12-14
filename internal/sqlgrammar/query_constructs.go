@@ -172,7 +172,11 @@ func (v *Validator) ParseFrom() bool {
 //	        VERSION_REF => '<ref_name>' |
 //	        VERSION => <snapshot_id> }
 //	    )
-//	  | BEFORE ( STATEMENT => <id> ) }
+//	  | BEFORE (
+//	      { TIMESTAMP => <timestamp> |
+//	        OFFSET => <time_difference> |
+//	        STATEMENT => <id> }
+//	    ) }
 //	[ ... ]
 func (v *Validator) ParseAtBefore() bool {
 	return v.Sequence(
@@ -1013,17 +1017,18 @@ func (v *Validator) consumeClauseBodyOpts(requireOne bool, label string, stopAtI
 	return true
 }
 
-// parseSubqueryBody parses the inside of a parenthesized query `( <query> )`.
+// parseSubqueryBody parses the inside of a parenthesized query `( <query> )`,
+// including parenthesized set operations such as `((SELECT 1) UNION ALL (SELECT 2))`.
 func (v *Validator) parseSubqueryBody() bool {
 	return v.Choice(
 		v.ParseWith,
 		v.ParseSelect,
 		v.parseValuesBody,
-		v.parseParenQuery,
+		v.parseParenSetQuery,
 	)
 }
 
-// parseParenQuery matches `( <query> ) [ setOp … ] [ tail ]`.
+// parseParenQuery matches a single parenthesized query `( <subqueryBody> )`.
 func (v *Validator) parseParenQuery() bool {
 	return v.Sequence(
 		func() bool { return v.Match(sqltok.LParen) },
@@ -1032,25 +1037,28 @@ func (v *Validator) parseParenQuery() bool {
 	)
 }
 
+// parseParenSetQuery matches `( <query> ) [ setOp { ( <query> ) | <selectCore> } ]* [ tail ]`.
+func (v *Validator) parseParenSetQuery() bool {
+	return v.Sequence(
+		v.parseParenQuery,
+		func() bool {
+			return v.ZeroOrMore(func() bool {
+				return v.Sequence(
+					v.parseSetOperator,
+					func() bool { return v.Choice(v.parseParenQuery, v.parseSelectCore) },
+				)
+			})
+		},
+		v.parseSelectTail,
+	)
+}
+
 // parseWithTrailingStmt parses the main query or DML statement required after a
 // WITH CTE list.
 func (v *Validator) parseWithTrailingStmt() bool {
 	return v.Choice(
 		v.ParseSelect,
-		func() bool {
-			return v.Sequence(
-				v.parseParenQuery,
-				func() bool {
-					return v.ZeroOrMore(func() bool {
-						return v.Sequence(
-							v.parseSetOperator,
-							func() bool { return v.Choice(v.parseParenQuery, v.parseSelectCore) },
-						)
-					})
-				},
-				v.parseSelectTail,
-			)
-		},
+		v.parseParenSetQuery,
 		v.ParseValues,
 		v.ParseInsert,
 		v.ParseInsertMultiTable,
@@ -1585,9 +1593,13 @@ func (v *Validator) parseTablePrimaryModifiers() bool {
 	if v.parseMatchRecognizeClause() {
 		hasAlias = false
 	}
-	if v.Choice(v.parsePivotClause, v.parseUnpivotClause) {
-		hasAlias = false
-	}
+	v.ZeroOrMore(func() bool {
+		if v.Choice(v.parsePivotClause, v.parseUnpivotClause) {
+			hasAlias = false
+			return true
+		}
+		return false
+	})
 	if v.parseResampleClause() {
 		hasAlias = false
 	}
@@ -1675,16 +1687,42 @@ func (v *Validator) parseParenArgExpr() bool {
 	return true
 }
 
-// parseAtBeforeClause matches:
+// parseAtBeforeClause matches plain Time Travel:
 //
 //	AT ( { TIMESTAMP | OFFSET | STATEMENT | STREAM | VERSION_TAG | VERSION_REF | VERSION } => <expr> )
-//	| BEFORE ( STATEMENT => <expr> )
+//	| BEFORE ( { TIMESTAMP | OFFSET | STATEMENT } => <expr> )
 func (v *Validator) parseAtBeforeClause() bool {
 	atForm := func() bool {
 		return v.Sequence(
 			func() bool { return v.MatchWord("AT") },
 			func() bool { return v.Match(sqltok.LParen) },
 			v.wordsValue("TIMESTAMP", "OFFSET", "STATEMENT", "STREAM", "VERSION_TAG", "VERSION_REF", "VERSION"),
+			func() bool { return v.MatchOp("=>") },
+			v.parseParenArgExpr,
+			func() bool { return v.Match(sqltok.RParen) },
+		)
+	}
+	beforeForm := func() bool {
+		return v.Sequence(
+			func() bool { return v.MatchWord("BEFORE") },
+			func() bool { return v.Match(sqltok.LParen) },
+			v.wordsValue("TIMESTAMP", "OFFSET", "STATEMENT"),
+			func() bool { return v.MatchOp("=>") },
+			v.parseParenArgExpr,
+			func() bool { return v.Match(sqltok.RParen) },
+		)
+	}
+	return v.Choice(atForm, beforeForm)
+}
+
+// parseChangesAtBeforeClause matches the AT / BEFORE clause inside CHANGES,
+// where BEFORE accepts only `STATEMENT => <id>` per the CHANGES docs.
+func (v *Validator) parseChangesAtBeforeClause() bool {
+	atForm := func() bool {
+		return v.Sequence(
+			func() bool { return v.MatchWord("AT") },
+			func() bool { return v.Match(sqltok.LParen) },
+			v.wordsValue("TIMESTAMP", "OFFSET", "STATEMENT", "STREAM"),
 			func() bool { return v.MatchOp("=>") },
 			v.parseParenArgExpr,
 			func() bool { return v.Match(sqltok.RParen) },
@@ -1735,7 +1773,7 @@ func (v *Validator) parseChangesEndClause() bool {
 func (v *Validator) parseChangesClause() bool {
 	return v.Sequence(
 		v.parseChangesHeader,
-		v.parseAtBeforeClause,
+		v.parseChangesAtBeforeClause,
 		func() bool { return v.Optional(v.parseChangesEndClause) },
 	)
 }

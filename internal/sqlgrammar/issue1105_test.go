@@ -148,8 +148,14 @@ func TestIssue1105_ExpectedAt(t *testing.T) {
 			notWant: []string{"WHERE"},
 		},
 		{
-			name:    "SELECT * FROM t BEFORE (| offers STATEMENT only",
+			name:    "SELECT * FROM t BEFORE (| offers TIMESTAMP, OFFSET, STATEMENT",
 			sql:     "SELECT * FROM t BEFORE (|",
+			want:    []string{"TIMESTAMP", "OFFSET", "STATEMENT"},
+			notWant: []string{"STREAM", "VERSION_TAG", "VERSION_REF", "VERSION"},
+		},
+		{
+			name:    "SELECT * FROM t CHANGES (INFORMATION => DEFAULT) BEFORE (| offers STATEMENT only",
+			sql:     "SELECT * FROM t CHANGES (INFORMATION => DEFAULT) BEFORE (|",
 			want:    []string{"STATEMENT"},
 			notWant: []string{"TIMESTAMP", "OFFSET", "STREAM", "VERSION_TAG"},
 		},
@@ -422,12 +428,13 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		// AT / BEFORE
 		`SELECT * FROM t AT`,
 		`SELECT * FROM t AT (BOGUS => 1)`,
-		`SELECT * FROM t BEFORE (TIMESTAMP => 1)`,
-		`SELECT * FROM t BEFORE (OFFSET => -60)`,
 		`SELECT * FROM t BEFORE (STREAM => 's')`,
+		`SELECT * FROM t BEFORE (VERSION_TAG => 'v1')`,
 		`SELECT * FROM t AT (TIMESTAMP => )`,
 		// CHANGES
 		`SELECT * FROM t CHANGES (INFORMATION => DEFAULT)`,
+		`SELECT * FROM t CHANGES (INFORMATION => DEFAULT) BEFORE (TIMESTAMP => 1)`,
+		`SELECT * FROM t CHANGES (INFORMATION => DEFAULT) BEFORE (OFFSET => -60)`,
 		`SELECT * FROM t CHANGES (BOGUS => DEFAULT) AT (OFFSET => -60)`,
 		// PIVOT / UNPIVOT
 		`SELECT * FROM t PIVOT`,
@@ -551,8 +558,10 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 
 		// FROM objectReference variants
 		`SELECT * FROM db.sch.tbl AS t`,
+		`SELECT * FROM db..t`,
 		`SELECT * FROM t1, t2`,
 		`SELECT * FROM (SELECT 1 AS a) AS s`,
+		`SELECT * FROM ((SELECT 1) UNION ALL (SELECT 2)) u`,
 		`SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS v (id, name)`,
 		`SELECT * FROM VALUES (1, 'one'), (2, 'two')`,
 		`SELECT * FROM VALUES (1, 'one'), (2, 'two') AS v (id, name)`,
@@ -564,6 +573,7 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM TABLE(:my_tbl)`,
 		`SELECT * FROM IDENTIFIER('db.sch.tbl') AS t`,
 		`SELECT * FROM IDENTIFIER(:tbl)`,
+		`SELECT * FROM IDENTIFIER(?)`,
 		`SELECT $1, $2 FROM @my_stage/path/to/2026-01-01/file.csv (FILE_FORMAT => 'my_ff', PATTERN => '.*[.]csv') AS s`,
 		`SELECT $1 FROM '@my stage/path'`,
 		`SELECT $1 FROM '@my stage/path' (FILE_FORMAT => 'my_ff') AS s`,
@@ -581,6 +591,8 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM my_iceberg AT (VERSION_TAG => 'audit_2026_q1')`,
 		`SELECT * FROM my_iceberg AT (VERSION_REF => 'main')`,
 		`SELECT * FROM my_iceberg AT (VERSION => 1234567890)`,
+		`SELECT * FROM t BEFORE (TIMESTAMP => '2024-01-01'::timestamp_ltz)`,
+		`SELECT * FROM t BEFORE (OFFSET => -60)`,
 		`SELECT * FROM t BEFORE (STATEMENT => '8e5d0ca9-005e-44e6-b858-a8f5b37c5726')`,
 
 		// CHANGES
@@ -630,6 +642,8 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM t PIVOT (SUM(amount) FOR month IN ('jan', 'feb')) AS p`,
 		`SELECT * FROM t PIVOT (SUM(amount) FOR month IN (ANY ORDER BY month DESC) DEFAULT ON NULL (0))`,
 		`SELECT * FROM t PIVOT (SUM(amount) FOR month IN (SELECT DISTINCT month FROM months))`,
+		`SELECT * FROM (SELECT 1 AS a, 2 AS d, 'x' AS q1, 'x' AS q2) PIVOT (SUM(a) FOR q1 IN ('x','y')) PIVOT (MAX(d) FOR q2 IN ('x','y'))`,
+		`SELECT * FROM t PIVOT (SUM(a) FOR m IN ('x','y')) UNPIVOT (v FOR k IN (x, y))`,
 		`SELECT * FROM t UNPIVOT (val FOR col IN (q1, q2, q3, q4))`,
 		`SELECT * FROM t UNPIVOT INCLUDE NULLS (val FOR col IN (q1, q2)) AS u`,
 		`SELECT * FROM t UNPIVOT EXCLUDE NULLS ((v1, v2) FOR col IN ((a1, a2) AS 'a', (b1, b2) AS 'b'))`,

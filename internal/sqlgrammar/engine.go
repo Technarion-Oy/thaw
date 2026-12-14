@@ -402,10 +402,12 @@ func (v *Validator) parseIdentKindExcluding(kind string, maxParts int, excluded 
 }
 
 // parseIdentKinds consumes a dot-qualified name (unbounded segments) and
-// records each label in kinds as expected on miss. Used when a single name slot
-// accepts multiple catalog object kinds (e.g. FROM <table>|<view>|<stream>).
+// records each label in kinds as expected on miss. Also accepts Snowflake's
+// double-dot default-PUBLIC-schema shorthand (`<db>..<object>`). Used when a
+// single name slot accepts multiple catalog object kinds (e.g. FROM
+// <table>|<view>|<stream>).
 func (v *Validator) parseIdentKinds(kinds ...string) bool {
-	_, next := sqltok.ReadIdentParts(v.tokens, v.src, v.pos, 0)
+	parts, next := sqltok.ReadIdentParts(v.tokens, v.src, v.pos, 0)
 	if next == v.pos {
 		for _, k := range kinds {
 			v.expect(k)
@@ -413,6 +415,13 @@ func (v *Validator) parseIdentKinds(kinds ...string) bool {
 		return false
 	}
 	v.pos = next
+	// Snowflake double-dot shorthand: `<db>..<object>` (default PUBLIC schema).
+	if len(parts) == 1 && v.pos+2 < len(v.tokens) &&
+		v.tokens[v.pos].Kind == sqltok.Dot &&
+		v.tokens[v.pos+1].Kind == sqltok.Dot &&
+		v.tokens[v.pos+2].Kind.IsIdentLike() {
+		v.pos += 3
+	}
 	if v.pos > v.furthest {
 		v.furthest, v.expected = v.pos, nil
 	}
@@ -684,15 +693,26 @@ func (v *Validator) parseDollarVar() bool {
 	return true
 }
 
+// parseQmarkBind matches a positional bind placeholder `?`.
+func (v *Validator) parseQmarkBind() bool {
+	t := v.Peek()
+	if t.Kind == sqltok.Other && t.Text(v.src) == "?" {
+		v.advance()
+		return true
+	}
+	return false
+}
+
 // parseIdentifierFn matches Snowflake's `IDENTIFIER( <arg> )` wrapper, which
-// resolves a bind reference, session variable, string literal, or name to an
-// object name where a table/object name is expected. Accepted as an atom so
-// `IDENTIFIER(:tbl)` / `IDENTIFIER($tbl)` parses anywhere a scalar/name does.
+// resolves a bind reference (`:v`, `?`), session variable (`$v`), string
+// literal, or name to an object name where a table/object name is expected.
 func (v *Validator) parseIdentifierFn() bool {
 	return v.Sequence(
 		func() bool { return v.MatchWord("IDENTIFIER") },
 		func() bool { return v.Match(sqltok.LParen) },
-		func() bool { return v.Choice(v.parseBindVar, v.parseDollarVar, v.parseString, v.parseIdentPath) },
+		func() bool {
+			return v.Choice(v.parseBindVar, v.parseQmarkBind, v.parseDollarVar, v.parseString, v.parseIdentPath)
+		},
 		func() bool { return v.Match(sqltok.RParen) },
 	)
 }
