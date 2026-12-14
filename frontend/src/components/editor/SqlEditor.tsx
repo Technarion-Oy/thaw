@@ -27,7 +27,9 @@ import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { GetObjectDDL, ListObjects, ListSchemas, GetTableColumns, GetTableColumnsWithTypes, GetSchemaForeignKeys, GetFunctionSuggestions, GetFunctionTooltip, GetAllFunctionNames } from "../../../bindings/thaw/internal/app/objectsservice";
-import { GetUserDDL } from "../../../bindings/thaw/internal/app/accountservice";
+import { GetUserDDL, ListUsers, ListShares, ListIntegrations, ListSecurityIntegrations, ListExternalVolumes } from "../../../bindings/thaw/internal/app/accountservice";
+import { ListRoles, ListAvailableRoles, ListWarehouses, ListComputePools } from "../../../bindings/thaw/internal/app/connectionservice";
+import { ListDatabaseRoles } from "../../../bindings/thaw/internal/app/containerservice";
 import { GetAISuggestion } from "../../../bindings/thaw/internal/app/aiservice";
 import { GetEditorPrefs } from "../../../bindings/thaw/internal/app/settingsservice";
 import { GitGetHeadFileContent } from "../../../bindings/thaw/internal/app/gitservice";
@@ -37,6 +39,7 @@ import { getSnowflakeSnippets, SNIPPET_CATEGORIES } from "./snowflakeSnippets";
 import { FUNCTION_CATEGORIES } from "./snowflakeSql";
 import { getOrCreateMenuId } from "./monacoMenu";
 import { UC, quoteIfNecessary, colCacheKey, normId, aiSchemaTables, statementTextInRanges, getFKs, getFKsCached, setFKCache, clearFKCache, currentCacheGeneration, bumpCacheGeneration, FKEntry, buildVariableSuggestions, identifierRangeAt, starMenuEligible, byteColToUtf16Col, gitDiffLines, OCCURRENCE_MAX_MATCHES, isOccurrenceLineSpanEligible, isOccurrenceTextEligible } from "./sqlEditorUtils";
+import { extractNamedKinds, isAccessManagementStatement, isUseRoleStatement, buildKindCompletionDrafts, SCHEMA_SCOPED_COMPLETION_KINDS, type CompletionItemDraft } from "./kindCompletions";
 import ExplainModal from "../results/ExplainModal";
 import { DEFAULT_EDITOR_PREFS, EditorPrefs, formatSQL } from "../../utils/sqlFormatter";
 import { kindSupportsDdl } from "../../utils/objectDdl";
@@ -126,6 +129,118 @@ const fetchedDatabaseSchemas = new Set<string>();
 // pipeline) await the SAME fetch instead of one claiming the key and the other
 // reading a still-empty store.
 const inflightSchemaFetches = new Map<string, Promise<void>>();
+
+// Account-level and per-database-role autocomplete caches (generation-guarded
+// and cleared by clearMetadataCaches on DDL execution / connection change).
+// A failed fetch (e.g. role lacks privilege for SHOW USERS / SHOW SHARES)
+// caches [] until clearMetadataCaches so typing never hammers Snowflake.
+const accountNameCache = new Map<string, string[]>();
+const inflightAccountNames = new Map<string, Promise<string[]>>();
+
+async function getCachedAccountNames(
+  key: string,
+  fetcher: () => Promise<string[]>,
+): Promise<string[]> {
+  const cached = accountNameCache.get(key);
+  if (cached !== undefined) return cached;
+  let inflight = inflightAccountNames.get(key);
+  if (!inflight) {
+    const gen = currentCacheGeneration();
+    inflight = (async () => {
+      try {
+        const names = await fetcher();
+        if (currentCacheGeneration() === gen) {
+          accountNameCache.set(key, names);
+        }
+        return names;
+      } catch {
+        if (currentCacheGeneration() === gen) {
+          accountNameCache.set(key, []);
+        }
+        return [];
+      } finally {
+        inflightAccountNames.delete(key);
+      }
+    })();
+    inflightAccountNames.set(key, inflight);
+  }
+  return inflight;
+}
+
+function getCachedRoles(preferAvailable: boolean): Promise<string[]> {
+  if (preferAvailable) {
+    return getCachedAccountNames("available_roles", async () => {
+      const storeRoles = useSessionStore.getState().roles;
+      if (storeRoles.length > 0) return storeRoles;
+      const avail = (await ListAvailableRoles().catch(() => null)) ?? [];
+      if (avail.length > 0) return avail;
+      return (await ListRoles().catch(() => null)) ?? [];
+    });
+  }
+  return getCachedAccountNames("roles", async () => {
+    const roles = (await ListRoles().catch(() => null)) ?? [];
+    if (roles.length > 0) return roles;
+    const storeRoles = useSessionStore.getState().roles;
+    if (storeRoles.length > 0) return storeRoles;
+    return (await ListAvailableRoles().catch(() => null)) ?? [];
+  });
+}
+
+function getCachedUsers(): Promise<string[]> {
+  return getCachedAccountNames("users", async () =>
+    ((await ListUsers()) ?? []).map((u) => u.name).filter(Boolean),
+  );
+}
+
+function getCachedShares(): Promise<string[]> {
+  return getCachedAccountNames("shares", async () => (await ListShares()) ?? []);
+}
+
+function getCachedWarehouses(): Promise<string[]> {
+  return getCachedAccountNames("warehouses", async () => {
+    const storeWhs = useSessionStore.getState().warehouses;
+    if (storeWhs.length > 0) return storeWhs;
+    return (await ListWarehouses()) ?? [];
+  });
+}
+
+function getCachedComputePools(): Promise<string[]> {
+  return getCachedAccountNames("compute_pools", async () => (await ListComputePools()) ?? []);
+}
+
+function getCachedIntegrations(): Promise<string[]> {
+  return getCachedAccountNames("integrations", async () =>
+    ((await ListIntegrations("")) ?? []).map((i) => i.name).filter(Boolean),
+  );
+}
+
+function getCachedSecurityIntegrations(): Promise<string[]> {
+  return getCachedAccountNames("security_integrations", async () =>
+    ((await ListSecurityIntegrations()) ?? []).map((i) => i.name).filter(Boolean),
+  );
+}
+
+function getCachedExternalVolumes(): Promise<string[]> {
+  return getCachedAccountNames("external_volumes", async () => (await ListExternalVolumes()) ?? []);
+}
+
+function getCachedDatabaseRoles(database: string): Promise<string[]> {
+  if (!database) return Promise.resolve([]);
+  return getCachedAccountNames(`db_roles\0${UC(database)}`, async () => (await ListDatabaseRoles(database)) ?? []);
+}
+
+function draftToMonacoKind(monaco: any, draft: CompletionItemDraft): any {
+  switch (draft.kindKey) {
+    case "role":      return monaco.languages.CompletionItemKind.Enum;
+    case "user":      return monaco.languages.CompletionItemKind.User;
+    case "share":     return monaco.languages.CompletionItemKind.Reference;
+    case "warehouse": return monaco.languages.CompletionItemKind.Property;
+    case "database":
+    case "schema":    return monaco.languages.CompletionItemKind.Module;
+    case "keyword":   return monaco.languages.CompletionItemKind.Keyword;
+    default:          return monacoKind(monaco, draft.objectKind ?? "OTHER");
+  }
+}
 
 // Ensure a schema's objects are loaded into the store, deduping concurrent and
 // repeat fetches. A failed fetch leaves the key unclaimed so a later hover retries.
@@ -352,6 +467,8 @@ export function clearMetadataCaches(): void {
   fetchedDatabaseSchemas.clear();
   fetchedFKSchemas.clear();
   hoverDDLCache.clear();
+  accountNameCache.clear();
+  inflightAccountNames.clear();
   clearFKCache();
 }
 
@@ -1498,9 +1615,23 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                 const [qualifier] = contextParts;
                 const { databases, schemas, objects } = useObjectStore.getState();
 
-                // 1. Is it a known database? -> suggest schemas
+                // 1. Is it a known database? -> suggest database roles (when inside a
+                // DATABASE ROLE slot) or schemas otherwise.
                 const isKnownDb = databases.some((db) => UC(db) === UC(qualifier));
                 if (isKnownDb) {
+                  if (/\bDATABASE\s+ROLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:(?:"[^"]+"|[A-Za-z0-9_$]+)\.)*$/i.test(lineUpToWord)) {
+                    const dbRoles = await getCachedDatabaseRoles(qualifier);
+                    return {
+                      suggestions: dbRoles.map((dr) => ({
+                        label:      dr,
+                        kind:       monaco.languages.CompletionItemKind.Enum,
+                        insertText: quoteIfNec(dr),
+                        sortText:   "00_kind_01_" + dr,
+                        detail:     `DATABASE ROLE · ${qualifier}`,
+                        range,
+                      })),
+                    };
+                  }
                   const dbSchemas = schemas.filter((s) => UC(s.db) === UC(qualifier));
                   if (dbSchemas.length === 0 && !fetchedDatabaseSchemas.has(UC(qualifier))) {
                     fetchedDatabaseSchemas.add(UC(qualifier));
@@ -1791,15 +1922,15 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
             }
           }
 
-          // ── Grammar-driven keyword expectations ───────────────────────────
+          // ── Grammar-driven keyword & kind-aware expectations ─────────────
           // The recursive-descent grammar (internal/sqlgrammar, via ExpectedAt)
-          // reports the keywords valid right after the cursor for modelled
-          // statements — e.g. FROM after `COPY INTO <table>`, the object types
-          // after CREATE/DROP, the alter verbs after `ALTER TABLE <name>`. Offer
-          // them first (sortText "00_grm_") and drop them from the generic keyword
-          // dump below so they aren't listed twice. Empty for unmodelled leaders,
-          // so completion stays leading-keyword-gated with no behavior change.
+          // reports the keywords and object kinds valid right after the cursor
+          // for modelled statements — e.g. ROLE/USER after `GRANT ROLE r TO `,
+          // `role` after `GRANT ROLE `, `user` after `TO USER `, or the object
+          // kind named by `ON <object_type>`.
           const grammarKeywords: string[] = ctx?.grammarExpected?.keywords ?? [];
+          const grammarKinds: string[] = ctx?.grammarExpected?.kinds ?? [];
+          const namedKinds = extractNamedKinds(grammarKinds);
           const grammarKwSet = new Set(grammarKeywords.map((k) => k.toUpperCase()));
           const grammarKeywordSuggestions = grammarKeywords.map((kw) => ({
             label:      kw,
@@ -1810,6 +1941,99 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
             range,
           }));
 
+          const variableSuggestions = buildVariableSuggestions(declaredVars, needsColon, range, monaco);
+
+          // When the grammar reports specific object kinds (role, user, database
+          // role, share, warehouse, table, …), offer only the matching catalog
+          // entries alongside any valid grammar keywords (and scripting vars) so
+          // access-management slots stay free of generic keyword/table clutter.
+          const currentStmtText = ctx?.currentStmt ?? textToCursor;
+          if (namedKinds.length > 0) {
+            const tabSess = sessionForModel(model);
+            const activeDb = ctx?.useContext?.database || tabSess.database || "";
+            const activeSchema = ctx?.useContext?.schema || tabSess.schema || "";
+            const needKind = (k: string) => namedKinds.includes(k);
+            const needsSchemaObj = namedKinds.some((k) => SCHEMA_SCOPED_COMPLETION_KINDS.has(k));
+
+            const [
+              roles,
+              users,
+              shares,
+              warehouses,
+              computePools,
+              integrations,
+              securityIntegrations,
+              externalVolumes,
+              databaseRoles,
+            ] = schemaAutocompleteEnabled
+              ? await Promise.all([
+                  needKind("role") ? getCachedRoles(isUseRoleStatement(currentStmtText)) : Promise.resolve([]),
+                  needKind("user") ? getCachedUsers() : Promise.resolve([]),
+                  needKind("share") ? getCachedShares() : Promise.resolve([]),
+                  needKind("warehouse") ? getCachedWarehouses() : Promise.resolve([]),
+                  needKind("compute pool") ? getCachedComputePools() : Promise.resolve([]),
+                  needKind("integration") ? getCachedIntegrations() : Promise.resolve([]),
+                  needKind("security integration") ? getCachedSecurityIntegrations() : Promise.resolve([]),
+                  needKind("external volume") ? getCachedExternalVolumes() : Promise.resolve([]),
+                  needKind("database role") && activeDb ? getCachedDatabaseRoles(activeDb) : Promise.resolve([]),
+                  needsSchemaObj && activeDb && activeSchema
+                    ? ensureSchemaObjectsLoaded(activeDb, activeSchema)
+                    : Promise.resolve(),
+                ])
+              : [[], [], [], [], [], [], [], [], []];
+
+            const latestStore = useObjectStore.getState();
+            const drafts = schemaAutocompleteEnabled
+              ? buildKindCompletionDrafts(namedKinds, {
+                  roles,
+                  users,
+                  shares,
+                  warehouses,
+                  computePools,
+                  integrations,
+                  securityIntegrations,
+                  externalVolumes,
+                  databaseRoles,
+                  activeDb,
+                  activeSchema,
+                  databases: latestStore.databases,
+                  schemas: latestStore.schemas,
+                  objects: latestStore.objects,
+                })
+              : [];
+
+            const kindSuggestions = drafts.map((d) => ({
+              label:      d.label,
+              kind:       draftToMonacoKind(monaco, d),
+              insertText: d.insertText,
+              sortText:   d.sortText,
+              detail:     d.detail,
+              range,
+            }));
+
+            return {
+              suggestions: [
+                ...kindSuggestions,
+                ...grammarKeywordSuggestions,
+                ...variableSuggestions,
+              ],
+            };
+          }
+
+          // Pure keyword slots inside access-management statements (e.g.
+          // `GRANT ROLE SYSADMIN TO |` → ROLE / USER, `GRANT |` → privileges +
+          // role/ownership/caller keywords, `SHOW GRANTS |` → ON/TO/OF/LIMIT):
+          // return only the grammar-expected keywords (+ scripting vars) so the
+          // dropdown isn't flooded with unrelated SQL keywords or tables.
+          if (grammarKeywordSuggestions.length > 0 && isAccessManagementStatement(currentStmtText)) {
+            return {
+              suggestions: [
+                ...grammarKeywordSuggestions,
+                ...variableSuggestions,
+              ],
+            };
+          }
+
           const keywordSuggestions = snowflakeKeywordsArray
             .filter((kw) => !grammarKwSet.has(kw.toUpperCase()))
             .map((kw) => ({
@@ -1819,8 +2043,6 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
               sortText:   "08_" + kw,
               range,
             }));
-
-          const variableSuggestions = buildVariableSuggestions(declaredVars, needsColon, range, monaco);
 
           const dbSuggestions = databases.map((db) => ({
             label:      db,

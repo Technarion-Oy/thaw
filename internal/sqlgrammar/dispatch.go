@@ -308,5 +308,9 @@ func (v *Validator) ExpectedAt(cursorOffset int) []string {
 	}
 	pv := &Validator{src: v.src, tokens: v.tokens[:end]}
 	pv.ParseTopLevel()
-	return pv.Failure().Expected
+	expected := pv.Failure().Expected
+	if narrowed, ok := v.narrowGrantRevokePrivileges(end, expected); ok {
+		return narrowed
+	}
+	return expected
 }

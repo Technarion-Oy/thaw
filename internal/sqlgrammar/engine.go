@@ -264,6 +264,85 @@ func (v *Validator) unorderedOnce(opts ...Rule) bool {
 	})
 }
 
+// -- Kind-aware name slot labels --
+//
+// Lowercase labels emitted by parseIdentKind / parseIdentKindN into ExpectedAt
+// (and Failure.Message). Lowercase ensures internal/sqleditor.GrammarExpectedAt
+// classifies them into GrammarExpectation.Kinds rather than Keywords so the
+// completion provider can offer the matching catalog source (roles, users,
+// database roles, shares, warehouses, tables, …).
+const (
+	KindRole                   = "role"
+	KindDatabaseRole           = "database role"
+	KindApplicationRole        = "application role"
+	KindServiceRole            = "service role"
+	KindUser                   = "user"
+	KindShare                  = "share"
+	KindWarehouse              = "warehouse"
+	KindDatabase               = "database"
+	KindSchema                 = "schema"
+	KindTable                  = "table"
+	KindView                   = "view"
+	KindDynamicTable           = "dynamic table"
+	KindExternalTable          = "external table"
+	KindIcebergTable           = "iceberg table"
+	KindHybridTable            = "hybrid table"
+	KindEventTable             = "event table"
+	KindMaterializedView       = "materialized view"
+	KindSemanticView           = "semantic view"
+	KindStage                  = "stage"
+	KindFileFormat             = "file format"
+	KindFunction               = "function"
+	KindExternalFunction       = "external function"
+	KindDataMetricFunction     = "data metric function"
+	KindProcedure              = "procedure"
+	KindSequence               = "sequence"
+	KindStream                 = "stream"
+	KindTask                   = "task"
+	KindPipe                   = "pipe"
+	KindAlert                  = "alert"
+	KindSecret                 = "secret"
+	KindTag                    = "tag"
+	KindNetworkRule            = "network rule"
+	KindStreamlit              = "streamlit"
+	KindNotebook               = "notebook"
+	KindImageRepository        = "image repository"
+	KindService                = "service"
+	KindModel                  = "model"
+	KindDataset                = "dataset"
+	KindCortexSearchService    = "cortex search service"
+	KindAgent                  = "agent"
+	KindGitRepository          = "git repository"
+	KindDbtProject             = "dbt project"
+	KindSnapshot               = "snapshot"
+	KindComputePool            = "compute pool"
+	KindIntegration            = "integration"
+	KindSecurityIntegration    = "security integration"
+	KindResourceMonitor        = "resource monitor"
+	KindExternalVolume         = "external volume"
+	KindConnection             = "connection"
+	KindFailoverGroup          = "failover group"
+	KindReplicationGroup       = "replication group"
+	KindApplication            = "application"
+	KindApplicationPackage     = "application package"
+	KindDataExchangeListing    = "data exchange listing"
+	KindMaskingPolicy          = "masking policy"
+	KindRowAccessPolicy        = "row access policy"
+	KindAggregationPolicy      = "aggregation policy"
+	KindAuthenticationPolicy   = "authentication policy"
+	KindJoinPolicy             = "join policy"
+	KindPackagesPolicy         = "packages policy"
+	KindPasswordPolicy         = "password policy"
+	KindPrivacyPolicy          = "privacy policy"
+	KindProjectionPolicy       = "projection policy"
+	KindSessionPolicy          = "session policy"
+	KindStorageLifecyclePolicy = "storage lifecycle policy"
+	KindNetworkPolicy          = "network policy"
+	KindContact                = "contact"
+	KindMcpServer              = "mcp server"
+	KindGateway                = "gateway"
+)
+
 // -- Shared name / value helpers --
 
 // parseIdentPath consumes a (possibly dot-qualified) name such as DB.SCHEMA.OBJ
@@ -278,14 +357,230 @@ func (v *Validator) parseIdentPath() bool {
 // fully parse the statement — e.g. `USE DATABASE db.schema`, whose object is a
 // bare database name (issue #765).
 func (v *Validator) parseIdentPathN(maxParts int) bool {
+	return v.parseIdentKindN("identifier", maxParts)
+}
+
+// parseIdentKind returns a Rule that consumes a dot-qualified name (unbounded
+// segments) and records kind (e.g. KindRole, KindUser) as expected on miss.
+func (v *Validator) parseIdentKind(kind string) Rule {
+	return func() bool { return v.parseIdentKindN(kind, 0) }
+}
+
+// parseIdentKindN consumes a dot-qualified name of at most maxParts segments
+// (maxParts <= 0 means unbounded) and records kind as expected on miss.
+func (v *Validator) parseIdentKindN(kind string, maxParts int) bool {
 	_, next := sqltok.ReadIdentParts(v.tokens, v.src, v.pos, maxParts)
 	if next == v.pos {
-		v.expect("identifier")
+		v.expect(kind)
 		return false
 	}
 	v.pos = next
 	if v.pos > v.furthest {
 		v.furthest, v.expected = v.pos, nil
+	}
+	return true
+}
+
+// parseIdentKindExcluding consumes a dot-qualified name of at most maxParts
+// segments, recording kind on miss, but rejects an unquoted leading word that
+// belongs to excluded (case-insensitive). Used when a preceding keyword is
+// optional — e.g. `TO [ ROLE ] <role>` or `ALTER USER [ <name> ] <action>` —
+// so a sibling clause keyword (`USER`, `SET`, `RENAME`, …) is not swallowed as
+// the object name and cannot pollute ExpectedAt with post-name keywords.
+func (v *Validator) parseIdentKindExcluding(kind string, maxParts int, excluded ...string) bool {
+	if t := v.Peek(); t.Kind != sqltok.QuotedIdent && t.Kind.IsIdentLike() {
+		w := t.Text(v.src)
+		for _, ex := range excluded {
+			if strings.EqualFold(w, ex) {
+				return false
+			}
+		}
+	}
+	return v.parseIdentKindN(kind, maxParts)
+}
+
+// parseIdentOrStringKind matches either a single-quoted string literal or a
+// dot-qualified identifier of at most maxParts segments for properties that
+// accept either form (e.g. DEFAULT_ROLE = SYSADMIN or DEFAULT_ROLE = 'SYSADMIN').
+// When the cursor is at EOF (no token yet), it records kind so autocomplete
+// offers objects of that kind.
+func (v *Validator) parseIdentOrStringKind(kind string, maxParts int) bool {
+	if v.Peek().Kind == sqltok.StringLit {
+		v.advance()
+		return true
+	}
+	return v.parseIdentKindN(kind, maxParts)
+}
+
+// parseServiceRoleName matches a Snowpark Container Services service role name:
+// `[<db>.<schema>.]<service_name>!<service_role_name>` (or a bare name),
+// recording KindServiceRole on miss.
+func (v *Validator) parseServiceRoleName() bool {
+	if !v.parseIdentKindN(KindServiceRole, 0) {
+		return false
+	}
+	v.Optional(func() bool {
+		return v.Sequence(
+			func() bool { return v.MatchOp("!") },
+			func() bool { return v.parseIdentKindN(KindServiceRole, 1) },
+		)
+	})
+	return true
+}
+
+// parseDefaultSecondaryRoles matches `( 'ALL' )` or `()` (or a comma-separated
+// list of role names/strings inside parens) for the DEFAULT_SECONDARY_ROLES user
+// property in CREATE USER and ALTER USER SET.
+// Reference: https://docs.snowflake.com/en/sql-reference/sql/create-user
+func (v *Validator) parseDefaultSecondaryRoles() bool {
+	item := func() bool {
+		if v.Peek().Kind == sqltok.StringLit {
+			v.advance()
+			return true
+		}
+		return v.Choice(
+			func() bool { return v.MatchWord("ALL") },
+			func() bool { return v.parseIdentKindN(KindRole, 1) },
+		)
+	}
+	return v.Sequence(
+		func() bool { return v.Match(sqltok.LParen) },
+		func() bool {
+			return v.Optional(func() bool {
+				return v.Sequence(
+					item,
+					func() bool {
+						return v.ZeroOrMore(func() bool {
+							return v.Sequence(
+								func() bool { return v.Match(sqltok.Comma) },
+								item,
+							)
+						})
+					},
+				)
+			})
+		},
+		func() bool { return v.Match(sqltok.RParen) },
+	)
+}
+
+// userPropertyNames lists the documented CREATE USER / ALTER USER property names
+// offered for completion (and UNSET).
+var userPropertyNames = []string{
+	"PASSWORD", "LOGIN_NAME", "DISPLAY_NAME", "FIRST_NAME", "MIDDLE_NAME", "LAST_NAME",
+	"EMAIL", "MUST_CHANGE_PASSWORD", "DISABLED", "SNOWFLAKE_LOCK",
+	"DAYS_TO_EXPIRY", "MINS_TO_UNLOCK", "MINS_TO_BYPASS_MFA",
+	"DEFAULT_WAREHOUSE", "DEFAULT_NAMESPACE", "DEFAULT_ROLE", "DEFAULT_SECONDARY_ROLES",
+	"RSA_PUBLIC_KEY", "RSA_PUBLIC_KEY_2", "NETWORK_POLICY", "TYPE", "COMMENT",
+	"WORKLOAD_IDENTITY",
+}
+
+// parseUserProperties parses zero-or-more (or one-or-more when requireOne is true)
+// CREATE USER / ALTER USER SET property assignments, using kind-aware slots for
+// DEFAULT_ROLE, DEFAULT_SECONDARY_ROLES, DEFAULT_WAREHOUSE, DEFAULT_NAMESPACE,
+// and NETWORK_POLICY, plus a non-EOF fallback for session/object parameters so
+// arbitrary Snowflake parameters never cause false positives.
+// Reference: https://docs.snowflake.com/en/sql-reference/sql/create-user
+func (v *Validator) parseUserProperties(allowTag bool, requireOne bool) bool {
+	defaultNamespace := func() bool {
+		if v.Peek().Kind == sqltok.StringLit {
+			v.advance()
+			return true
+		}
+		return v.Choice(
+			func() bool { return v.parseIdentKindN(KindSchema, 2) },
+			func() bool { return v.parseIdentKindN(KindDatabase, 1) },
+		)
+	}
+	userType := func() bool {
+		if v.Peek().Kind == sqltok.StringLit {
+			v.advance()
+			return true
+		}
+		return v.wordsValue("PERSON", "SERVICE", "LEGACY_SERVICE")()
+	}
+
+	knownOpts := []Rule{
+		v.option("DEFAULT_ROLE", func() bool { return v.parseIdentOrStringKind(KindRole, 1) }),
+		v.option("DEFAULT_SECONDARY_ROLES", v.parseDefaultSecondaryRoles),
+		v.option("DEFAULT_WAREHOUSE", func() bool { return v.parseIdentOrStringKind(KindWarehouse, 1) }),
+		v.option("DEFAULT_NAMESPACE", defaultNamespace),
+		v.option("NETWORK_POLICY", func() bool { return v.parseIdentOrStringKind(KindNetworkPolicy, 1) }),
+		v.option("TYPE", userType),
+		v.option("PASSWORD", v.parseScalar),
+		v.option("LOGIN_NAME", v.parseScalar),
+		v.option("DISPLAY_NAME", v.parseScalar),
+		v.option("FIRST_NAME", v.parseScalar),
+		v.option("MIDDLE_NAME", v.parseScalar),
+		v.option("LAST_NAME", v.parseScalar),
+		v.option("EMAIL", v.parseScalar),
+		v.option("MUST_CHANGE_PASSWORD", v.parseBool),
+		v.option("DISABLED", v.parseBool),
+		v.option("SNOWFLAKE_LOCK", v.parseBool),
+		v.option("DAYS_TO_EXPIRY", v.parseNumber),
+		v.option("MINS_TO_UNLOCK", v.parseNumber),
+		v.option("MINS_TO_BYPASS_MFA", v.parseNumber),
+		v.option("RSA_PUBLIC_KEY", v.parseString),
+		v.option("RSA_PUBLIC_KEY_2", v.parseString),
+		v.option("WORKLOAD_IDENTITY", v.consumeBalancedParens),
+		v.commentOption(),
+	}
+	if allowTag {
+		knownOpts = append(knownOpts, v.tagClause)
+	}
+
+	// Non-EOF fallback for sessionParams / objectParams (`PARAM = <scalar>` or `PARAM = ( ... )`).
+	// Skip documented userPropertyNames so an incomplete known property (e.g.
+	// `DEFAULT_ROLE = |`) does not fall back to parseScalar and pollute ExpectedAt.
+	fallbackOpt := func() bool {
+		if v.AtEnd() {
+			return false
+		}
+		if t := v.Peek(); t.Kind.IsIdentLike() {
+			w := strings.ToUpper(t.Text(v.src))
+			for _, known := range userPropertyNames {
+				if w == known {
+					return false
+				}
+			}
+		}
+		return v.Sequence(
+			v.matchIdentLike,
+			func() bool { return v.MatchOp("=") },
+			func() bool { return v.Choice(v.consumeBalancedParens, v.parseScalar) },
+		)
+	}
+
+	used := make([]bool, len(knownOpts))
+	matched := 0
+	for {
+		stepMatched := false
+		for i, opt := range knownOpts {
+			if used[i] {
+				continue
+			}
+			saved := v.save()
+			if opt() {
+				used[i] = true
+				stepMatched = true
+				matched++
+				break
+			}
+			v.restore(saved)
+		}
+		if stepMatched {
+			continue
+		}
+		saved := v.save()
+		if fallbackOpt() && v.save() > saved {
+			matched++
+			continue
+		}
+		v.restore(saved)
+		break
+	}
+	if requireOne && matched == 0 {
+		return false
 	}
 	return true
 }

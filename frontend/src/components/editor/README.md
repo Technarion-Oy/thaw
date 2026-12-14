@@ -15,6 +15,8 @@ git gutter decorations, the tab bar, editor preferences, and the cross-tab searc
 | `SqlEditor.tsx` | Main editor component. Mounts Monaco, registers all completion/hover/code-action/signature providers (module-level, not in render), runs `runDiagnostics` on content change, handles git gutter decoration, clipboard patching, and the snippet context menu via internal Monaco `MenuRegistry`. Exports `DiagMarker`, `ColInfo`, `ResolvedRef`, `pendingMcpMarkers`. |
 | `sqlEditorUtils.ts` | Pure helpers: `UC`, `quoteIfNecessary`, `colCacheKey` (shared NUL-delimited per-table cache key), `normId` (frontend mirror of the backend `normID` identifier normaliser, for matching captured qualifiers against resolved refs), `FKEntry`, `getFKs` (async, deduped), `getFKsCached`, `setFKCache`, `buildVariableSuggestions`, `getQualifiedIdent`, `getStatementLineRanges`, `identifierRangeAt` (quote-aware column span of the dotted identifier under the cursor, for the cmd/ctrl-hover link underline), `starMenuEligible` (reuses `identifierRangeAt` to gate the "Expand \*" menu — hides it when the `*` is inside a quoted object name), `byteColToUtf16Col` (converts a 1-based UTF-8 byte column to a 1-based UTF-16 Monaco column), `gitDiffLines` (splits file text into the line array fed to `ComputeGitLineDiff` — strips one terminating newline and maps empty text to *zero* lines). No React. |
 | `sqlEditorUtils.test.ts` | Unit tests for `identifierRangeAt` (bare/quoted/escaped-quote/unterminated-quote spans), `starMenuEligible` (bare/`alias.*` eligible, quoted-object-name and single-quoted-string hidden, apostrophe-in-`"it's"` still eligible), `normId` (bare→upper, quoted case-preserved/distinct, `""` unescape), `byteColToUtf16Col` (ASCII pass-through, multi-byte/emoji shift, past-end clamp), and `gitDiffLines` (empty text → zero lines, terminating-newline strip, blank lines preserved). |
+| `kindCompletions.ts` | Pure kind-aware autocomplete helpers (`extractNamedKinds`, `isAccessManagementStatement`, `isUseRoleStatement`, `buildKindCompletionDrafts`, `SCHEMA_SCOPED_COMPLETION_KINDS`, `ACCOUNT_AND_SPECIAL_KINDS`) translating `GrammarExpected.kinds` (`role`, `user`, `database role`, `share`, `warehouse`, `compute pool`, `integration`, `security integration`, `external volume`, `database`, `schema`, and every schema-scoped object kind) into ranked, deduplicated Monaco completion drafts (issue #1103). No React. |
+| `kindCompletions.test.ts` | Vitest unit tests for `extractNamedKinds`, `isAccessManagementStatement`, `isUseRoleStatement`, and `buildKindCompletionDrafts` across roles, users, database roles, shares, warehouses, compute pools, integrations, schema-scoped kinds, and quoting/prioritization. |
 | `editorRef.ts` | Singleton ref to the active `IStandaloneCodeEditor`. Exports `setEditorInstance`, `getEditorInstance`, `insertAtCursor`. Kept separate from `SqlEditor.tsx` so Vite Fast Refresh is not broken by mixing component and non-component exports. |
 | `monacoSetup.ts` | One-time Monaco initialisation: Snowflake Monarch language, Python & Markdown Monarch grammars (inlined to avoid side-effect imports), YAML worker wiring + monaco-yaml schemas (dbt files by name; the SPCS service/job, gateway and inference specs by in-memory model paths `**/<kind>.spcs` — deliberately not `*.yaml`, which the dbt catch-all claims), `thawDarkTheme`/`thawLightTheme` registration. Called via `ensureMonacoSetup()` guard. Imports the **slim** Monaco API (`editor.api.js` + `editor.all.js`), never the `monaco-editor` barrel, to keep the TS/HTML/CSS/JSON language workers (~9 MB) and ~80 basic-language grammars out of the binary — see [gotchas](../../../../docs/concepts/gotchas.md). |
 | `snowflakeSql.ts` | Snowflake Monarch tokenizer (`snowflakeMonarchLanguage`) and custom Monaco theme definitions (`thawDarkTheme`, `thawLightTheme`). The tokenizer's `datatypes` list is sourced from the generated artifact `src/generated/snowflakeDataTypes.ts` (source of truth: `internal/snowflake/datatypes.go`) rather than hand-maintained. Also the single source for the built-in-function catalogue: `BUILTIN_FUNCTION_CATEGORIES`, `CONTEXT_FUNCTIONS`, and the assembled `FUNCTION_CATEGORIES` consumed by the Code Snippets modal and the editor's Built-in Functions submenu. |
@@ -32,7 +34,7 @@ git gutter decorations, the tab bar, editor preferences, and the cross-tab searc
 ## Patterns & integration
 
 **IPC calls (from `bindings/thaw/internal/app/<service>`):**
-`objectsservice` (`GetObjectDDL`, `ListObjects`, `ListSchemas`, `GetTableColumns`, `GetTableColumnsWithTypes`, `GetSchemaForeignKeys`, `GetFunctionSuggestions`, `GetFunctionTooltip`, `GetAllFunctionNames`), `accountservice` (`GetUserDDL`), `aiservice` (`GetAISuggestion`), `settingsservice` (`GetEditorPrefs`), and `gitservice` (`GitGetHeadFileContent`). (Data types are not fetched over IPC — they come from the bundled artifact `src/generated/snowflakeDataTypes.ts`.)
+`objectsservice` (`GetObjectDDL`, `ListObjects`, `ListSchemas`, `GetTableColumns`, `GetTableColumnsWithTypes`, `GetSchemaForeignKeys`, `GetFunctionSuggestions`, `GetFunctionTooltip`, `GetAllFunctionNames`), `accountservice` (`GetUserDDL`, `ListUsers`, `ListShares`, `ListIntegrations`, `ListSecurityIntegrations`, `ListExternalVolumes`), `connectionservice` (`ListRoles`, `ListAvailableRoles`, `ListWarehouses`, `ListComputePools`), `containerservice` (`ListDatabaseRoles`), `aiservice` (`GetAISuggestion`), `settingsservice` (`GetEditorPrefs`), and `gitservice` (`GitGetHeadFileContent`). (Data types are not fetched over IPC — they come from the bundled artifact `src/generated/snowflakeDataTypes.ts`.)
 
 **IPC calls (from `bindings/thaw/internal/sqleditor/service`):**
 `AnalyzeSqlSyntax`, `ParseJoinTableRefs`, `ComputeJoinOnConditions`, `AnalyzeSqlSemantics`,
@@ -57,6 +59,7 @@ mis-firing the "No database/schema selected" diagnostics (#717).
 - `fetchedSchemaObjects` — `Set<string>` to suppress duplicate `ListObjects` calls.
 - `fetchedDatabaseSchemas` — `Set<string>` for schema listing dedup.
 - `headContentCache` — `Map<filePath, {content, hasHead}>` for git gutter diffs. `hasHead` is false when the file is outside the active repo or the repo has no commits yet; the gutter is cleared (not drawn) in that case rather than marking every line as newly added. (#530) Empty `content` with `hasHead: true` is a new file inside the repo and must split to *zero* lines, not `[""]` — see the gutter note below. (#886)
+- `accountNameCache` / `inflightAccountNames` — generation-guarded caches for account-level and database-role autocomplete sources (`roles`, `available_roles`, `users`, `shares`, `warehouses`, `compute_pools`, `integrations`, `security_integrations`, `external_volumes`, `db_roles\0<DB>`), cleared by `clearMetadataCaches` on DDL execution and connection switches; failed fetches (e.g. insufficient privilege for `SHOW USERS`/`SHOW SHARES`) cache `[]` until cleared so typing never hammers Snowflake (#1103).
 - FK cache lives in `sqlEditorUtils.ts` (`fkCache` Map + `fetchingFKs` Set).
 - `pendingMcpMarkers` — `Map<tabId, DiagMarker[]>` for MCP marker seeding. Written by `QueryPage` when the `mcp:open-sql-tab` Wails event fires; read and cleared by `onDidChangeModelContent` in `SqlEditor`. Markers are applied immediately before the 400ms debounced diagnostics run, so the user sees inline errors as soon as the tab opens.
 
@@ -168,15 +171,23 @@ table alias short-circuits to the column path only — never object resolution �
 false-match a `schema.object`. The store `kind` is passed straight through — never guessed. Column
 and function hovers keep their own dedicated paths in `onMouseMove`.
 
-**Grammar-driven keyword completions:** `GetAutocompleteContextFull` returns `grammarExpected`
+**Grammar-driven keyword & kind-aware completions:** `GetAutocompleteContextFull` returns `grammarExpected`
 — the recursive-descent grammar's "valid next" set at the cursor (see
 [`internal/sqlgrammar`](../../../../internal/sqlgrammar/README.md) and `internal/sqleditor.GrammarExpectedAt`).
 The completion provider offers `grammarExpected.keywords` first (`sortText "00_grm_"`, detail
 "Expected here") and drops them from the generic keyword dump so they aren't listed twice — e.g.
-`FROM` after `COPY INTO <table>`, the object types after `CREATE`/`DROP`. It is empty for
-unmodelled leading keywords, so completion stays leading-keyword-gated (no behavior change for
-SQL the grammar doesn't yet model). `grammarExpected.kinds` (token-kind expectations like
-`Identifier`) is reserved for future use; the catalog/column/stage sources still drive those.
+`FROM` after `COPY INTO <table>`, the object types after `CREATE`/`DROP`, the alter verbs after
+`ALTER TABLE <name>`. When `grammarExpected.kinds` reports specific object kinds (`role`, `user`,
+`database role`, `share`, `warehouse`, `compute pool`, `integration`, `security integration`,
+`external volume`, `database`, `schema`, or any schema-scoped object kind — issue #1103), the
+provider fetches only the needed cached sources (using `ListAvailableRoles` for `USE ROLE`/`USE
+SECONDARY ROLES`, `ListRoles` with fallback for `GRANT`/`REVOKE`/`SHOW GRANTS`/`DEFAULT_ROLE`,
+`ListDatabaseRoles(db)` on `<db>.` dot-completion inside `DATABASE ROLE` slots, and `objectStore`
+filtered by kind for schema objects) via `kindCompletions.ts` and suppresses generic keyword/table/
+function clutter. Pure keyword slots inside access-management statements (e.g. `GRANT ROLE
+SYSADMIN TO |` → `ROLE` / `USER`) likewise offer only the expected grammar keywords. It is empty
+for unmodelled leading keywords, so completion stays leading-keyword-gated (no behavior change for
+SQL the grammar doesn't yet model).
 
 **Snippet context menu:** Uses Monaco internal `MenuRegistry` + `CommandsRegistry` (IIFE, runs
 once). Per-editor `onContextMenu` sets `_activeSnippetEditor` so commands target the right

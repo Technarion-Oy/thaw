@@ -1129,7 +1129,7 @@ func (v *Validator) ParseDescribeUser() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("USER") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindUser, 1) },
 	)
 }
 

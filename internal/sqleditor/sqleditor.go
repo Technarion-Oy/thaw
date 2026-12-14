@@ -3584,15 +3584,21 @@ func GetAutocompleteContext(sql string, cursorOffset int) AutocompleteContext {
 	}
 
 	// Grammar-driven "valid next" set at the cursor (nil for unmodelled leaders).
-	// The grammar is fed the current statement's text from its start up to the
-	// cursor — NOT the trimmed currentStmt — so trailing whitespace before the
-	// cursor is preserved. That distinction matters: it is what tells the grammar
-	// the word before the cursor is finished (offer the next clause) rather than
-	// still being typed (the half-typed word it must drop).
+	// Feed the full current statement slice starting at stmtStart (covering at
+	// least up to cur, so trailing whitespace before the cursor is preserved and
+	// any suffix after the cursor — e.g. `ON WAREHOUSE wh` in `GRANT | ON
+	// WAREHOUSE wh` — is visible to ExpectedAt for object-type-aware privilege
+	// narrowing). localByteOffset is the UTF-8 byte length of the prefix before
+	// the cursor, since Validator.ExpectedAt takes a byte offset.
 	runesAll := []rune(sql)
 	cur := max(stmtStart, min(cursorOffset, len(runesAll)))
+	stmtEnd := cur
+	if currentIdx >= 0 && ranges[currentIdx].EndOffset > stmtEnd && ranges[currentIdx].EndOffset <= len(runesAll) {
+		stmtEnd = ranges[currentIdx].EndOffset
+	}
 	stmtPrefix := string(runesAll[stmtStart:cur])
-	grammarExpected := GrammarExpectedAt(stmtPrefix, len(stmtPrefix))
+	stmtFull := string(runesAll[stmtStart:stmtEnd])
+	grammarExpected := GrammarExpectedAt(stmtFull, len(stmtPrefix))
 
 	scripting := GetScriptingCompletions(sql, cursorOffset)
 	tableRefs := ParseJoinTables(currentStmt)

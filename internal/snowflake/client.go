@@ -1413,6 +1413,22 @@ func (c *Client) ListExternalVolumes(ctx context.Context) ([]string, error) {
 	return c.queryStringSlice(ctx, "SHOW EXTERNAL VOLUMES", 1)
 }
 
+// ListShares returns the names of all shares visible to the current role via SHOW SHARES.
+func (c *Client) ListShares(ctx context.Context) ([]string, error) {
+	res, err := c.Execute(ctx, "SHOW SHARES")
+	if err != nil {
+		return nil, err
+	}
+	idxs := colIndexMap(res.Columns, "name")
+	names := make([]string, 0, len(res.Rows))
+	for _, row := range res.Rows {
+		if name := strVal(row, idxs["name"]); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // ListEventTables returns the fully-qualified names (DB.SCHEMA.NAME, unquoted)
 // of all event tables visible to the current role account-wide. Used to offer
 // an EVENT_TABLE target in the Database Properties modal.

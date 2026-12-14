@@ -1607,8 +1607,9 @@ func (v *Validator) ParseCreateDatabase() bool {
 				)
 			})
 		},
-		// <name>
-		v.parseIdentPath,
+		// <name> — reject unquoted ROLE so `CREATE DATABASE ROLE ...` routes to
+		// ParseCreateDatabaseRole instead of being misread as a database named ROLE.
+		func() bool { return v.parseIdentKindExcluding(KindDatabase, 0, "ROLE") },
 		// One of the trailing forms: FROM …, AS REPLICA OF …, or
 		// [ CLONE … ] followed by the database property list.
 		func() bool {
@@ -1885,7 +1886,7 @@ func (v *Validator) ParseCreateDatabaseCatalogLinked() bool {
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("CREATE") },
 		func() bool { return v.MatchKeyword("DATABASE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindExcluding(KindDatabase, 0, "ROLE") },
 		// LINKED_CATALOG = ( catalogParams )
 		func() bool { return v.MatchWord("LINKED_CATALOG") },
 		func() bool { return v.MatchOp("=") },
@@ -1945,13 +1946,13 @@ func (v *Validator) ParseCreateDatabaseRole() bool {
 		func() bool { return v.MatchKeyword("DATABASE") },
 		func() bool { return v.MatchWord("ROLE") },
 		v.ifNotExists,
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
 		// [ CLONE <source_database_role_name> ] or [ COMMENT = '...' ]
 		func() bool {
 			return v.Optional(func() bool {
 				return v.Sequence(
 					func() bool { return v.MatchKeyword("CLONE") },
-					v.parseIdentPath,
+					func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
 				)
 			})
 		},
@@ -6004,12 +6005,6 @@ func (v *Validator) ParseCreateResourceMonitor() bool {
 //	CREATE OR ALTER ROLE <name>
 //	  [ COMMENT = '<string_literal>' ]
 func (v *Validator) ParseCreateRole() bool {
-	prop := func() bool {
-		return v.Choice(
-			v.commentOption(),
-			v.tagClause,
-		)
-	}
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("CREATE") },
 		// [ OR { REPLACE | ALTER } ]
@@ -6023,8 +6018,8 @@ func (v *Validator) ParseCreateRole() bool {
 		},
 		func() bool { return v.MatchKeyword("ROLE") },
 		v.ifNotExists,
-		v.parseIdentPath,
-		func() bool { return v.ZeroOrMore(prop) },
+		func() bool { return v.parseIdentKindN(KindRole, 1) },
+		func() bool { return v.unorderedOnce(v.commentOption(), v.tagClause) },
 	)
 }
 
@@ -8396,22 +8391,13 @@ func (v *Validator) ParseCreateType() bool {
 //	  [ sessionParams ]
 //	  [ [ WITH ] TAG ( <tag_name> = '<tag_value>' [ , <tag_name> = '<tag_value>' , ... ] ) ]
 func (v *Validator) ParseCreateUser() bool {
-	name := v.parseIdentPath
-	// User properties / params / session params are an open-ended set of
-	// `KEY = <value>` assignments; model them generically plus the TAG clause.
-	opt := func() bool {
-		return v.Choice(
-			v.tagClause,
-			v.option2(name, v.parseScalar),
-		)
-	}
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("CREATE") },
 		v.orReplace,
 		func() bool { return v.MatchWord("USER") },
 		v.ifNotExists,
-		name,
-		func() bool { return v.ZeroOrMore(opt) },
+		func() bool { return v.parseIdentKindN(KindUser, 1) },
+		func() bool { return v.parseUserProperties(true, false) },
 	)
 }
 
