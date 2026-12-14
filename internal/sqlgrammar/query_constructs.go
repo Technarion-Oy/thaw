@@ -808,8 +808,8 @@ var fromBareAliasExcluded = map[string]bool{
 	"OUTER": true, "CROSS": true, "NATURAL": true, "DIRECTED": true, "ASOF": true,
 	"ON": true, "USING": true, "MATCH_CONDITION": true,
 	"AT": true, "BEFORE": true, "CHANGES": true, "END": true,
-	"MATCH_RECOGNIZE": true, "PIVOT": true, "UNPIVOT": true,
-	"SAMPLE": true, "TABLESAMPLE": true, "RESAMPLE": true, "LATERAL": true,
+	"PIVOT": true, "UNPIVOT": true,
+	"SAMPLE": true, "TABLESAMPLE": true, "LATERAL": true,
 	"REPEATABLE": true, "SEED": true,
 	"START": true, "CONNECT": true, "PRIOR": true,
 	"AS": true, "SET": true, "VALUES": true, "WITH": true,
@@ -971,8 +971,8 @@ func (v *Validator) consumeClauseBody(requireOne bool, label string) bool {
 func (v *Validator) consumeClauseBodyOpts(requireOne bool, label string, stopAtInto bool, stopAtRowLimit bool) bool {
 	start := v.pos
 	// In the SELECT projection list, a second leading ALL / DISTINCT modifier
-	// (e.g. `SELECT DISTINCT ALL a`) is invalid — ALL and DISTINCT are reserved.
-	if stopAtInto && (v.peekUnquotedWord("ALL") || v.peekUnquotedWord("DISTINCT")) {
+	// (e.g. `SELECT DISTINCT ALL a`) or a leading comma (`SELECT , a`) is invalid.
+	if stopAtInto && (v.peekUnquotedWord("ALL") || v.peekUnquotedWord("DISTINCT") || v.Peek().Kind == sqltok.Comma) {
 		v.expect(label)
 		return false
 	}
@@ -982,6 +982,10 @@ func (v *Validator) consumeClauseBodyOpts(requireOne bool, label string, stopAtI
 		}
 		if stopAtRowLimit && v.rowLimitBeginsClause(start, stopAtInto) {
 			break
+		}
+		if stopAtInto && v.Peek().Kind == sqltok.Comma && v.pos > start && v.tokens[v.pos-1].Kind == sqltok.Comma {
+			v.expect(label)
+			return false
 		}
 		if v.Peek().Kind == sqltok.LParen {
 			if !v.consumeBalancedParens() {
@@ -1057,25 +1061,57 @@ func (v *Validator) parseWithTrailingStmt() bool {
 }
 
 // selectTopClause matches the optional `TOP <n>` modifier after SELECT
-// [ALL|DISTINCT]. Commits to requiring a NumberLit whenever TOP is not followed
-// by an expression continuation (`,`, `.`, `(`, operator, `AS`), so `SELECT TOP `
-// offers only NumberLit and `SELECT TOP FROM t` is flagged while `SELECT top, b FROM t`
-// remains valid. Also rejects a duplicate `TOP <n>` modifier (`SELECT TOP 5 TOP 5 a`).
+// [ALL|DISTINCT]. Because TOP is non-reserved in Snowflake (`SELECT top FROM t`,
+// `SELECT TOP 1 top FROM t`), it commits to TOP <n> only when followed by a
+// number literal, bind/session variable (`:v`, `$v`, `?`), or EOF (so
+// `SELECT TOP |` offers NumberLit without FROM/WHERE). Also rejects a
+// duplicate `TOP <n>` modifier (`SELECT TOP 5 TOP 5 a`).
 func (v *Validator) selectTopClause() bool {
-	isTopModifier := func() bool {
-		if !v.peekUnquotedWord("TOP") {
-			return false
+	isTopCountStart := func(idx int) bool {
+		if idx >= len(v.tokens) {
+			return true // EOF (`SELECT TOP |`)
 		}
-		if v.pos+1 < len(v.tokens) {
-			nt := v.tokens[v.pos+1]
-			switch {
-			case nt.Kind == sqltok.Comma || nt.Kind == sqltok.Dot || nt.Kind == sqltok.LParen || nt.Kind == sqltok.Operator:
-				return false
-			case nt.Kind != sqltok.QuotedIdent && nt.Kind.IsIdentLike() && strings.EqualFold(nt.Text(v.src), "AS"):
-				return false
+		nt := v.tokens[idx]
+		if nt.Kind == sqltok.NumberLit || nt.Kind == sqltok.Colon {
+			return true
+		}
+		if nt.Kind == sqltok.Other {
+			txt := nt.Text(v.src)
+			if txt == "?" || txt == "$" {
+				return true
 			}
 		}
-		return true
+		return false
+	}
+	isTopModifier := func() bool {
+		return v.peekUnquotedWord("TOP") && isTopCountStart(v.pos+1)
+	}
+	topCount := func() bool {
+		colonBind := func() bool {
+			return v.Sequence(
+				func() bool { return v.Match(sqltok.Colon) },
+				func() bool {
+					return v.Choice(
+						func() bool { return v.parseIdentPathN(1) },
+						func() bool { return v.Match(sqltok.NumberLit) },
+					)
+				},
+			)
+		}
+		qmarkBind := func() bool {
+			t := v.Peek()
+			if t.Kind == sqltok.Other && t.Text(v.src) == "?" {
+				v.advance()
+				return true
+			}
+			return false
+		}
+		return v.Choice(
+			func() bool { return v.Match(sqltok.NumberLit) },
+			colonBind,
+			qmarkBind,
+			v.parseDollarVar,
+		)
 	}
 	if !isTopModifier() {
 		if v.AtEnd() {
@@ -1084,7 +1120,7 @@ func (v *Validator) selectTopClause() bool {
 		return true
 	}
 	v.advance() // consume TOP
-	if !v.Match(sqltok.NumberLit) {
+	if !topCount() {
 		return false
 	}
 	// Reject a second TOP modifier immediately following TOP <n>.
@@ -1410,8 +1446,21 @@ func (v *Validator) parseTableFnPrimary() bool {
 	)
 }
 
-// parseStagePrimary matches `@[<namespace>.]<stage>[/<path>] [ ( FILE_FORMAT => ..., PATTERN => ... ) ]`.
+// parseStagePrimary matches `@[<namespace>.]<stage>[/<path>]` or a single-quoted
+// `'@<stage>[/<path>]'` stage reference, with optional `( FILE_FORMAT => ..., PATTERN => ... )`.
 func (v *Validator) parseStagePrimary() bool {
+	quotedStageRef := func() bool {
+		t := v.Peek()
+		if t.Kind != sqltok.StringLit {
+			return false
+		}
+		txt := t.Text(v.src)
+		if len(txt) < 3 || txt[0] != '\'' || txt[1] != '@' {
+			return false
+		}
+		v.advance()
+		return true
+	}
 	stageParam := func() bool {
 		return v.Sequence(
 			v.wordsValue("FILE_FORMAT", "PATTERN"),
@@ -1432,7 +1481,7 @@ func (v *Validator) parseStagePrimary() bool {
 		)
 	}
 	return v.Sequence(
-		v.parseStageRef,
+		func() bool { return v.Choice(v.parseStageRef, quotedStageRef) },
 		func() bool { return v.Optional(stageParams) },
 	)
 }
@@ -1509,16 +1558,30 @@ func (v *Validator) parseNamedObjectPrimary() bool {
 }
 
 // parseTablePrimaryModifiers parses the optional clauses that may follow an
-// objectReference: Time Travel / CHANGES, MATCH_RECOGNIZE, PIVOT / UNPIVOT,
-// RESAMPLE, SAMPLE / TABLESAMPLE, and table alias `[ AS ] <alias> [ (<cols>) ]`.
+// objectReference: Time Travel / CHANGES (in either order: CHANGES ... AT|BEFORE
+// [END] per the CHANGES docs, or AT|BEFORE [CHANGES ... [END]] per the FROM docs),
+// MATCH_RECOGNIZE, PIVOT / UNPIVOT, RESAMPLE, SAMPLE / TABLESAMPLE, and table
+// alias `[ AS ] <alias> [ (<cols>) ]`.
 func (v *Validator) parseTablePrimaryModifiers() bool {
 	v.Optional(func() bool {
-		return v.Choice(v.parseChangesClause, v.parseAtBeforeClause)
+		return v.Choice(
+			v.parseChangesClause,
+			func() bool {
+				return v.Sequence(
+					v.parseAtBeforeClause,
+					func() bool {
+						return v.Optional(func() bool {
+							return v.Sequence(
+								v.parseChangesHeader,
+								func() bool { return v.Optional(v.parseChangesEndClause) },
+							)
+						})
+					},
+				)
+			},
+		)
 	})
-	hasAlias := false
-	if v.parseTableAlias(true) {
-		hasAlias = true
-	}
+	hasAlias := v.parseTableAlias(true)
 	if v.parseMatchRecognizeClause() {
 		hasAlias = false
 	}
@@ -1573,7 +1636,10 @@ func (v *Validator) parseTableAlias(allowColList bool) bool {
 				return false
 			}
 			// FIRST(...) / LAST(...) after a DIRECTED JOIN is a read-order clause, not a bare alias.
-			if (u == "FIRST" || u == "LAST") && v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen {
+			// MATCH_RECOGNIZE(...) and RESAMPLE(...) are constructs only when followed by `(`;
+			// without `(`, they remain valid non-reserved bare aliases (`FROM t resample`).
+			if (u == "FIRST" || u == "LAST" || u == "MATCH_RECOGNIZE" || u == "RESAMPLE") &&
+				v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen {
 				return false
 			}
 		}
@@ -1637,22 +1703,8 @@ func (v *Validator) parseAtBeforeClause() bool {
 	return v.Choice(atForm, beforeForm)
 }
 
-// parseChangesClause matches:
-//
-//	CHANGES ( INFORMATION => { DEFAULT | APPEND_ONLY } )
-//	{ AT ( ... ) | BEFORE ( STATEMENT => ... ) }
-//	[ END ( { TIMESTAMP | OFFSET | STATEMENT } => <expr> ) ]
-func (v *Validator) parseChangesClause() bool {
-	endClause := func() bool {
-		return v.Sequence(
-			func() bool { return v.MatchWord("END") },
-			func() bool { return v.Match(sqltok.LParen) },
-			v.wordsValue("TIMESTAMP", "OFFSET", "STATEMENT"),
-			func() bool { return v.MatchOp("=>") },
-			v.parseParenArgExpr,
-			func() bool { return v.Match(sqltok.RParen) },
-		)
-	}
+// parseChangesHeader matches `CHANGES ( INFORMATION => { DEFAULT | APPEND_ONLY } )`.
+func (v *Validator) parseChangesHeader() bool {
 	return v.Sequence(
 		func() bool { return v.MatchWord("CHANGES") },
 		func() bool { return v.Match(sqltok.LParen) },
@@ -1660,8 +1712,31 @@ func (v *Validator) parseChangesClause() bool {
 		func() bool { return v.MatchOp("=>") },
 		v.wordsValue("DEFAULT", "APPEND_ONLY"),
 		func() bool { return v.Match(sqltok.RParen) },
+	)
+}
+
+// parseChangesEndClause matches `END ( { TIMESTAMP | OFFSET | STATEMENT } => <expr> )`.
+func (v *Validator) parseChangesEndClause() bool {
+	return v.Sequence(
+		func() bool { return v.MatchWord("END") },
+		func() bool { return v.Match(sqltok.LParen) },
+		v.wordsValue("TIMESTAMP", "OFFSET", "STATEMENT"),
+		func() bool { return v.MatchOp("=>") },
+		v.parseParenArgExpr,
+		func() bool { return v.Match(sqltok.RParen) },
+	)
+}
+
+// parseChangesClause matches:
+//
+//	CHANGES ( INFORMATION => { DEFAULT | APPEND_ONLY } )
+//	{ AT ( ... ) | BEFORE ( STATEMENT => ... ) }
+//	[ END ( { TIMESTAMP | OFFSET | STATEMENT } => <expr> ) ]
+func (v *Validator) parseChangesClause() bool {
+	return v.Sequence(
+		v.parseChangesHeader,
 		v.parseAtBeforeClause,
-		func() bool { return v.Optional(endClause) },
+		func() bool { return v.Optional(v.parseChangesEndClause) },
 	)
 }
 
@@ -1704,6 +1779,7 @@ func (v *Validator) parseSampleClause() bool {
 		)
 	}
 	isBlock := false
+	hasRows := false
 	return v.Sequence(
 		v.wordsValue("SAMPLE", "TABLESAMPLE"),
 		func() bool {
@@ -1734,10 +1810,19 @@ func (v *Validator) parseSampleClause() bool {
 			if isBlock {
 				return true
 			}
-			return v.Optional(func() bool { return v.MatchWord("ROWS") })
+			return v.Optional(func() bool {
+				if v.MatchWord("ROWS") {
+					hasRows = true
+					return true
+				}
+				return false
+			})
 		},
 		func() bool { return v.Match(sqltok.RParen) },
 		func() bool {
+			if hasRows {
+				return true
+			}
 			return v.Optional(func() bool {
 				return v.Sequence(
 					v.wordsValue("REPEATABLE", "SEED"),
@@ -2690,21 +2775,11 @@ func (v *Validator) selectWhereClause() bool {
 //
 // where <groupElem> is `CUBE (...)`, `ROLLUP (...)`, `GROUPING SETS (...)`, or
 // an expression. CUBE / ROLLUP / GROUPING are non-reserved in Snowflake, so
-// `GROUP BY cube, rollup` parses as column names; the extension form is
-// committed when `(` or `SETS` follows, or when CUBE / ROLLUP / GROUPING stands
-// alone at the end of the GROUP BY clause (`GROUP BY CUBE`, `GROUP BY GROUPING SETS`).
+// bare `GROUP BY cube`, `GROUP BY cube ORDER BY 1`, and `GROUP BY grouping`
+// parse as column names; the extension form is committed only when `(` or
+// `SETS` follows (`GROUP BY CUBE ()`, `GROUP BY GROUPING SETS`).
 func (v *Validator) selectGroupByClause() bool {
-	nextIsClauseEnd := func(idx int) bool {
-		if idx >= len(v.tokens) {
-			return true
-		}
-		saved := v.save()
-		v.pos = idx
-		atEnd := v.atSelectBoundary() || v.rowLimitBeginsClause(idx-1, false)
-		v.restore(saved)
-		return atEnd
-	}
-	groupElem := func(elemIdx int) bool {
+	groupElem := func() bool {
 		return v.Choice(
 			func() bool {
 				return v.Sequence(
@@ -2725,17 +2800,13 @@ func (v *Validator) selectGroupByClause() bool {
 				)
 			},
 			func() bool {
-				// Commit to the extension (and flag missing parens / SETS) when:
-				// - `CUBE (` / `ROLLUP (` / `GROUPING SETS` failed above, OR
-				// - bare `CUBE` / `ROLLUP` / `GROUPING` stands alone at clause end.
+				// Commit to the extension (and flag missing/empty parens) only when
+				// `(` follows CUBE/ROLLUP or `SETS` follows GROUPING.
 				if (v.peekUnquotedWord("CUBE") || v.peekUnquotedWord("ROLLUP")) &&
-					((v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen) ||
-						(elemIdx == 0 && nextIsClauseEnd(v.pos+1))) {
+					v.pos+1 < len(v.tokens) && v.tokens[v.pos+1].Kind == sqltok.LParen {
 					return false
 				}
-				if v.peekUnquotedWord("GROUPING") &&
-					(v.peekUnquotedWordAt(v.pos+1, "SETS") ||
-						(elemIdx == 0 && nextIsClauseEnd(v.pos+1))) {
+				if v.peekUnquotedWord("GROUPING") && v.peekUnquotedWordAt(v.pos+1, "SETS") {
 					return false
 				}
 				start := v.pos
@@ -2768,15 +2839,13 @@ func (v *Validator) selectGroupByClause() bool {
 			return v.Choice(
 				func() bool { return v.MatchWord("ALL") },
 				func() bool {
-					elemIdx := 0
 					return v.Sequence(
-						func() bool { return groupElem(0) },
+						groupElem,
 						func() bool {
 							return v.ZeroOrMore(func() bool {
-								elemIdx++
 								return v.Sequence(
 									func() bool { return v.Match(sqltok.Comma) },
-									func() bool { return groupElem(elemIdx) },
+									groupElem,
 								)
 							})
 						},
@@ -2921,7 +2990,7 @@ func (v *Validator) parseLimitValue() bool {
 		}
 		return false
 	}
-	if v.Choice(
+	return v.Choice(
 		func() bool { return v.Match(sqltok.NumberLit) },
 		func() bool { return v.MatchWord("NULL") },
 		emptyStr,
@@ -2929,10 +2998,7 @@ func (v *Validator) parseLimitValue() bool {
 		colonBind,
 		qmarkBind,
 		v.parseDollarVar,
-	) {
-		return true
-	}
-	return false
+	)
 }
 
 // selectLimitFetchClause matches:

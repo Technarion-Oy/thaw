@@ -418,6 +418,7 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		`SELECT * FROM t SAMPLE SYSTEM (10 ROWS)`,
 		`SELECT * FROM t SAMPLE BLOCK (10 ROWS)`,
 		`SELECT * FROM t SAMPLE (10 ROWS) SEED`,
+		`SELECT * FROM t SAMPLE (10 ROWS) SEED (1)`,
 		// AT / BEFORE
 		`SELECT * FROM t AT`,
 		`SELECT * FROM t AT (BOGUS => 1)`,
@@ -456,10 +457,10 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		`SELECT * FROM VALUES ()`,
 		`SELECT * FROM @stage (BOGUS => 1)`,
 		// GROUP BY
-		`SELECT a FROM t GROUP BY CUBE`,
-		`SELECT a FROM t GROUP BY ROLLUP`,
+		`SELECT a FROM t GROUP BY CUBE ()`,
+		`SELECT a FROM t GROUP BY ROLLUP ()`,
 		`SELECT a FROM t GROUP BY GROUPING SETS`,
-		`SELECT a FROM t GROUP BY GROUPING`,
+		`SELECT a FROM t GROUP BY GROUPING SETS ()`,
 		// ORDER BY
 		`SELECT a FROM t ORDER BY a NULLS`,
 		`SELECT a FROM t ORDER BY a NULLS MIDDLE`,
@@ -474,12 +475,14 @@ func TestIssue1105_MalformedDiagnostics(t *testing.T) {
 		`SELECT a FROM t FOR UPDATE WAIT`,
 		`SELECT a FROM t FOR UPDATE BOGUS`,
 		// SELECT header / TOP / INTO
-		`SELECT TOP FROM t`,
+		`SELECT TOP`,
 		`SELECT TOP 5 TOP 5 a FROM t`,
 		`SELECT DISTINCT ALL a FROM t`,
 		`SELECT ALL DISTINCT a FROM t`,
 		`SELECT , FROM t`,
+		`SELECT , a FROM t`,
 		`SELECT a,, FROM t`,
+		`SELECT a,, b FROM t`,
 		`SELECT a INTO FROM t`,
 		`SELECT INTO :v FROM t`,
 		// START WITH / CONNECT BY
@@ -532,6 +535,11 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		// TOP_N
 		`SELECT TOP 10 a, b FROM t`,
 		`SELECT DISTINCT TOP 5 * FROM t ORDER BY a`,
+		`SELECT TOP 1 top FROM t`,
+		`SELECT TOP :n a FROM t`,
+		`SELECT TOP $n a FROM t`,
+		`SELECT TOP ? a FROM t`,
+		`SELECT top FROM t`,
 
 		// INTO
 		`SELECT 1 INTO :v`,
@@ -557,6 +565,8 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM IDENTIFIER('db.sch.tbl') AS t`,
 		`SELECT * FROM IDENTIFIER(:tbl)`,
 		`SELECT $1, $2 FROM @my_stage/path/to/2026-01-01/file.csv (FILE_FORMAT => 'my_ff', PATTERN => '.*[.]csv') AS s`,
+		`SELECT $1 FROM '@my stage/path'`,
+		`SELECT $1 FROM '@my stage/path' (FILE_FORMAT => 'my_ff') AS s`,
 		`SELECT $1 FROM @~`,
 		`SELECT $1 FROM @%my_table/file.csv`,
 		`SELECT * FROM DIRECTORY(@db.sch.my_stage)`,
@@ -577,6 +587,8 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM t CHANGES (INFORMATION => DEFAULT) AT (OFFSET => -60)`,
 		`SELECT * FROM t CHANGES (INFORMATION => APPEND_ONLY) BEFORE (STATEMENT => '01a')`,
 		`SELECT * FROM t CHANGES (INFORMATION => DEFAULT) AT (OFFSET => -60) END (TIMESTAMP => CURRENT_TIMESTAMP())`,
+		`SELECT * FROM t AT (TIMESTAMP => $x) CHANGES (INFORMATION => DEFAULT)`,
+		`SELECT * FROM t AT (TIMESTAMP => $x) CHANGES (INFORMATION => DEFAULT) END (OFFSET => -1)`,
 
 		// JOIN (all flavors + DIRECTED + FIRST/LAST read-order)
 		`SELECT * FROM a JOIN b ON a.id = b.id`,
@@ -658,6 +670,10 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT a, b, COUNT(*) FROM t GROUP BY GROUPING SETS ((a, b), (a), ())`,
 		`SELECT a, b, COUNT(*) FROM t GROUP BY a, CUBE (b, c) HAVING COUNT(*) > 1`,
 		`SELECT a FROM t GROUP BY cube, rollup`,
+		`SELECT a FROM t GROUP BY cube ORDER BY 1`,
+		`SELECT a FROM t GROUP BY cube`,
+		`SELECT a FROM t GROUP BY grouping`,
+		`SELECT a FROM t GROUP BY rollup`,
 
 		// ORDER BY
 		`SELECT a, b FROM t ORDER BY a ASC NULLS FIRST, b DESC NULLS LAST`,
@@ -711,6 +727,9 @@ func TestIssue1105_ValidConstructsNoFalsePositives(t *testing.T) {
 		`SELECT * FROM t AS sample`,
 		`SELECT * FROM t AS key`,
 		`SELECT * FROM t AS first`,
+		`SELECT * FROM t match_recognize`,
+		`SELECT * FROM t resample`,
+		`SELECT * FROM t AS directed JOIN u ON directed.id = u.id`,
 		`SELECT a FROM t WHERE limit > 0 AND offset < 10 LIMIT 5`,
 		`SELECT a FROM t ORDER BY limit DESC LIMIT 5`,
 		`SELECT a limit FROM t`,
