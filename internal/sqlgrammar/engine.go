@@ -401,6 +401,42 @@ func (v *Validator) parseIdentKindExcluding(kind string, maxParts int, excluded 
 	return v.parseIdentKindN(kind, maxParts)
 }
 
+// parseIdentKinds consumes a dot-qualified name (unbounded segments) and
+// records each label in kinds as expected on miss. Used when a single name slot
+// accepts multiple catalog object kinds (e.g. FROM <table>|<view>|<stream>).
+func (v *Validator) parseIdentKinds(kinds ...string) bool {
+	_, next := sqltok.ReadIdentParts(v.tokens, v.src, v.pos, 0)
+	if next == v.pos {
+		for _, k := range kinds {
+			v.expect(k)
+		}
+		return false
+	}
+	v.pos = next
+	if v.pos > v.furthest {
+		v.furthest, v.expected = v.pos, nil
+	}
+	return true
+}
+
+// parseIdentKindsExcluding consumes a dot-qualified name (unbounded segments),
+// rejecting an unquoted leading word in excluded (recording kinds as expected
+// so required object slots report useful expectations).
+func (v *Validator) parseIdentKindsExcluding(kinds []string, excluded ...string) bool {
+	if t := v.Peek(); t.Kind != sqltok.QuotedIdent && t.Kind.IsIdentLike() {
+		w := t.Text(v.src)
+		for _, ex := range excluded {
+			if strings.EqualFold(w, ex) {
+				for _, k := range kinds {
+					v.expect(k)
+				}
+				return false
+			}
+		}
+	}
+	return v.parseIdentKinds(kinds...)
+}
+
 // parseIdentOrStringKind matches either a single-quoted string literal or a
 // dot-qualified identifier of at most maxParts segments for properties that
 // accept either form (e.g. DEFAULT_ROLE = SYSADMIN or DEFAULT_ROLE = 'SYSADMIN').
@@ -629,15 +665,34 @@ func (v *Validator) parseBindVar() bool {
 	)
 }
 
+// parseDollarVar matches a Snowflake SQL session variable or positional
+// column/parameter reference `$<name>` / `$<n>` (adjacent to the `$` token).
+func (v *Validator) parseDollarVar() bool {
+	t := v.Peek()
+	if t.Kind != sqltok.Other || t.Text(v.src) != "$" {
+		return false
+	}
+	if v.pos+1 >= len(v.tokens) {
+		return false
+	}
+	nt := v.tokens[v.pos+1]
+	if nt.Start != t.End || (!nt.Kind.IsIdentLike() && nt.Kind != sqltok.NumberLit) {
+		return false
+	}
+	v.advance()
+	v.advance()
+	return true
+}
+
 // parseIdentifierFn matches Snowflake's `IDENTIFIER( <arg> )` wrapper, which
-// resolves a bind reference, string literal, or name to an object name where a
-// table/object name is expected. Accepted as an atom so `IDENTIFIER(:tbl)` parses
-// anywhere a scalar/name does.
+// resolves a bind reference, session variable, string literal, or name to an
+// object name where a table/object name is expected. Accepted as an atom so
+// `IDENTIFIER(:tbl)` / `IDENTIFIER($tbl)` parses anywhere a scalar/name does.
 func (v *Validator) parseIdentifierFn() bool {
 	return v.Sequence(
 		func() bool { return v.MatchWord("IDENTIFIER") },
 		func() bool { return v.Match(sqltok.LParen) },
-		func() bool { return v.Choice(v.parseBindVar, v.parseString, v.parseIdentPath) },
+		func() bool { return v.Choice(v.parseBindVar, v.parseDollarVar, v.parseString, v.parseIdentPath) },
 		func() bool { return v.Match(sqltok.RParen) },
 	)
 }
@@ -685,8 +740,9 @@ func (v *Validator) matchIdentLike() bool {
 // parseStageRef matches a stage reference `@[<namespace>.]<stage>[/<path>]`,
 // consuming the `/path` suffix by only accepting tokens directly adjacent to the
 // previous one (no intervening whitespace), so it stops before the next clause
-// word (FROM, PATTERN, …). Shared by COPY INTO and the CREATE rules that take a
-// LOCATION = @stage/path/ value.
+// word (FROM, PATTERN, …). Records KindStage when `@` is not followed by a
+// stage name so ExpectedAt drives stage completion after `@`. Shared by COPY
+// INTO, SELECT FROM, DIRECTORY, and CREATE rules taking LOCATION = @stage/path/.
 func (v *Validator) parseStageRef() bool {
 	at := v.Peek()
 	if !v.Match(sqltok.At) {
@@ -700,7 +756,7 @@ func (v *Validator) parseStageRef() bool {
 			break
 		}
 		ok := t.Kind.IsIdentLike() || t.Kind == sqltok.Dot || t.Kind == sqltok.NumberLit ||
-			(t.Kind == sqltok.Operator && (t.Text(v.src) == "/" || t.Text(v.src) == "%")) ||
+			(t.Kind == sqltok.Operator && (t.Text(v.src) == "/" || t.Text(v.src) == "%" || (matched && t.Text(v.src) == "-"))) ||
 			(t.Kind == sqltok.Other && t.Text(v.src) == "~")
 		if !ok {
 			break
@@ -708,6 +764,9 @@ func (v *Validator) parseStageRef() bool {
 		lastEnd = t.End
 		v.advance()
 		matched = true
+	}
+	if !matched {
+		v.expect(KindStage)
 	}
 	return matched
 }
