@@ -3,6 +3,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { create } from "zustand";
+import { useConnectionStore } from "./connectionStore";
 
 export interface KnownObject {
   db: string;
@@ -81,3 +82,16 @@ export const useObjectStore = create<ObjectState>((set) => ({
         (x) => !(x.db === db && x.schema === schema && x.name === name && x.kind === kind)),
     })),
 }));
+
+// The cache is scoped to one login: what is visible depends on the account and
+// role. Drop it on every connect, profile switch, and disconnect so autocomplete
+// never offers objects only the previous user could see. Subscribing here (not in
+// the Sidebar) covers detached windows too, and runs synchronously on the store
+// change — before the Sidebar's reload effect repopulates the store.
+useConnectionStore.subscribe((s, prev) => {
+  if (s.connectionVersion === prev.connectionVersion && (s.isConnected || !prev.isConnected)) return;
+  useObjectStore.setState({ databases: [], schemas: [], objects: [] });
+  // Also drops the editor's own column/FK/"already fetched" caches (SqlEditor).
+  // (No window under vitest's node environment.)
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("thaw:refresh-diagnostics"));
+});
