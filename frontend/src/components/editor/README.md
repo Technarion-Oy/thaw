@@ -159,7 +159,15 @@ decoration (link affordance); `identifierRangeAt` (in `sqlEditorUtils.ts`, quote
 
 The identifier itself comes from `identifierAt(pos)`, which sends the **whole document** plus the
 1-based Monaco position to `GetIdentifierAtColumn` and memoizes on `(model version, line, column)`
-— the version is part of the key because an edit changes the answer. Sending the document (not the
+— the version is part of the key because an edit changes the answer. Alongside it, `expectedKindsAt(pos)`
+memoizes `GetExpectedKindsAtPosition` so `resolveStoreObject` knows when the cursor sits in a
+kind-specific slot (e.g. `DESC TABLE`/`VIEW`/`STREAM`/`STAGE`/`FUNCTION`/`DATABASE`/`SCHEMA`/`WAREHOUSE`/`USER`,
+`GRANT ROLE … TO USER …` — issue #1103): non-store account/database/schema kinds resolve via
+`resolveNonStoreHoverObject` in `kindCompletions.ts` (with `GetUserDDL` / `GetObjectDDL` for
+`USER`/`DATABASE`/`SCHEMA`, and identity-only tooltips guarded by `hoverObjectSupportsDdl` for
+kinds without bare `GET_DDL`), while schema-scoped kinds call `ResolveStoreObjectWithKinds` and
+upgrade a basic sidebar load to full `ListObjects` once via `fetchedFullSchemaObjects` on miss.
+Sending the document (not the
 line) is what lets the backend see that the cursor sits in a block comment or a dollar-quoted body
 opened earlier, so hovering `ORDERS` inside `-- SELECT * FROM ORDERS` gets no underline and typing a
 dot inside a comment fires no `SHOW`/`DESCRIBE` (#920). A `$$ … $$` Snowflake Scripting body
@@ -179,15 +187,19 @@ The completion provider offers `grammarExpected.keywords` first (`sortText "00_g
 `FROM` after `COPY INTO <table>`, the object types after `CREATE`/`DROP`, the alter verbs after
 `ALTER TABLE <name>`. When `grammarExpected.kinds` reports specific object kinds (`role`, `user`,
 `database role`, `share`, `warehouse`, `compute pool`, `integration`, `security integration`,
-`external volume`, `database`, `schema`, or any schema-scoped object kind — issue #1103), the
+`external volume`, `database`, `schema`, or any schema-scoped object kind — including every `DESC`
+/ `DESCRIBE` form, issue #1103), the
 provider fetches only the needed cached sources (using `ListAvailableRoles` for `USE ROLE`/`USE
 SECONDARY ROLES`, `ListRoles` with fallback for `GRANT`/`REVOKE`/`SHOW GRANTS`/`DEFAULT_ROLE`,
-`ListDatabaseRoles(db)` on `<db>.` dot-completion inside `DATABASE ROLE` slots, and `objectStore`
-filtered by kind for schema objects) via `kindCompletions.ts` and suppresses generic keyword/table/
-function clutter. Pure keyword slots inside access-management statements (e.g. `GRANT ROLE
-SYSADMIN TO |` → `ROLE` / `USER`) likewise offer only the expected grammar keywords. It is empty
-for unmodelled leading keywords, so completion stays leading-keyword-gated (no behavior change for
-SQL the grammar doesn't yet model).
+`ListDatabaseRoles(db)` on `<db>.` dot-completion inside `DATABASE ROLE` slots, `ensureDatabaseSchemasLoaded`
+for schemas, and `ensureSchemaObjectsLoaded(..., forceFull)` + `objectStore`
+filtered by kind — including table/view flavors for `TABLE`/`VIEW` — for both unqualified and
+qualified `db.schema.` / `schema.` dot-completion) via `kindCompletions.ts` and suppresses generic
+keyword/table/function clutter. Pure keyword slots inside access-management and `DESC`/`DESCRIBE`
+statements (`isKindFocusedStatement` — e.g. `GRANT ROLE SYSADMIN TO |` → `ROLE`/`USER`, `desc |` →
+object-kind keywords, `desc table xyz |` → `TYPE`) likewise offer only the expected grammar keywords.
+It is empty for unmodelled leading keywords, so completion stays leading-keyword-gated (no behavior
+change for SQL the grammar doesn't yet model).
 
 **Snippet context menu:** Uses Monaco internal `MenuRegistry` + `CommandsRegistry` (IIFE, runs
 once). Per-editor `onContextMenu` sets `_activeSnippetEditor` so commands target the right

@@ -312,6 +312,8 @@ const (
 	KindDataset                = "dataset"
 	KindCortexSearchService    = "cortex search service"
 	KindAgent                  = "agent"
+	KindExternalAgent          = "external agent"
+	KindModelMonitor           = "model monitor"
 	KindGitRepository          = "git repository"
 	KindDbtProject             = "dbt project"
 	KindSnapshot               = "snapshot"

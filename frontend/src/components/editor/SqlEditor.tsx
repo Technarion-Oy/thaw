@@ -34,15 +34,14 @@ import { GetAISuggestion } from "../../../bindings/thaw/internal/app/aiservice";
 import { GetEditorPrefs } from "../../../bindings/thaw/internal/app/settingsservice";
 import { GitGetHeadFileContent } from "../../../bindings/thaw/internal/app/gitservice";
 import { SNOWFLAKE_DATA_TYPES } from "../../generated/snowflakeDataTypes";
-import { AnalyzeSqlSyntax, ParseJoinTableRefs, ComputeJoinOnConditions, AnalyzeSqlSemantics, GetSqlStatementRanges, GetIdentifierAtColumn, GetActiveFunctionCall, ParseSignatureParams, ValidateDataTypes, ValidateGrammar, ValidateAntiPatterns, ValidateTablesExist, ValidateBareColumnRefs, GetSnowflakeKeywords, GetAutocompleteContextFull, ResolveTableRefs, ResolveStoreObject as ResolveStoreObjectIPC, GetUseContextAt, ComputeGitLineDiff, StarSelectAt, FromSourceCount } from "../../../bindings/thaw/internal/sqleditor/service";
+import { AnalyzeSqlSyntax, ParseJoinTableRefs, ComputeJoinOnConditions, AnalyzeSqlSemantics, GetSqlStatementRanges, GetIdentifierAtColumn, GetExpectedKindsAtPosition, GetActiveFunctionCall, ParseSignatureParams, ValidateDataTypes, ValidateGrammar, ValidateAntiPatterns, ValidateTablesExist, ValidateBareColumnRefs, GetSnowflakeKeywords, GetAutocompleteContextFull, ResolveTableRefs, ResolveStoreObjectWithKinds, GetUseContextAt, ComputeGitLineDiff, StarSelectAt, FromSourceCount } from "../../../bindings/thaw/internal/sqleditor/service";
 import { getSnowflakeSnippets, SNIPPET_CATEGORIES } from "./snowflakeSnippets";
 import { FUNCTION_CATEGORIES } from "./snowflakeSql";
 import { getOrCreateMenuId } from "./monacoMenu";
 import { UC, quoteIfNecessary, colCacheKey, normId, aiSchemaTables, statementTextInRanges, getFKs, getFKsCached, setFKCache, clearFKCache, currentCacheGeneration, bumpCacheGeneration, FKEntry, buildVariableSuggestions, identifierRangeAt, starMenuEligible, byteColToUtf16Col, gitDiffLines, OCCURRENCE_MAX_MATCHES, isOccurrenceLineSpanEligible, isOccurrenceTextEligible } from "./sqlEditorUtils";
-import { extractNamedKinds, isAccessManagementStatement, isUseRoleStatement, buildKindCompletionDrafts, SCHEMA_SCOPED_COMPLETION_KINDS, type CompletionItemDraft } from "./kindCompletions";
+import { extractNamedKinds, isKindFocusedStatement, isUseRoleStatement, buildKindCompletionDrafts, hoverObjectSupportsDdl, resolveNonStoreHoverObject, SCHEMA_SCOPED_COMPLETION_KINDS, type CompletionItemDraft } from "./kindCompletions";
 import ExplainModal from "../results/ExplainModal";
 import { DEFAULT_EDITOR_PREFS, EditorPrefs, formatSQL } from "../../utils/sqlFormatter";
-import { kindSupportsDdl } from "../../utils/objectDdl";
 
 // Same platform check QueryPage's global keydown handler and KeyboardShortcutsModal use —
 // the label-appended shortcut hints below must match the modifier keys actually bound here.
@@ -122,8 +121,9 @@ const builtinFns = new Set<string>();
 const udfFns     = new Set<string>();
 let fnNamesLoaded = false;
 
-const fetchedSchemaObjects   = new Set<string>();
-const fetchedDatabaseSchemas = new Set<string>();
+const fetchedSchemaObjects     = new Set<string>();
+const fetchedFullSchemaObjects = new Set<string>();
+const fetchedDatabaseSchemas   = new Set<string>();
 // In-flight ListObjects fetches, keyed like fetchedSchemaObjects. Concurrent
 // callers (e.g. the unthrottled cmd-link path racing the debounced hover
 // pipeline) await the SAME fetch instead of one claiming the key and the other
@@ -242,16 +242,36 @@ function draftToMonacoKind(monaco: any, draft: CompletionItemDraft): any {
   }
 }
 
+// Ensure a database's schema list is loaded into the store, deduping repeat
+// fetches until clearMetadataCaches().
+async function ensureDatabaseSchemasLoaded(db: string): Promise<void> {
+  const key = UC(db);
+  if (!key || fetchedDatabaseSchemas.has(key)) return;
+  if (useObjectStore.getState().schemas.some((s) => UC(s.db) === key)) {
+    fetchedDatabaseSchemas.add(key);
+    return;
+  }
+  fetchedDatabaseSchemas.add(key);
+  try {
+    const fetched = await ListSchemas(db);
+    useObjectStore.getState().addSchemas(db, fetched ?? []);
+  } catch {
+    fetchedDatabaseSchemas.delete(key);
+  }
+}
+
 // Ensure a schema's objects are loaded into the store, deduping concurrent and
 // repeat fetches. A failed fetch leaves the key unclaimed so a later hover retries.
 // db/schema are passed to ListObjects verbatim (the Go side quotes them exactly, so
 // callers keep session identifiers case-preserved and uppercase SQL-literal ones).
-async function ensureSchemaObjectsLoaded(db: string, schema: string): Promise<void> {
+// When forceFull is true (e.g. DESC STAGE/STREAM/FUNCTION or non-basic table flavors),
+// a Sidebar ListBasicObjects load is not treated as complete and ListObjects runs once.
+async function ensureSchemaObjectsLoaded(db: string, schema: string, forceFull = false): Promise<void> {
   const key = `${UC(db)}\0${UC(schema)}`;
-  if (fetchedSchemaObjects.has(key)) return;
+  if (forceFull ? fetchedFullSchemaObjects.has(key) : fetchedSchemaObjects.has(key)) return;
   // Already loaded (e.g. by the Sidebar, which never touches fetchedSchemaObjects)?
-  // Don't refetch just because a hovered name happens to be absent (typo/in-progress).
-  if (useObjectStore.getState().objects.some((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema))) {
+  // Don't refetch for basic lookups just because a hovered name happens to be absent.
+  if (!forceFull && useObjectStore.getState().objects.some((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema))) {
     fetchedSchemaObjects.add(key);
     return;
   }
@@ -265,6 +285,7 @@ async function ensureSchemaObjectsLoaded(db: string, schema: string): Promise<vo
           (fetched ?? []).map((o) => ({ name: o.name, kind: (o.kind || "OTHER").toUpperCase() })),
         );
         fetchedSchemaObjects.add(key);
+        fetchedFullSchemaObjects.add(key);
       } catch { /* leave unfetched → a later hover retries */ }
       finally { inflightSchemaFetches.delete(key); }
     })();
@@ -273,19 +294,37 @@ async function ensureSchemaObjectsLoaded(db: string, schema: string): Promise<vo
   await inflight;
 }
 
+const NON_STORE_HOVER_KINDS = new Set<string>([
+  "database",
+  "schema",
+  "user",
+  "role",
+  "database role",
+  "warehouse",
+  "share",
+  "compute pool",
+  "integration",
+  "security integration",
+  "external volume",
+]);
+
+const CALLABLE_COMPLETION_KINDS = new Set<string>([
+  "function",
+  "external function",
+  "data metric function",
+  "procedure",
+]);
+
 // One dotted segment of an identifier as the backend reports it: the logical
 // name plus whether the source double-quoted it. `quoted` is what lets the
 // backend tell `"orders"` from ORDERS — Snowflake folds only the bare one (#920).
 export type IdentPart = { text: string; quoted: boolean };
 
-// Resolve a dotted identifier (as returned by GetIdentifierAtColumn) to a schema
-// object in the store — ANY kind, not just TABLE/VIEW. The matching rules live in
-// the backend (sqleditor.ResolveStoreObject): the name is qualified from `useCtx`
-// (the script's own USE DATABASE/SCHEMA) then `session`, and matched strictly, so
-// it resolves only where Snowflake would (#918), with the quoted parts compared
-// case-sensitively (#920). This wrapper adds only the frontend's half — reading
-// the object store and, on a miss, loading the namespace the backend names before
-// asking once more.
+// Resolve a dotted identifier (as returned by GetIdentifierAtColumn) to an
+// object — either an account/database/schema object when the grammar reports
+// one of those kinds at this position (e.g. DESC DATABASE/SCHEMA/WAREHOUSE/USER,
+// GRANT ROLE … TO USER …), or a schema object in the store via
+// sqleditor.ResolveStoreObjectWithKinds.
 // `session` is the caller's OWN tab session (split panes differ, #717).
 // The store `kind` is passed straight through so callers never guess it (a wrong
 // kind makes the gosnowflake driver log every error as noise).
@@ -293,7 +332,63 @@ async function resolveStoreObject(
   parts: IdentPart[],
   session: { database: string; schema: string },
   useCtx: { database: string; schema: string } | null,
+  preferredKinds?: readonly string[],
 ): Promise<{ db: string; schema: string; kind: string; name: string } | null> {
+  const namedKinds = extractNamedKinds(preferredKinds);
+  const activeDb = useCtx?.database || session.database || "";
+  const activeSchema = useCtx?.schema || session.schema || "";
+
+  // Account/database/schema kinds (outside objectStore.objects) — resolve when
+  // the grammar expects one of these kinds at the identifier's position.
+  if (namedKinds.some((k) => NON_STORE_HOVER_KINDS.has(k))) {
+    const needKind = (k: string) => namedKinds.includes(k);
+    const dbRoleDb = parts.length === 2 ? parts[0].text : activeDb;
+    const schemaDb = parts.length === 2 ? parts[0].text : activeDb;
+    const [
+      roles,
+      users,
+      shares,
+      warehouses,
+      computePools,
+      integrations,
+      securityIntegrations,
+      externalVolumes,
+      databaseRoles,
+    ] = await Promise.all([
+      needKind("role") ? getCachedRoles(false) : Promise.resolve([]),
+      needKind("user") ? getCachedUsers() : Promise.resolve([]),
+      needKind("share") ? getCachedShares() : Promise.resolve([]),
+      needKind("warehouse") ? getCachedWarehouses() : Promise.resolve([]),
+      needKind("compute pool") ? getCachedComputePools() : Promise.resolve([]),
+      needKind("integration") ? getCachedIntegrations() : Promise.resolve([]),
+      needKind("security integration") ? getCachedSecurityIntegrations() : Promise.resolve([]),
+      needKind("external volume") ? getCachedExternalVolumes() : Promise.resolve([]),
+      needKind("database role") && dbRoleDb ? getCachedDatabaseRoles(dbRoleDb) : Promise.resolve([]),
+      needKind("schema") && schemaDb ? ensureDatabaseSchemasLoaded(schemaDb) : Promise.resolve(),
+    ]);
+    const st = useObjectStore.getState();
+    const nonStore = resolveNonStoreHoverObject(parts, namedKinds, {
+      roles,
+      users,
+      shares,
+      warehouses,
+      computePools,
+      integrations,
+      securityIntegrations,
+      externalVolumes,
+      databaseRoles,
+      activeDb,
+      activeSchema,
+      databases: st.databases,
+      schemas: st.schemas,
+      objects: st.objects,
+    });
+    if (nonStore) return nonStore;
+    // If every grammar-expected kind is a non-store kind (e.g. `DESC DATABASE x`),
+    // don't fall through and falsely match a same-named table in the current schema.
+    if (namedKinds.every((k) => NON_STORE_HOVER_KINDS.has(k))) return null;
+  }
+
   // Only objects whose name equals the last part can ever match, so pre-filter
   // instead of serializing the whole store across the bridge on every hover —
   // this runs per mouse-move while the modifier is held. The filter stays
@@ -301,8 +396,10 @@ async function resolveStoreObject(
   // part. It still owns every namespace rule — this narrows the payload, not
   // the result.
   const leaf = UC(parts[parts.length - 1]?.text ?? "");
-  const ask = () => ResolveStoreObjectIPC(
+  const prefArr = preferredKinds ? Array.from(preferredKinds) : [];
+  const ask = () => ResolveStoreObjectWithKinds(
     parts,
+    prefArr,
     useObjectStore.getState().objects
       .filter((o) => UC(o.name) === leaf)
       .map((o) => ({ db: o.db, schema: o.schema, name: o.name, kind: o.kind })) as any, // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -311,7 +408,8 @@ async function resolveStoreObject(
   );
   let r = await ask();
   if (!r.found && r.fetchDb) {
-    await ensureSchemaObjectsLoaded(r.fetchDb, r.fetchSchema);
+    const forceFull = namedKinds.some((k) => SCHEMA_SCOPED_COMPLETION_KINDS.has(k));
+    await ensureSchemaObjectsLoaded(r.fetchDb, r.fetchSchema, forceFull);
     r = await ask();
   }
   return r.found ? { db: r.db, schema: r.schema, kind: r.kind, name: r.name } : null;
@@ -464,6 +562,7 @@ export function clearMetadataCaches(): void {
   colInfoCache.clear();
   fetchingColInfos.clear();
   fetchedSchemaObjects.clear();
+  fetchedFullSchemaObjects.clear();
   fetchedDatabaseSchemas.clear();
   fetchedFKSchemas.clear();
   hoverDDLCache.clear();
@@ -854,12 +953,19 @@ let _expandWildcardRegistered = false;
     const pos    = _ctxMenuPos ?? editor?.getPosition();
     if (!model || !pos) return;
     const sql = model.getValue();
-    const [parts, useCtx] = await Promise.all([
+    const [parts, useCtx, rawKinds] = await Promise.all([
       GetIdentifierAtColumn(sql, pos.lineNumber, pos.column).catch(() => null),
       GetUseContextAt(sql, model.getOffsetAt({ lineNumber: pos.lineNumber, column: 1 })).catch(() => null),
+      GetExpectedKindsAtPosition(sql, pos.lineNumber, pos.column).catch(() => null),
     ]);
     if (!parts || parts.length === 0) return;
-    const obj = await resolveStoreObject(parts, sessionForTab(_ctxMenuTabId), useCtx ?? null);
+    // Pass non-callable schema-scoped kinds so `DESC STREAM orders` disambiguates
+    // from a same-named TABLE, while keeping callables and account kinds excluded
+    // from the schema-object Properties modal.
+    const storeKinds = extractNamedKinds(rawKinds).filter(
+      (k) => SCHEMA_SCOPED_COMPLETION_KINDS.has(k) && !CALLABLE_COMPLETION_KINDS.has(k),
+    );
+    const obj = await resolveStoreObject(parts, sessionForTab(_ctxMenuTabId), useCtx ?? null, storeKinds);
     if (!obj) return;
     window.dispatchEvent(new CustomEvent("thaw:open-object-properties", { detail: obj }));
   });
@@ -1567,7 +1673,6 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
               // Case: db.schema.
               if (contextParts.length === 2) {
                 const [db, schema] = contextParts;
-                const schemaKey = `${UC(db)}\0${UC(schema)}`;
 
                 // If db/schema matches an existing table/view in objectStore, offer columns (alias-like behavior)
                 if (!useObjectStore.getState().databases.some((d) => UC(d) === UC(db))) {
@@ -1580,40 +1685,59 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                   }
                 }
 
-                const hasObjects = useObjectStore.getState().objects
-                  .some((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema));
+                const dotKinds = await GetExpectedKindsAtPosition(model.getValue(), position.lineNumber, position.column).catch(() => null);
+                const dotSchemaKinds = extractNamedKinds(dotKinds).filter((k) => SCHEMA_SCOPED_COMPLETION_KINDS.has(k));
 
-                if (!hasObjects && !fetchedSchemaObjects.has(schemaKey)) {
-                  fetchedSchemaObjects.add(schemaKey);
-                  try {
-                    const fetched = await ListObjects(db, schema);
-                    useObjectStore.getState().addObjects(
-                      db, schema,
-                      (fetched ?? []).map((o) => ({ name: o.name, kind: (o.kind || "OTHER").toUpperCase() })),
-                    );
-                  } catch {
-                    fetchedSchemaObjects.delete(schemaKey);
-                  }
+                await ensureSchemaObjectsLoaded(db, schema, dotSchemaKinds.length > 0);
+
+                const scopedObjects = useObjectStore.getState().objects
+                  .filter((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema));
+
+                if (dotSchemaKinds.length > 0) {
+                  const drafts = buildKindCompletionDrafts(dotSchemaKinds, {
+                    roles: [],
+                    users: [],
+                    shares: [],
+                    warehouses: [],
+                    computePools: [],
+                    integrations: [],
+                    securityIntegrations: [],
+                    externalVolumes: [],
+                    databaseRoles: [],
+                    activeDb: db,
+                    activeSchema: schema,
+                    databases: [],
+                    schemas: [],
+                    objects: scopedObjects,
+                  });
+                  return {
+                    suggestions: drafts.map((d) => ({
+                      label:      d.label,
+                      kind:       draftToMonacoKind(monaco, d),
+                      insertText: d.insertText,
+                      sortText:   d.sortText,
+                      detail:     d.detail,
+                      range,
+                    })),
+                  };
                 }
 
                 return {
-                  suggestions: useObjectStore.getState().objects
-                    .filter((o) => UC(o.db) === UC(db) && UC(o.schema) === UC(schema))
-                    .map((o) => ({
-                      label:      o.name,
-                      kind:       monacoKind(monaco, o.kind),
-                      insertText: quoteIfNec(o.name),
-                      sortText:   "03_" + o.name,
-                      detail:     o.kind,
-                      range,
-                    })),
+                  suggestions: scopedObjects.map((o) => ({
+                    label:      o.name,
+                    kind:       monacoKind(monaco, o.kind),
+                    insertText: quoteIfNec(o.name),
+                    sortText:   "03_" + o.name,
+                    detail:     o.kind,
+                    range,
+                  })),
                 };
               }
 
               // Case: qualifier.
               if (contextParts.length === 1) {
                 const [qualifier] = contextParts;
-                const { databases, schemas, objects } = useObjectStore.getState();
+                const { databases, objects } = useObjectStore.getState();
 
                 // 1. Is it a known database? -> suggest database roles (when inside a
                 // DATABASE ROLE slot) or schemas otherwise.
@@ -1632,16 +1756,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                       })),
                     };
                   }
-                  const dbSchemas = schemas.filter((s) => UC(s.db) === UC(qualifier));
-                  if (dbSchemas.length === 0 && !fetchedDatabaseSchemas.has(UC(qualifier))) {
-                    fetchedDatabaseSchemas.add(UC(qualifier));
-                    try {
-                      const fetched = await ListSchemas(qualifier);
-                      useObjectStore.getState().addSchemas(qualifier, fetched ?? []);
-                    } catch {
-                      fetchedDatabaseSchemas.delete(UC(qualifier));
-                    }
-                  }
+                  await ensureDatabaseSchemasLoaded(qualifier);
                   return {
                     suggestions: useObjectStore.getState().schemas
                       .filter((s) => UC(s.db) === UC(qualifier))
@@ -1716,18 +1831,66 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                 }
 
                 // 3. Is it a schema name (in current context)? -> suggest objects
-                const schemaObjs = objects.filter((o) => UC(o.schema) === UC(qualifier));
-                if (schemaObjs.length > 0) {
-                  return {
-                    suggestions: schemaObjs.map((o) => ({
-                      label:      o.name,
-                      kind:       monacoKind(monaco, o.kind),
-                      insertText: quoteIfNec(o.name),
-                      sortText:   "03_" + o.name,
-                      detail:     o.kind,
-                      range,
-                    })),
-                  };
+                const activeDotDb = sessionForModel(model).database || "";
+                const isKnownActiveSchema =
+                  activeDotDb !== "" &&
+                  useObjectStore.getState().schemas.some(
+                    (s) => UC(s.db) === UC(activeDotDb) && UC(s.name) === UC(qualifier),
+                  );
+                const hasExistingSchemaObjs = objects.some((o) => UC(o.schema) === UC(qualifier));
+                if (isKnownActiveSchema || hasExistingSchemaObjs) {
+                  const dotKinds = await GetExpectedKindsAtPosition(model.getValue(), position.lineNumber, position.column).catch(() => null);
+                  const dotSchemaKinds = extractNamedKinds(dotKinds).filter((k) => SCHEMA_SCOPED_COMPLETION_KINDS.has(k));
+                  if (isKnownActiveSchema) {
+                    await ensureSchemaObjectsLoaded(activeDotDb, qualifier, dotSchemaKinds.length > 0);
+                  }
+                  const latestObjs = useObjectStore.getState().objects;
+                  const activeDbObjs = activeDotDb
+                    ? latestObjs.filter((o) => UC(o.db) === UC(activeDotDb) && UC(o.schema) === UC(qualifier))
+                    : [];
+                  const schemaObjs = activeDbObjs.length > 0
+                    ? activeDbObjs
+                    : latestObjs.filter((o) => UC(o.schema) === UC(qualifier));
+                  if (dotSchemaKinds.length > 0) {
+                    const drafts = buildKindCompletionDrafts(dotSchemaKinds, {
+                      roles: [],
+                      users: [],
+                      shares: [],
+                      warehouses: [],
+                      computePools: [],
+                      integrations: [],
+                      securityIntegrations: [],
+                      externalVolumes: [],
+                      databaseRoles: [],
+                      activeDb: activeDotDb,
+                      activeSchema: qualifier,
+                      databases: [],
+                      schemas: [],
+                      objects: schemaObjs,
+                    });
+                    return {
+                      suggestions: drafts.map((d) => ({
+                        label:      d.label,
+                        kind:       draftToMonacoKind(monaco, d),
+                        insertText: d.insertText,
+                        sortText:   d.sortText,
+                        detail:     d.detail,
+                        range,
+                      })),
+                    };
+                  }
+                  if (schemaObjs.length > 0) {
+                    return {
+                      suggestions: schemaObjs.map((o) => ({
+                        label:      o.name,
+                        kind:       monacoKind(monaco, o.kind),
+                        insertText: quoteIfNec(o.name),
+                        sortText:   "03_" + o.name,
+                        detail:     o.kind,
+                        range,
+                      })),
+                    };
+                  }
                 }
 
                 // 4. Is it a table/view name? -> suggest columns
@@ -1976,8 +2139,11 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
                   needKind("security integration") ? getCachedSecurityIntegrations() : Promise.resolve([]),
                   needKind("external volume") ? getCachedExternalVolumes() : Promise.resolve([]),
                   needKind("database role") && activeDb ? getCachedDatabaseRoles(activeDb) : Promise.resolve([]),
+                  (needKind("schema") || needsSchemaObj) && activeDb
+                    ? ensureDatabaseSchemasLoaded(activeDb)
+                    : Promise.resolve(),
                   needsSchemaObj && activeDb && activeSchema
-                    ? ensureSchemaObjectsLoaded(activeDb, activeSchema)
+                    ? ensureSchemaObjectsLoaded(activeDb, activeSchema, true)
                     : Promise.resolve(),
                 ])
               : [[], [], [], [], [], [], [], [], []];
@@ -2020,12 +2186,12 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
             };
           }
 
-          // Pure keyword slots inside access-management statements (e.g.
-          // `GRANT ROLE SYSADMIN TO |` → ROLE / USER, `GRANT |` → privileges +
-          // role/ownership/caller keywords, `SHOW GRANTS |` → ON/TO/OF/LIMIT):
-          // return only the grammar-expected keywords (+ scripting vars) so the
-          // dropdown isn't flooded with unrelated SQL keywords or tables.
-          if (grammarKeywordSuggestions.length > 0 && isAccessManagementStatement(currentStmtText)) {
+          // Pure keyword slots inside access-management or DESCRIBE statements
+          // (e.g. `GRANT ROLE SYSADMIN TO |` → ROLE / USER, `desc |` → object
+          // kinds, `desc table xyz |` → TYPE): return only the grammar-expected
+          // keywords (+ scripting vars) so the dropdown isn't flooded with
+          // unrelated SQL keywords or tables.
+          if (grammarKeywordSuggestions.length > 0 && isKindFocusedStatement(currentStmtText)) {
             return {
               suggestions: [
                 ...grammarKeywordSuggestions,
@@ -2361,6 +2527,20 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       return m ? { db: m.db, schema: m.schema, name: m.name } : null;
     };
 
+    let expectedKindsKey = "";
+    let expectedKindsPromise: Promise<string[]> | null = null;
+    const expectedKindsAt = (pos: any): Promise<string[]> => {
+      const m = editor.getModel();
+      if (!m || !pos) return Promise.resolve([]);
+      const key = `${m.getVersionId()}\0${pos.lineNumber}\0${pos.column}`;
+      if (key !== expectedKindsKey || !expectedKindsPromise) {
+        expectedKindsKey = key;
+        expectedKindsPromise = GetExpectedKindsAtPosition(m.getValue(), pos.lineNumber, pos.column)
+          .then((ks: any) => (Array.isArray(ks) ? ks : [])).catch(() => []);
+      }
+      return expectedKindsPromise;
+    };
+
     // Position and render the overlay for a resolved store object. withDdl=false →
     // header-only identity tooltip. withDdl=true → fetch (cached) DDL and show it;
     // kinds GET_DDL can't render, or a failed/empty fetch, fall back to identity so
@@ -2372,14 +2552,22 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
       withDdl: boolean,
     ): Promise<boolean> => {
       let ddl = "";
-      if (withDdl && kindSupportsDdl(obj.kind)) {
+      if (withDdl && hoverObjectSupportsDdl(obj.kind)) {
         const cacheKey = `${obj.db}\0${obj.schema}\0${obj.kind}\0${obj.name}`;
         const cached = hoverDDLCache.get(cacheKey);
         if (cached && Date.now() - cached.ts < DDL_CACHE_TTL) {
           ddl = cached.ddl;
         } else {
           try {
-            ddl = await GetObjectDDL(obj.db, obj.schema, obj.kind, obj.name, "");
+            if (obj.kind === "USER") {
+              ddl = await GetUserDDL(obj.name);
+            } else if (obj.kind === "DATABASE") {
+              ddl = await GetObjectDDL("", "", "DATABASE", obj.name, "");
+            } else if (obj.kind === "SCHEMA") {
+              ddl = await GetObjectDDL(obj.db, "", "SCHEMA", obj.name, "");
+            } else {
+              ddl = await GetObjectDDL(obj.db, obj.schema, obj.kind, obj.name, "");
+            }
             hoverDDLCache.set(cacheKey, { ddl, ts: Date.now() });
           } catch (e) {
             ddl = "";   // fall through to identity; don't cache the failure
@@ -2387,7 +2575,9 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
             // evict it so the underline stops coming back and we never re-fire the
             // doomed GET_DDL. Other errors keep the "re-hover retries" behaviour. (#918)
             if (/does not exist or not authorized/i.test(String(e))) {
-              useObjectStore.getState().removeObject(obj.db, obj.schema, obj.name, obj.kind);
+              if (obj.db && obj.schema) {
+                useObjectStore.getState().removeObject(obj.db, obj.schema, obj.name, obj.kind);
+              }
               clearCmdLink();
             }
           }
@@ -2424,9 +2614,12 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         const parts = partTexts(idParts);
         // alias.column is not a linkable object — don't underline it (match the hover flow).
         if (await matchTableAlias(parts)) { if (cmdLinkKey === key) { cmdLinkDecos.clear(); cmdLinkKey = null; } return; }
-        const obj = idParts && parts ? await resolveStoreObject(idParts, editorSession(), await useContextAt(pos)) : null;
+        const [useCtx, prefKinds] = idParts && parts
+          ? await Promise.all([useContextAt(pos), expectedKindsAt(pos)])
+          : [null, []];
+        const obj = idParts && parts ? await resolveStoreObject(idParts, editorSession(), useCtx, prefKinds) : null;
         if (cmdLinkKey !== key) return;   // superseded by a newer identifier
-        if (!obj || !cmdModHeld || !kindSupportsDdl(obj.kind)) { cmdLinkDecos.clear(); cmdLinkKey = null; return; }
+        if (!obj || !cmdModHeld || !hoverObjectSupportsDdl(obj.kind)) { cmdLinkDecos.clear(); cmdLinkKey = null; return; }
         cmdLinkDecos.set([{
           range: new monaco.Range(pos.lineNumber, rng.start, pos.lineNumber, rng.end),
           options: { inlineClassName: "cmd-link" },
@@ -2451,7 +2644,10 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         const parts = partTexts(idParts);
         // alias.column short-circuits to the column path — never object DDL (match hover flow).
         if (await matchTableAlias(parts)) return;
-        const obj = idParts && parts ? await resolveStoreObject(idParts, editorSession(), await useContextAt(pos)) : null;
+        const [useCtx, prefKinds] = idParts && parts
+          ? await Promise.all([useContextAt(pos), expectedKindsAt(pos)])
+          : [null, []];
+        const obj = idParts && parts ? await resolveStoreObject(idParts, editorSession(), useCtx, prefKinds) : null;
         // Bail if the modifier was released or the mouse moved off this position
         // mid-await. Compare line/column, not object identity — Monaco hands out a
         // fresh Position on every move even for stationary sub-pixel jitter.
@@ -2461,7 +2657,7 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
         const shown = await showObjectTooltip(pos, obj, true);
         // Gate the cache-bust on DDL-capable kinds (match the main hover path) — an
         // unsupported kind always returns false and shouldn't force a re-hover.
-        if (kindSupportsDdl(obj.kind) && !shown) lastHoverWordRef.current = null;
+        if (hoverObjectSupportsDdl(obj.kind) && !shown) lastHoverWordRef.current = null;
       })();
     };
 
@@ -2686,15 +2882,19 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           }
         }
 
-        // Any object in the store (any kind). Plain hover → identity tooltip
-        // (kind + name); with the modifier held → full DDL. No click needed.
-        const obj = idParts ? await resolveStoreObject(idParts, editorSession(), await useContextAt(hoverPos)) : null;
+        // Any object in the store (any kind) or grammar-identified account/db/schema
+        // object. Plain hover → identity tooltip (kind + name); with the modifier
+        // held → full DDL when supported. No click needed.
+        const [useCtx, prefKinds] = idParts
+          ? await Promise.all([useContextAt(hoverPos), expectedKindsAt(hoverPos)])
+          : [null, []];
+        const obj = idParts ? await resolveStoreObject(idParts, editorSession(), useCtx, prefKinds) : null;
         if (lastHoverWordRef.current !== wordKey || isEditorMouseDown) return;
         if (obj) {
           const shown = await showObjectTooltip(hoverPos, obj, cmdModHeld);
           // Modifier held over a DDL-capable kind but the fetch failed → unpin the
           // word so jittering the mouse re-runs the fetch instead of deduping out.
-          if (cmdModHeld && kindSupportsDdl(obj.kind) && !shown) lastHoverWordRef.current = null;
+          if (cmdModHeld && hoverObjectSupportsDdl(obj.kind) && !shown) lastHoverWordRef.current = null;
           return;
         }
 
@@ -3421,13 +3621,15 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
           flexShrink: 0, gap: 8,
         }}>
           <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>
-            {ddlHover.db
+            {ddlHover.db && ddlHover.schema
               ? `${ddlHover.kind} — ${ddlHover.db}.${ddlHover.schema}.${ddlHover.name}`
-              : `${ddlHover.kind} — ${ddlHover.name}`}
+              : ddlHover.db
+                ? `${ddlHover.kind} — ${ddlHover.db}.${ddlHover.name}`
+                : `${ddlHover.kind} — ${ddlHover.name}`}
           </span>
           {ddlHover.ddl
             ? <Button size="small" onClick={() => ClipboardSetText(ddlHover.ddl)}>Copy</Button>
-            : ddlHover.db && ddlHover.kind !== "COLUMN" && kindSupportsDdl(ddlHover.kind) && (
+            : hoverObjectSupportsDdl(ddlHover.kind) && (
                 <span style={{ color: "var(--text-secondary)", fontWeight: 400, whiteSpace: "nowrap" }}>
                   Hold {navigator.platform.toUpperCase().includes("MAC") ? "⌘" : "Ctrl"} for DDL
                 </span>

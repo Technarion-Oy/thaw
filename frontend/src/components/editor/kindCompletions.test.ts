@@ -4,8 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildKindCompletionDrafts,
   extractNamedKinds,
+  hoverObjectSupportsDdl,
   isAccessManagementStatement,
+  isDescribeStatement,
+  isKindFocusedStatement,
   isUseRoleStatement,
+  resolveNonStoreHoverObject,
   type KindCatalogSnapshot,
 } from "./kindCompletions";
 
@@ -28,8 +32,10 @@ const sampleCatalog: KindCatalogSnapshot = {
   ],
   objects: [
     { db: "ANALYTICS", schema: "PUBLIC", name: "ORDERS", kind: "TABLE" },
+    { db: "ANALYTICS", schema: "PUBLIC", name: "DYN_ORDERS", kind: "DYNAMIC TABLE" },
     { db: "RAW", schema: "LANDING", name: "EVENTS", kind: "TABLE" },
     { db: "ANALYTICS", schema: "PUBLIC", name: "V_ORDERS", kind: "VIEW" },
+    { db: "ANALYTICS", schema: "PUBLIC", name: "MV_ORDERS", kind: "MATERIALIZED VIEW" },
     { db: "ANALYTICS", schema: "PUBLIC", name: "MY_STAGE", kind: "STAGE" },
     { db: "ANALYTICS", schema: "PUBLIC", name: "SSN_MASK", kind: "MASKING POLICY" },
     { db: "ANALYTICS", schema: "PUBLIC", name: "ML_SVC", kind: "SERVICE" },
@@ -123,5 +129,113 @@ describe("kindCompletions", () => {
   it("offers services as prefixes for service role kind", () => {
     const items = buildKindCompletionDrafts(["service role"], sampleCatalog);
     expect(items.map((i) => i.label)).toEqual(["ML_SVC"]);
+  });
+
+  it("includes table/view flavors when completing generic table/view kinds, ranked after exact matches", () => {
+    const tables = buildKindCompletionDrafts(["table"], sampleCatalog);
+    const exactSort = tables.find((i) => i.label === "ORDERS")!.sortText;
+    const dynSort = tables.find((i) => i.label === "DYN_ORDERS")!.sortText;
+    expect(dynSort).toBeDefined();
+    expect(exactSort < dynSort).toBe(true);
+
+    const views = buildKindCompletionDrafts(["view"], sampleCatalog);
+    const viewSort = views.find((i) => i.label === "V_ORDERS")!.sortText;
+    const mvSort = views.find((i) => i.label === "MV_ORDERS")!.sortText;
+    expect(mvSort).toBeDefined();
+    expect(viewSort < mvSort).toBe(true);
+    expect(views.some((i) => i.label === "ORDERS")).toBe(false);
+  });
+
+  it("identifies DESC / DESCRIBE and kind-focused statements", () => {
+    expect(isDescribeStatement("desc table xyz")).toBe(true);
+    expect(isDescribeStatement("DESCRIBE TABLE xyz")).toBe(true);
+    expect(isDescribeStatement("-- leading\ndesc warehouse wh")).toBe(true);
+    expect(isDescribeStatement("SELECT a FROM t ORDER BY a DESC")).toBe(false);
+    expect(isKindFocusedStatement("desc table xyz")).toBe(true);
+    expect(isKindFocusedStatement("GRANT ROLE r TO USER u")).toBe(true);
+    expect(isKindFocusedStatement("SELECT * FROM xyz")).toBe(false);
+  });
+
+  it("reports DDL hover support accurately for store and non-store kinds", () => {
+    expect(hoverObjectSupportsDdl("TABLE")).toBe(true);
+    expect(hoverObjectSupportsDdl("VIEW")).toBe(true);
+    expect(hoverObjectSupportsDdl("DATABASE")).toBe(true);
+    expect(hoverObjectSupportsDdl("SCHEMA")).toBe(true);
+    expect(hoverObjectSupportsDdl("USER")).toBe(true);
+    expect(hoverObjectSupportsDdl("ROLE")).toBe(false);
+    expect(hoverObjectSupportsDdl("DATABASE ROLE")).toBe(false);
+    expect(hoverObjectSupportsDdl("WAREHOUSE")).toBe(false);
+    expect(hoverObjectSupportsDdl("SHARE")).toBe(false);
+    expect(hoverObjectSupportsDdl("FUNCTION")).toBe(false);
+    expect(hoverObjectSupportsDdl("PROCEDURE")).toBe(false);
+    expect(hoverObjectSupportsDdl("ERROR")).toBe(false);
+    expect(hoverObjectSupportsDdl("WARNING")).toBe(false);
+    expect(hoverObjectSupportsDdl("COLUMN")).toBe(false);
+  });
+
+  it("resolves non-store hovered identifiers for DESC / GRANT statements", () => {
+    expect(
+      resolveNonStoreHoverObject([{ text: "analytics", quoted: false }], ["database"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "DATABASE", name: "ANALYTICS" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "public", quoted: false }], ["schema"], sampleCatalog),
+    ).toEqual({ db: "ANALYTICS", schema: "", kind: "SCHEMA", name: "PUBLIC" });
+
+    expect(
+      resolveNonStoreHoverObject(
+        [{ text: "raw", quoted: false }, { text: "landing", quoted: false }],
+        ["schema"],
+        sampleCatalog,
+      ),
+    ).toEqual({ db: "RAW", schema: "", kind: "SCHEMA", name: "LANDING" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "VIDEO_USER", quoted: false }], ["user"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "USER", name: "video_user" });
+
+    // Quoted identifiers compare case-sensitively.
+    expect(
+      resolveNonStoreHoverObject([{ text: "VIDEO_USER", quoted: true }], ["user"], sampleCatalog),
+    ).toBeNull();
+    expect(
+      resolveNonStoreHoverObject([{ text: "video_user", quoted: true }], ["user"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "USER", name: "video_user" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "sysadmin", quoted: false }], ["role"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "ROLE", name: "SYSADMIN" });
+
+    expect(
+      resolveNonStoreHoverObject(
+        [{ text: "ANALYTICS", quoted: false }, { text: "reader_dr", quoted: false }],
+        ["database role"],
+        sampleCatalog,
+      ),
+    ).toEqual({ db: "ANALYTICS", schema: "", kind: "DATABASE ROLE", name: "READER_DR" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "compute_wh", quoted: false }], ["warehouse"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "WAREHOUSE", name: "COMPUTE_WH" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "outbound_share", quoted: false }], ["share"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "SHARE", name: "OUTBOUND_SHARE" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "gpu_pool", quoted: false }], ["compute pool"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "COMPUTE POOL", name: "GPU_POOL" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "my_int", quoted: false }], ["integration"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "INTEGRATION", name: "MY_INT" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "oauth_int", quoted: false }], ["security integration"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "SECURITY INTEGRATION", name: "OAUTH_INT" });
+
+    expect(
+      resolveNonStoreHoverObject([{ text: "s3_vol", quoted: false }], ["external volume"], sampleCatalog),
+    ).toEqual({ db: "", schema: "", kind: "EXTERNAL VOLUME", name: "S3_VOL" });
   });
 });

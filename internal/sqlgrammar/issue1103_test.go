@@ -840,3 +840,350 @@ func TestIssue1103_ValidStatements(t *testing.T) {
 		}
 	}
 }
+
+// TestIssue1103_DescribeExpectedAt verifies kind-aware autocomplete slots and
+// keyword follow-ups for DESC / DESCRIBE across Snowflake object kinds, in both
+// abbreviated lower-case (`desc …`) and full upper-case (`DESCRIBE …`) forms.
+func TestIssue1103_DescribeExpectedAt(t *testing.T) {
+	tests := []struct {
+		name    string
+		sql     string // `|` marks cursor offset (default: end of string)
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "desc | offers object-kind keywords",
+			sql:     "desc |",
+			want:    []string{"TABLE", "VIEW", "SCHEMA", "DATABASE", "WAREHOUSE", "STAGE", "FUNCTION", "PROCEDURE", "USER", "STREAM", "TASK"},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "DESCRIBE | offers object-kind keywords",
+			sql:     "DESCRIBE |",
+			want:    []string{"TABLE", "VIEW", "SCHEMA", "DATABASE", "WAREHOUSE", "STAGE", "FUNCTION", "PROCEDURE", "USER", "STREAM", "TASK"},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc table | offers table kind",
+			sql:     "desc table |",
+			want:    []string{KindTable},
+			notWant: []string{"identifier", "TYPE", "COLUMNS", "STAGE"},
+		},
+		{
+			name:    "DESCRIBE TABLE | offers table kind",
+			sql:     "DESCRIBE TABLE |",
+			want:    []string{KindTable},
+			notWant: []string{"identifier", "TYPE"},
+		},
+		{
+			name:    "desc table xyz | offers TYPE",
+			sql:     "desc table xyz |",
+			want:    []string{"TYPE"},
+			notWant: []string{KindTable, "identifier"},
+		},
+		{
+			name:    "desc table xyz type = | offers COLUMNS and STAGE",
+			sql:     "desc table xyz type = |",
+			want:    []string{"COLUMNS", "STAGE"},
+			notWant: []string{KindTable, "identifier"},
+		},
+		{
+			name:    "desc view | offers view kind",
+			sql:     "desc view |",
+			want:    []string{KindView},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "DESCRIBE VIEW | offers view kind",
+			sql:     "DESCRIBE VIEW |",
+			want:    []string{KindView},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc schema | offers schema kind",
+			sql:     "desc schema |",
+			want:    []string{KindSchema},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc database | offers database kind",
+			sql:     "desc database |",
+			want:    []string{KindDatabase},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc warehouse | offers warehouse kind",
+			sql:     "desc warehouse |",
+			want:    []string{KindWarehouse},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc stage | offers stage kind",
+			sql:     "desc stage |",
+			want:    []string{KindStage},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc function | offers function kind",
+			sql:     "desc function |",
+			want:    []string{KindFunction},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc procedure | offers procedure kind",
+			sql:     "desc procedure |",
+			want:    []string{KindProcedure},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc stream | offers stream kind",
+			sql:     "desc stream |",
+			want:    []string{KindStream},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc task | offers task kind",
+			sql:     "desc task |",
+			want:    []string{KindTask},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc pipe | offers pipe kind",
+			sql:     "desc pipe |",
+			want:    []string{KindPipe},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc sequence | offers sequence kind",
+			sql:     "desc sequence |",
+			want:    []string{KindSequence},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc file format | offers file format kind",
+			sql:     "desc file format |",
+			want:    []string{KindFileFormat},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc alert | offers alert kind",
+			sql:     "desc alert |",
+			want:    []string{KindAlert},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc secret | offers secret kind",
+			sql:     "desc secret |",
+			want:    []string{KindSecret},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc share | offers share kind",
+			sql:     "desc share |",
+			want:    []string{KindShare},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc compute pool | offers compute pool kind",
+			sql:     "desc compute pool |",
+			want:    []string{KindComputePool},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc integration | offers integration kind",
+			sql:     "desc integration |",
+			want:    []string{KindIntegration},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc security integration | offers security integration kind",
+			sql:     "desc security integration |",
+			want:    []string{KindSecurityIntegration},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc external volume | offers external volume kind",
+			sql:     "desc external volume |",
+			want:    []string{KindExternalVolume},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc dynamic table | offers dynamic table kind",
+			sql:     "desc dynamic table |",
+			want:    []string{KindDynamicTable},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc external table | offers external table kind",
+			sql:     "desc external table |",
+			want:    []string{KindExternalTable},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc iceberg table | offers iceberg table kind",
+			sql:     "desc iceberg table |",
+			want:    []string{KindIcebergTable},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc event table | offers event table kind",
+			sql:     "desc event table |",
+			want:    []string{KindEventTable},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc materialized view | offers materialized view kind",
+			sql:     "desc materialized view |",
+			want:    []string{KindMaterializedView},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc semantic view | offers semantic view kind",
+			sql:     "desc semantic view |",
+			want:    []string{KindSemanticView},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc masking policy | offers masking policy kind",
+			sql:     "desc masking policy |",
+			want:    []string{KindMaskingPolicy},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc row access policy | offers row access policy kind",
+			sql:     "desc row access policy |",
+			want:    []string{KindRowAccessPolicy},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc network policy | offers network policy kind",
+			sql:     "desc network policy |",
+			want:    []string{KindNetworkPolicy},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc network rule | offers network rule kind",
+			sql:     "desc network rule |",
+			want:    []string{KindNetworkRule},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc notebook | offers notebook kind",
+			sql:     "desc notebook |",
+			want:    []string{KindNotebook},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc streamlit | offers streamlit kind",
+			sql:     "desc streamlit |",
+			want:    []string{KindStreamlit},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc service | offers service kind",
+			sql:     "desc service |",
+			want:    []string{KindService},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc cortex search service | offers cortex search service kind",
+			sql:     "desc cortex search service |",
+			want:    []string{KindCortexSearchService},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc agent | offers agent kind",
+			sql:     "desc agent |",
+			want:    []string{KindAgent},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc external agent | offers external agent kind",
+			sql:     "desc external agent |",
+			want:    []string{KindExternalAgent},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc git repository | offers git repository kind",
+			sql:     "desc git repository |",
+			want:    []string{KindGitRepository},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc dbt project | offers dbt project kind",
+			sql:     "desc dbt project |",
+			want:    []string{KindDbtProject},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc gateway | offers gateway kind",
+			sql:     "desc gateway |",
+			want:    []string{KindGateway},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc mcp server | offers mcp server kind",
+			sql:     "desc mcp server |",
+			want:    []string{KindMcpServer},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc model monitor | offers model monitor kind",
+			sql:     "desc model monitor |",
+			want:    []string{KindModelMonitor},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc snapshot | offers snapshot kind",
+			sql:     "desc snapshot |",
+			want:    []string{KindSnapshot},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc application | offers application kind",
+			sql:     "desc application |",
+			want:    []string{KindApplication},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc application package | offers application package kind",
+			sql:     "desc application package |",
+			want:    []string{KindApplicationPackage},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "desc search optimization on | offers table kind",
+			sql:     "desc search optimization on |",
+			want:    []string{KindTable},
+			notWant: []string{"identifier"},
+		},
+		{
+			name:    "DESCRIBE FUNCTION IF EXISTS | offers function and data metric function kinds",
+			sql:     "DESCRIBE FUNCTION IF EXISTS |",
+			want:    []string{KindFunction, KindDataMetricFunction},
+			notWant: []string{"identifier"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := tt.sql
+			offset := len(src)
+			if idx := strings.IndexByte(src, '|'); idx >= 0 {
+				offset = idx
+				src = src[:idx] + src[idx+1:]
+			}
+			got := New(src).ExpectedAt(offset)
+			for _, w := range tt.want {
+				if !slices.Contains(got, w) {
+					t.Errorf("ExpectedAt(%q, %d) = %v; missing %q", src, offset, got, w)
+				}
+			}
+			for _, nw := range tt.notWant {
+				if slices.Contains(got, nw) {
+					t.Errorf("ExpectedAt(%q, %d) = %v; unexpected %q", src, offset, got, nw)
+				}
+			}
+		})
+	}
+}

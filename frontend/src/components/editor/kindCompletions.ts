@@ -3,6 +3,7 @@
 // @thaw-domain: SQL Editor & Diagnostics
 
 import { UC, quoteIfNecessary as quoteIfNec } from "./sqlEditorUtils";
+import { kindSupportsDdl } from "../../utils/objectDdl";
 import type { KnownObject } from "../../store/objectStore";
 
 /**
@@ -38,9 +39,11 @@ export const SCHEMA_SCOPED_COMPLETION_KINDS = new Set<string>([
   "image repository",
   "service",
   "model",
+  "model monitor",
   "dataset",
   "cortex search service",
   "agent",
+  "external agent",
   "git repository",
   "dbt project",
   "snapshot",
@@ -89,6 +92,53 @@ export const ACCOUNT_AND_SPECIAL_KINDS = new Set<string>([
   "network policy",
 ]);
 
+/** Kinds that do not support `GET_DDL` in hover Cmd/Ctrl-link mode. */
+const HOVER_NO_DDL_KINDS = new Set<string>([
+  "ERROR",
+  "WARNING",
+  "COLUMN",
+  "ROLE",
+  "DATABASE ROLE",
+  "APPLICATION ROLE",
+  "SERVICE ROLE",
+  "WAREHOUSE",
+  "SHARE",
+  "COMPUTE POOL",
+  "INTEGRATION",
+  "SECURITY INTEGRATION",
+  "EXTERNAL VOLUME",
+  "FUNCTION",
+  "PROCEDURE",
+  "EXTERNAL FUNCTION",
+  "DATA METRIC FUNCTION",
+]);
+
+/** Table flavors accepted by Snowflake `DESC TABLE` / `GRANT ... ON TABLE`. */
+const TABLE_FLAVORS = new Set<string>([
+  "TABLE",
+  "DYNAMIC TABLE",
+  "EXTERNAL TABLE",
+  "ICEBERG TABLE",
+  "HYBRID TABLE",
+  "EVENT TABLE",
+]);
+
+/** View flavors accepted by Snowflake `DESC VIEW`. */
+const VIEW_FLAVORS = new Set<string>([
+  "VIEW",
+  "MATERIALIZED VIEW",
+  "SEMANTIC VIEW",
+]);
+
+/** Returns true when hovering with Cmd/Ctrl should underline & fetch DDL for kind. */
+export function hoverObjectSupportsDdl(kind: string | null | undefined): boolean {
+  if (!kind) return false;
+  const up = kind.toUpperCase().trim();
+  if (up === "USER" || up === "DATABASE" || up === "SCHEMA") return true;
+  if (HOVER_NO_DDL_KINDS.has(up)) return false;
+  return kindSupportsDdl(up);
+}
+
 /** Returns true when label is a specific grammar object kind (not generic "identifier"/"expression"). */
 export function isNamedCompletionKind(label: string): boolean {
   const lower = label.toLowerCase();
@@ -122,6 +172,20 @@ export function isAccessManagementStatement(stmt: string): boolean {
   );
 }
 
+/** Returns true when the current statement is a `DESC` or `DESCRIBE` command. */
+export function isDescribeStatement(stmt: string): boolean {
+  const trimmed = stmt.replace(/^(?:\s|--[^\n]*\n|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)+/, "");
+  return /^DESC(?:RIBE)?\b/i.test(trimmed);
+}
+
+/**
+ * Returns true when pure keyword slots in this statement should offer only the
+ * grammar-expected keywords (suppressing the 300-word generic dump).
+ */
+export function isKindFocusedStatement(stmt: string): boolean {
+  return isAccessManagementStatement(stmt) || isDescribeStatement(stmt);
+}
+
 /** Returns true when the statement is `USE ROLE` or `USE SECONDARY ROLES`. */
 export function isUseRoleStatement(stmt: string): boolean {
   const trimmed = stmt.replace(/^(?:\s|--[^\n]*\n|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)+/, "");
@@ -152,6 +216,130 @@ export interface CompletionItemDraft {
   insertText: string;
   sortText: string;
   detail: string;
+}
+
+export interface HoverIdentPart {
+  text: string;
+  quoted: boolean;
+}
+
+export interface ResolvedHoverObject {
+  db: string;
+  schema: string;
+  kind: string;
+  name: string;
+}
+
+function identPartMatches(part: HoverIdentPart, candidate: string): boolean {
+  if (part.quoted) return part.text === candidate;
+  return UC(part.text) === UC(candidate);
+}
+
+/**
+ * Resolves a hovered identifier against account/database/schema catalog lists
+ * when the grammar reports a non-`objectStore.objects` kind (e.g. `DESC DATABASE`,
+ * `DESC SCHEMA`, `DESC WAREHOUSE`, `DESC USER`, `GRANT ROLE`, `TO USER`, `DESC SHARE`).
+ */
+export function resolveNonStoreHoverObject(
+  parts: readonly HoverIdentPart[],
+  namedKinds: readonly string[],
+  catalog: KindCatalogSnapshot,
+): ResolvedHoverObject | null {
+  if (parts.length === 0 || namedKinds.length === 0) return null;
+
+  for (const kind of namedKinds) {
+    switch (kind) {
+      case "database": {
+        if (parts.length !== 1) break;
+        const hit = catalog.databases.find((db) => identPartMatches(parts[0], db));
+        if (hit) return { db: "", schema: "", kind: "DATABASE", name: hit };
+        break;
+      }
+
+      case "schema": {
+        let targetDb = catalog.activeDb;
+        let schemaPart = parts[0];
+        if (parts.length === 2) {
+          const dbHit = catalog.databases.find((db) => identPartMatches(parts[0], db));
+          targetDb = dbHit ?? parts[0].text;
+          schemaPart = parts[1];
+        } else if (parts.length !== 1 || !targetDb) {
+          break;
+        }
+        const hit = catalog.schemas.find(
+          (s) => UC(s.db) === UC(targetDb) && identPartMatches(schemaPart, s.name),
+        );
+        if (hit) return { db: hit.db, schema: "", kind: "SCHEMA", name: hit.name };
+        break;
+      }
+
+      case "user": {
+        if (parts.length !== 1) break;
+        const hit = catalog.users.find((u) => identPartMatches(parts[0], u));
+        if (hit) return { db: "", schema: "", kind: "USER", name: hit };
+        break;
+      }
+
+      case "role": {
+        if (parts.length !== 1) break;
+        const hit = catalog.roles.find((r) => identPartMatches(parts[0], r));
+        if (hit) return { db: "", schema: "", kind: "ROLE", name: hit };
+        break;
+      }
+
+      case "database role": {
+        const dbName = parts.length === 2 ? parts[0].text : catalog.activeDb;
+        const rolePart = parts.length === 2 ? parts[1] : parts[0];
+        if (!dbName || parts.length > 2) break;
+        const hit = catalog.databaseRoles.find((dr) => identPartMatches(rolePart, dr));
+        if (hit) return { db: dbName, schema: "", kind: "DATABASE ROLE", name: hit };
+        break;
+      }
+
+      case "warehouse": {
+        if (parts.length !== 1) break;
+        const hit = catalog.warehouses.find((wh) => identPartMatches(parts[0], wh));
+        if (hit) return { db: "", schema: "", kind: "WAREHOUSE", name: hit };
+        break;
+      }
+
+      case "share": {
+        const sharePart = parts[parts.length - 1];
+        const hit = catalog.shares.find((sh) => identPartMatches(sharePart, sh));
+        if (hit) return { db: "", schema: "", kind: "SHARE", name: hit };
+        break;
+      }
+
+      case "compute pool": {
+        if (parts.length !== 1) break;
+        const hit = catalog.computePools.find((cp) => identPartMatches(parts[0], cp));
+        if (hit) return { db: "", schema: "", kind: "COMPUTE POOL", name: hit };
+        break;
+      }
+
+      case "integration": {
+        if (parts.length !== 1) break;
+        const hit = catalog.integrations.find((n) => identPartMatches(parts[0], n));
+        if (hit) return { db: "", schema: "", kind: "INTEGRATION", name: hit };
+        break;
+      }
+
+      case "security integration": {
+        if (parts.length !== 1) break;
+        const hit = catalog.securityIntegrations.find((n) => identPartMatches(parts[0], n));
+        if (hit) return { db: "", schema: "", kind: "SECURITY INTEGRATION", name: hit };
+        break;
+      }
+
+      case "external volume": {
+        if (parts.length !== 1) break;
+        const hit = catalog.externalVolumes.find((n) => identPartMatches(parts[0], n));
+        if (hit) return { db: "", schema: "", kind: "EXTERNAL VOLUME", name: hit };
+        break;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -354,16 +542,24 @@ export function buildKindCompletionDrafts(
         if (SCHEMA_SCOPED_COMPLETION_KINDS.has(kind)) {
           const wantKind = UC(kind);
           for (const o of catalog.objects) {
-            if (UC(o.kind) !== wantKind) continue;
+            const objKind = UC(o.kind);
+            const exactMatch = objKind === wantKind;
+            const flavorMatch =
+              (wantKind === "TABLE" && TABLE_FLAVORS.has(objKind)) ||
+              (wantKind === "VIEW" && VIEW_FLAVORS.has(objKind));
+            if (!exactMatch && !flavorMatch) continue;
             const inActive =
               activeDbUC !== "" && UC(o.db) === activeDbUC &&
               activeSchemaUC !== "" && UC(o.schema) === activeSchemaUC;
+            const rank = exactMatch
+              ? (inActive ? "00_kind_01_" : "00_kind_02_")
+              : (inActive ? "00_kind_03_" : "00_kind_04_");
             push({
               label: o.name,
               kindKey: "object",
               objectKind: o.kind,
               insertText: quoteIfNec(o.name),
-              sortText: (inActive ? "00_kind_01_" : "00_kind_02_") + o.name,
+              sortText: rank + o.name,
               detail: `${o.kind} · ${o.db}.${o.schema}`,
             });
           }
