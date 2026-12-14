@@ -56,6 +56,15 @@ func (s *AccountService) ListUsers() ([]snowflake.SnowflakeUser, error) {
 	return client.ListUsers(s.app.fctx(FeatureUsersRoles))
 }
 
+// ListShares returns all shares visible to the current role via SHOW SHARES.
+func (s *AccountService) ListShares() ([]string, error) {
+	client := s.app.currentClient()
+	if client == nil {
+		return nil, apperrors.ErrNotConnected
+	}
+	return client.ListShares(s.app.fctx(FeatureUsersRoles))
+}
+
 // GetUserDDL returns a CREATE USER DDL statement for the given user.
 func (s *AccountService) GetUserDDL(name string) (string, error) {
 	client := s.app.currentClient()

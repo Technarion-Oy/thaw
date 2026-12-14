@@ -232,6 +232,9 @@ func TestAccountServiceDisconnectedAndKeyTools(t *testing.T) {
 	if _, err := s.ListUsers(); !errors.Is(err, apperrors.ErrNotConnected) {
 		t.Errorf("ListUsers err = %v, want ErrNotConnected", err)
 	}
+	if _, err := s.ListShares(); !errors.Is(err, apperrors.ErrNotConnected) {
+		t.Errorf("ListShares err = %v, want ErrNotConnected", err)
+	}
 	if _, err := s.ListBackupPolicies(); !errors.Is(err, apperrors.ErrNotConnected) {
 		t.Errorf("ListBackupPolicies err = %v, want ErrNotConnected", err)
 	}

@@ -275,7 +275,9 @@ func (v *Validator) ParseDropDatabase() bool {
 		func() bool { return v.MatchKeyword("DROP") },
 		func() bool { return v.MatchKeyword("DATABASE") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		// Reject unquoted ROLE so `DROP DATABASE ROLE ...` routes to
+		// ParseDropDatabaseRole instead of being misread as a database named ROLE.
+		func() bool { return v.parseIdentKindExcluding(KindDatabase, 0, "ROLE") },
 		func() bool { return v.Optional(v.wordsValue("CASCADE", "RESTRICT")) },
 	)
 }
@@ -292,7 +294,7 @@ func (v *Validator) ParseDropDatabaseRole() bool {
 		func() bool { return v.MatchKeyword("DROP") },
 		func() bool { return v.phrase("DATABASE", "ROLE") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
 	)
 }
 
@@ -1052,7 +1054,7 @@ func (v *Validator) ParseDropRole() bool {
 		func() bool { return v.MatchKeyword("DROP") },
 		func() bool { return v.MatchWord("ROLE") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindRole, 1) },
 	)
 }
 
@@ -1384,7 +1386,7 @@ func (v *Validator) ParseDropUser() bool {
 		func() bool { return v.MatchKeyword("DROP") },
 		func() bool { return v.MatchWord("USER") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindUser, 1) },
 	)
 }
 

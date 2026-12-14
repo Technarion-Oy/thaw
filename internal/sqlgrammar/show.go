@@ -1304,7 +1304,7 @@ func (v *Validator) ParseShowGlobalAccounts() bool {
 	)
 }
 
-// ParseShowGrants validates the Snowflake `SHOW GRANTS` command.
+// ParseShowGrants validates the Snowflake `SHOW GRANTS` and `SHOW FUTURE GRANTS` commands.
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/show-grants
 //
 // Syntax:
@@ -1316,55 +1316,243 @@ func (v *Validator) ParseShowGlobalAccounts() bool {
 //	SHOW GRANTS ON <object_type> <object_name> [ LIMIT <rows> ]
 //
 //	SHOW GRANTS TO {
-//	  APPLICATION <app_name>
+//	    APPLICATION <app_name>
 //	  | APPLICATION ROLE [ <app_name>. ]<app_role_name>
+//	  | DATABASE ROLE <database_role_name>
 //	  | SERVICE ROLE <service_name>!<service_role_name>
 //	  | <class_name> ROLE <instance_name>!<instance_role_name>
 //	  | ROLE <role_name>
 //	  | SHARE <share_name> [ IN APPLICATION PACKAGE <app_package_name> ]
 //	  | USER <user_name>
-//	} [ LIMIT <rows> ]
+//	} [ INCLUDE HIERARCHY ] [ LIMIT <rows> ]
 //
 //	SHOW GRANTS OF {
-//	  APPLICATION ROLE <app_role_name>
+//	    APPLICATION ROLE <app_role_name>
+//	  | DATABASE ROLE <database_role_name>
 //	  | SERVICE ROLE <service_name>!<service_role_name>
 //	  | ROLE <role_name>
+//	  | SHARE <share_name>
 //	} [ LIMIT <rows> ]
 //
-//	SHOW GRANTS OF SHARE <share_name> [ LIMIT <rows> ]
+//	SHOW FUTURE GRANTS IN SCHEMA <schema_name> [ LIMIT <rows> ]
 //
-//	SHOW FUTURE GRANTS IN SCHEMA { <schema_name> } [ LIMIT <rows> ]
+//	SHOW FUTURE GRANTS IN DATABASE <database_name> [ LIMIT <rows> ]
 //
-//	SHOW FUTURE GRANTS IN DATABASE { <database_name> } [ LIMIT <rows> ]
+//	SHOW FUTURE GRANTS TO ROLE <role_name> [ INCLUDE HIERARCHY ] [ LIMIT <rows> ]
 //
-//	SHOW FUTURE GRANTS TO ROLE <role_name> [ LIMIT <rows> ]
-//
-//	SHOW FUTURE GRANTS TO DATABASE ROLE <database_role_name>
+//	SHOW FUTURE GRANTS TO DATABASE ROLE <database_role_name> [ INCLUDE HIERARCHY ] [ LIMIT <rows> ]
 func (v *Validator) ParseShowGrants() bool {
+	optLimit := func() bool {
+		return v.Optional(func() bool {
+			return v.Sequence(
+				func() bool { return v.MatchWord("LIMIT") },
+				func() bool { return v.Match(sqltok.NumberLit) },
+			)
+		})
+	}
+	optHierarchy := func() bool {
+		return v.Optional(func() bool { return v.phrase("INCLUDE", "HIERARCHY") })
+	}
+	showOnSecurable := securableOptions{
+		allowAccount:     true,
+		allowAccountObjs: true,
+		allowSchema:      true,
+		allowSchemaObjs:  true,
+		allowRoleLike:    true,
+	}
+
+	futureGrants := func() bool {
+		return v.Sequence(
+			func() bool { return v.MatchWord("FUTURE") },
+			func() bool { return v.MatchWord("GRANTS") },
+			func() bool {
+				return v.Choice(
+					func() bool {
+						return v.Sequence(
+							func() bool { return v.MatchWord("IN") },
+							func() bool {
+								return v.Choice(
+									func() bool {
+										return v.Sequence(
+											func() bool { return v.MatchWord("SCHEMA") },
+											func() bool { return v.parseIdentKindN(KindSchema, 2) },
+										)
+									},
+									func() bool {
+										return v.Sequence(
+											func() bool { return v.MatchWord("DATABASE") },
+											func() bool { return v.parseIdentKindN(KindDatabase, 1) },
+										)
+									},
+								)
+							},
+						)
+					},
+					func() bool {
+						return v.Sequence(
+							func() bool { return v.MatchWord("TO") },
+							func() bool {
+								return v.Choice(
+									func() bool {
+										return v.Sequence(
+											func() bool { return v.phrase("DATABASE", "ROLE") },
+											func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
+										)
+									},
+									func() bool {
+										return v.Sequence(
+											func() bool { return v.MatchWord("ROLE") },
+											func() bool { return v.parseIdentKindN(KindRole, 1) },
+										)
+									},
+								)
+							},
+							optHierarchy,
+						)
+					},
+				)
+			},
+			optLimit,
+		)
+	}
+
+	regularGrants := func() bool {
+		return v.Sequence(
+			func() bool { return v.MatchWord("GRANTS") },
+			func() bool {
+				return v.Optional(func() bool {
+					return v.Choice(
+						// SHOW GRANTS ON { ACCOUNT | <object_type> <object_name> }
+						func() bool {
+							return v.Sequence(
+								func() bool { return v.MatchWord("ON") },
+								func() bool { return v.parseGrantSecurable(showOnSecurable) },
+							)
+						},
+						// SHOW GRANTS TO { ROLE | DATABASE ROLE | USER | APPLICATION [ROLE] | SERVICE ROLE | SHARE | <class> ROLE } ...
+						func() bool {
+							return v.Sequence(
+								func() bool { return v.MatchWord("TO") },
+								func() bool {
+									return v.Choice(
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("DATABASE", "ROLE") },
+												func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("ROLE") },
+												func() bool { return v.parseIdentKindN(KindRole, 1) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("USER") },
+												func() bool { return v.parseIdentKindN(KindUser, 1) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("APPLICATION", "ROLE") },
+												func() bool { return v.parseIdentKindN(KindApplicationRole, 2) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("APPLICATION") },
+												func() bool { return v.parseIdentKindExcluding(KindApplication, 1, "ROLE") },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("SERVICE", "ROLE") },
+												v.parseServiceRoleName,
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("SHARE") },
+												func() bool { return v.parseIdentKindN(KindShare, 1) },
+												func() bool {
+													return v.Optional(func() bool {
+														return v.Sequence(
+															func() bool { return v.phrase("IN", "APPLICATION", "PACKAGE") },
+															func() bool { return v.parseIdentKindN(KindApplicationPackage, 1) },
+														)
+													})
+												},
+											)
+										},
+										// Non-EOF fallback for `<class_name> ROLE <instance>!<role>`.
+										func() bool {
+											if v.AtEnd() {
+												return false
+											}
+											return v.Sequence(
+												func() bool {
+													return v.parseIdentKindExcluding("identifier", 3, "ROLE", "USER", "DATABASE", "APPLICATION", "SERVICE", "SHARE")
+												},
+												func() bool { return v.MatchWord("ROLE") },
+												v.parseServiceRoleName,
+											)
+										},
+									)
+								},
+								optHierarchy,
+							)
+						},
+						// SHOW GRANTS OF { ROLE | DATABASE ROLE | APPLICATION ROLE | SERVICE ROLE | SHARE } <name>
+						func() bool {
+							return v.Sequence(
+								func() bool { return v.MatchWord("OF") },
+								func() bool {
+									return v.Choice(
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("DATABASE", "ROLE") },
+												func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("ROLE") },
+												func() bool { return v.parseIdentKindN(KindRole, 1) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("APPLICATION", "ROLE") },
+												func() bool { return v.parseIdentKindN(KindApplicationRole, 2) },
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.phrase("SERVICE", "ROLE") },
+												v.parseServiceRoleName,
+											)
+										},
+										func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchWord("SHARE") },
+												func() bool { return v.parseIdentKindN(KindShare, 1) },
+											)
+										},
+									)
+								},
+							)
+						},
+					)
+				})
+			},
+			optLimit,
+		)
+	}
+
 	return v.Sequence(
 		func() bool { return v.MatchWord("SHOW") },
-		func() bool { return v.Optional(func() bool { return v.MatchWord("FUTURE") }) },
-		func() bool { return v.MatchWord("GRANTS") },
-		func() bool {
-			// Optional ON / TO / OF / IN <discriminator> ... — too many object and
-			// role shapes (plus an optional trailing LIMIT) to model exactly; require
-			// the discriminator keyword then accept the free-form remainder.
-			return v.Optional(func() bool {
-				return v.Sequence(
-					v.wordsValue("ON", "TO", "OF", "IN"),
-					v.consumeRest,
-				)
-			})
-		},
-		func() bool {
-			// Bare `SHOW GRANTS [ LIMIT <rows> ]`.
-			return v.Optional(func() bool {
-				return v.Sequence(
-					func() bool { return v.MatchWord("LIMIT") },
-					func() bool { return v.Match(sqltok.NumberLit) },
-				)
-			})
-		},
+		func() bool { return v.Choice(futureGrants, regularGrants) },
 	)
 }
 

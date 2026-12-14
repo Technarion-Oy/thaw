@@ -147,6 +147,19 @@ func (s *Service) ResolveStoreObject(parts []snowflake.IdentPart, storeObjects [
 	return ResolveStoreObject(parts, storeObjects, useCtx, session)
 }
 
+// ResolveStoreObjectWithKinds resolves the dotted identifier under the editor
+// cursor to a known store object, prioritizing objects whose kind matches
+// preferredKinds (e.g. from `DESC <kind> <name>` or `GRANT ... ON <kind> <name>`).
+func (s *Service) ResolveStoreObjectWithKinds(parts []snowflake.IdentPart, preferredKinds []string, storeObjects []StoreObject, useCtx *UseContext, session *SessionContext) HoverObject {
+	return ResolveStoreObjectWithKinds(parts, preferredKinds, storeObjects, useCtx, session)
+}
+
+// GetExpectedKindsAtPosition returns the grammar-expected kind labels for the
+// dotted identifier under the 1-based Monaco position (line, col).
+func (s *Service) GetExpectedKindsAtPosition(sql string, line, col int) []string {
+	return GetExpectedKindsAtPosition(sql, line, col)
+}
+
 // GetUseContextAt returns the in-script USE DATABASE/SCHEMA context in effect at
 // cursorOffset. The hover path resolves names against it so a not-yet-run
 // worksheet that opens with USE SCHEMA X still links its bare names.

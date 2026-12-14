@@ -95,6 +95,14 @@ export function GetAutocompleteContextFull(req: $models.AutocompleteContextReque
 }
 
 /**
+ * GetExpectedKindsAtPosition returns the grammar-expected kind labels for the
+ * dotted identifier under the 1-based Monaco position (line, col).
+ */
+export function GetExpectedKindsAtPosition(sql: string, line: number, col: number): $CancellablePromise<string[] | null> {
+    return $Call.ByID(588558759, sql, line, col);
+}
+
+/**
  * GetIdentifierAtColumn parses the dot-separated identifier (e.g. db.schema.table)
  * under the 1-based Monaco cursor position (line, col) in sql, each part carrying
  * whether the source quoted it. Returns nil when the cursor is not on an
@@ -151,6 +159,15 @@ export function ParseSignatureParams(sig: string): $CancellablePromise<$models.S
  */
 export function ResolveStoreObject(parts: snowflake$0.IdentPart[] | null, storeObjects: $models.StoreObject[] | null, useCtx: $models.UseContext | null, session: $models.SessionContext | null): $CancellablePromise<$models.HoverObject> {
     return $Call.ByID(3346850412, parts, storeObjects, useCtx, session);
+}
+
+/**
+ * ResolveStoreObjectWithKinds resolves the dotted identifier under the editor
+ * cursor to a known store object, prioritizing objects whose kind matches
+ * preferredKinds (e.g. from `DESC <kind> <name>` or `GRANT ... ON <kind> <name>`).
+ */
+export function ResolveStoreObjectWithKinds(parts: snowflake$0.IdentPart[] | null, preferredKinds: string[] | null, storeObjects: $models.StoreObject[] | null, useCtx: $models.UseContext | null, session: $models.SessionContext | null): $CancellablePromise<$models.HoverObject> {
+    return $Call.ByID(2050788607, parts, preferredKinds, storeObjects, useCtx, session);
 }
 
 /**

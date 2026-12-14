@@ -6,12 +6,9 @@ import (
 	"thaw/internal/sqltok"
 )
 
-// Sessions & context (USE, SET) — grammar-rule stubs for issue #556.
-//
-// Each function corresponds to one Snowflake command reference (see the per-
-// function header comment for the command name and its documentation URL).
-// These are STUBS: they return true unconditionally. The recursive-descent
-// grammar bodies are to be implemented per the ParseCopyInto pattern in #556.
+// Sessions & context commands (USE, SET, UNSET).
+// Each function corresponds to one Snowflake command reference (see per-function
+// doc comments for the verified documentation URL).
 
 // ParseSet validates the Snowflake `SET` command.
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/set
@@ -91,12 +88,12 @@ func (v *Validator) ParseUse() bool {
 								func() bool { return v.MatchWord("NONE") },
 								func() bool {
 									return v.Sequence(
-										v.parseIdentPath,
+										func() bool { return v.parseIdentKindN(KindRole, 1) },
 										func() bool {
 											return v.ZeroOrMore(func() bool {
 												return v.Sequence(
 													func() bool { return v.Match(sqltok.Comma) },
-													v.parseIdentPath,
+													func() bool { return v.parseIdentKindN(KindRole, 1) },
 												)
 											})
 										},
@@ -106,20 +103,31 @@ func (v *Validator) ParseUse() bool {
 						},
 					)
 				},
-				// USE { ROLE | WAREHOUSE | DATABASE } <name> — the object is a
-				// single (account-level) identifier, so a dot-qualified name is
-				// rejected (issue #765).
+				// USE { ROLE | WAREHOUSE | DATABASE } <name> — account-level single identifier
+				// (issue #765), each with its own kind-aware name slot.
 				func() bool {
 					return v.Sequence(
-						v.wordsValue("ROLE", "WAREHOUSE", "DATABASE"),
-						func() bool { return v.parseIdentPathN(1) },
+						func() bool { return v.MatchWord("ROLE") },
+						func() bool { return v.parseIdentKindN(KindRole, 1) },
+					)
+				},
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("WAREHOUSE") },
+						func() bool { return v.parseIdentKindN(KindWarehouse, 1) },
+					)
+				},
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("DATABASE") },
+						func() bool { return v.parseIdentKindN(KindDatabase, 1) },
 					)
 				},
 				// USE SCHEMA [<db_name>.]<name>
 				func() bool {
 					return v.Sequence(
 						func() bool { return v.MatchWord("SCHEMA") },
-						func() bool { return v.parseIdentPathN(2) },
+						func() bool { return v.parseIdentKindN(KindSchema, 2) },
 					)
 				},
 				// USE [<db_name>.]<name> — the bare form sets the database or schema.
@@ -136,13 +144,17 @@ func (v *Validator) ParseUse() bool {
 // than a USE of an object literally so named (issue #793 B17). A real object
 // named DATABASE must be quoted, which arrives as a QuotedIdent, not a Keyword.
 func (v *Validator) parseUseTargetName(maxParts int) bool {
+	return v.parseUseTargetKind("identifier", maxParts)
+}
+
+func (v *Validator) parseUseTargetKind(kind string, maxParts int) bool {
 	if t := v.Peek(); t.Kind == sqltok.Keyword {
 		switch strings.ToUpper(t.Text(v.src)) {
 		case "DATABASE", "ROLE", "WAREHOUSE", "SCHEMA", "SECONDARY":
 			return false
 		}
 	}
-	return v.parseIdentPathN(maxParts)
+	return v.parseIdentKindN(kind, maxParts)
 }
 
 // ParseUseDatabase validates the Snowflake `USE DATABASE` command.
@@ -154,8 +166,17 @@ func (v *Validator) parseUseTargetName(maxParts int) bool {
 func (v *Validator) ParseUseDatabase() bool {
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("USE") },
-		func() bool { return v.Optional(func() bool { return v.MatchWord("DATABASE") }) },
-		func() bool { return v.parseUseTargetName(1) },
+		func() bool {
+			return v.Choice(
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("DATABASE") },
+						func() bool { return v.parseIdentKindN(KindDatabase, 1) },
+					)
+				},
+				func() bool { return v.parseUseTargetKind(KindDatabase, 1) },
+			)
+		},
 	)
 }
 
@@ -169,7 +190,7 @@ func (v *Validator) ParseUseRole() bool {
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("USE") },
 		func() bool { return v.MatchWord("ROLE") },
-		func() bool { return v.parseIdentPathN(1) },
+		func() bool { return v.parseIdentKindN(KindRole, 1) },
 	)
 }
 
@@ -182,8 +203,17 @@ func (v *Validator) ParseUseRole() bool {
 func (v *Validator) ParseUseSchema() bool {
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("USE") },
-		func() bool { return v.Optional(func() bool { return v.MatchWord("SCHEMA") }) },
-		func() bool { return v.parseUseTargetName(2) },
+		func() bool {
+			return v.Choice(
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("SCHEMA") },
+						func() bool { return v.parseIdentKindN(KindSchema, 2) },
+					)
+				},
+				func() bool { return v.parseUseTargetKind(KindSchema, 2) },
+			)
+		},
 	)
 }
 
@@ -208,12 +238,12 @@ func (v *Validator) ParseUseSecondaryRoles() bool {
 				func() bool { return v.MatchWord("NONE") },
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
+						func() bool { return v.parseIdentKindN(KindRole, 1) },
 						func() bool {
 							return v.ZeroOrMore(func() bool {
 								return v.Sequence(
 									func() bool { return v.Match(sqltok.Comma) },
-									v.parseIdentPath,
+									func() bool { return v.parseIdentKindN(KindRole, 1) },
 								)
 							})
 						},
@@ -234,6 +264,6 @@ func (v *Validator) ParseUseWarehouse() bool {
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("USE") },
 		func() bool { return v.MatchWord("WAREHOUSE") },
-		func() bool { return v.parseIdentPathN(1) },
+		func() bool { return v.parseIdentKindN(KindWarehouse, 1) },
 	)
 }

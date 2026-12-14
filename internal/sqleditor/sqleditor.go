@@ -1645,6 +1645,38 @@ func ParseJoinTables(sql string) []JoinTableRef {
 		case "USE":
 			i = parseUseRef(toks, sql, i+1, &result)
 			continue
+		case "DESC", "DESCRIBE":
+			// Only statement-leading DESC/DESCRIBE (never `ORDER BY col DESC`).
+			if i == 0 || toks[i-1].Kind == sqltok.Semicolon {
+				j := i + 1
+				if j+1 < len(toks) && toks[j].Kind.IsIdentLike() {
+					w1 := strings.ToUpper(toks[j].Text(sql))
+					w2 := strings.ToUpper(toks[j+1].Text(sql))
+					switch {
+					case (w1 == "EXTERNAL" || w1 == "ICEBERG" || w1 == "DYNAMIC" || w1 == "EVENT" || w1 == "HYBRID") && w2 == "TABLE":
+						j += 2
+					case (w1 == "MATERIALIZED" || w1 == "SEMANTIC") && w2 == "VIEW":
+						j += 2
+					case w1 == "TABLE" || w1 == "VIEW":
+						j++
+					default:
+						j = -1
+					}
+				} else {
+					j = -1
+				}
+				if j > 0 {
+					parts, next := sqltok.ReadIdentParts(toks, sql, j, 3)
+					if parts != nil {
+						ref := partsToRef(parts)
+						// DESC/DESCRIBE never introduces a table alias; leave Alias empty
+						// so trailing `TYPE = COLUMNS` is never captured as an alias.
+						result = append(result, ref)
+						i = next
+						continue
+					}
+				}
+			}
 		}
 		if tableAt < 0 {
 			i++
@@ -1998,7 +2030,22 @@ func scriptingNeedsColon(text string) bool {
 			return false // a ';' closed the previous statement
 		}
 		if tok.Kind.IsIdentLike() {
-			if up := strings.ToUpper(tok.Text(text)); scriptingContextKeywords[up] {
+			up := strings.ToUpper(tok.Text(text))
+			if up == "DESC" {
+				// DESC requires a ':' only when opening a statement (DESCRIBE
+				// abbreviation), not inside `ORDER BY col DESC` or expressions.
+				if i == 0 || sig[i-1].Kind == sqltok.Semicolon {
+					return true
+				}
+				if sig[i-1].Kind.IsIdentLike() {
+					prev := strings.ToUpper(sig[i-1].Text(text))
+					if prev == "BEGIN" || prev == "THEN" || prev == "ELSE" || prev == "DO" || prev == "LOOP" {
+						return true
+					}
+				}
+				continue
+			}
+			if scriptingContextKeywords[up] {
 				return colonRequiredKeywords[up]
 			}
 		}
@@ -3584,15 +3631,21 @@ func GetAutocompleteContext(sql string, cursorOffset int) AutocompleteContext {
 	}
 
 	// Grammar-driven "valid next" set at the cursor (nil for unmodelled leaders).
-	// The grammar is fed the current statement's text from its start up to the
-	// cursor — NOT the trimmed currentStmt — so trailing whitespace before the
-	// cursor is preserved. That distinction matters: it is what tells the grammar
-	// the word before the cursor is finished (offer the next clause) rather than
-	// still being typed (the half-typed word it must drop).
+	// Feed the full current statement slice starting at stmtStart (covering at
+	// least up to cur, so trailing whitespace before the cursor is preserved and
+	// any suffix after the cursor — e.g. `ON WAREHOUSE wh` in `GRANT | ON
+	// WAREHOUSE wh` — is visible to ExpectedAt for object-type-aware privilege
+	// narrowing). localByteOffset is the UTF-8 byte length of the prefix before
+	// the cursor, since Validator.ExpectedAt takes a byte offset.
 	runesAll := []rune(sql)
 	cur := max(stmtStart, min(cursorOffset, len(runesAll)))
+	stmtEnd := cur
+	if currentIdx >= 0 && ranges[currentIdx].EndOffset > stmtEnd && ranges[currentIdx].EndOffset <= len(runesAll) {
+		stmtEnd = ranges[currentIdx].EndOffset
+	}
 	stmtPrefix := string(runesAll[stmtStart:cur])
-	grammarExpected := GrammarExpectedAt(stmtPrefix, len(stmtPrefix))
+	stmtFull := string(runesAll[stmtStart:stmtEnd])
+	grammarExpected := GrammarExpectedAt(stmtFull, len(stmtPrefix))
 
 	scripting := GetScriptingCompletions(sql, cursorOffset)
 	tableRefs := ParseJoinTables(currentStmt)
@@ -3826,6 +3879,20 @@ func rawIdent(p sf.IdentPart) string {
 // resolves through it reads as non-existent here and gets no link. Read the
 // parameter and try each entry in turn if that bites.
 func ResolveStoreObject(parts []sf.IdentPart, storeObjects []StoreObject, useCtx *UseContext, session *SessionContext) HoverObject {
+	return ResolveStoreObjectWithKinds(parts, nil, storeObjects, useCtx, session)
+}
+
+// ResolveStoreObjectWithKinds resolves the dot-separated identifier under the
+// editor cursor to a known store object, optionally prioritizing objects whose
+// kind matches preferredKinds (e.g. from `DESC <kind> <name>` or `GRANT ... ON
+// <kind> <name>` via GetExpectedKindsAtPosition).
+//
+// When preferredKinds includes a callable kind (`function`, `procedure`,
+// `external function`, `data metric function`), those kinds are allowed to
+// resolve (for an identity tooltip) instead of being skipped by hoverExcludedKinds.
+// When preferredKinds is empty or contains only generic kinds, behavior is
+// identical to ResolveStoreObject.
+func ResolveStoreObjectWithKinds(parts []sf.IdentPart, preferredKinds []string, storeObjects []StoreObject, useCtx *UseContext, session *SessionContext) HoverObject {
 	// The namespace an omitted qualifier resolves in: an in-script USE wins over
 	// the tab's session, the same precedence ResolveTableRefs applies (steps 3→4).
 	ctxDB, ctxSchema := "", ""
@@ -3840,11 +3907,6 @@ func ResolveStoreObject(parts []sf.IdentPart, storeObjects []StoreObject, useCtx
 			ctxSchema = useCtx.Schema
 		}
 	}
-	// findStoreObject matches on RAW text (sf.IdentEqual), so a quoted part goes
-	// back in quoted — that is what makes its comparison case-sensitive. Context
-	// names come from the session/USE and are already logical, hence bare.
-	// fetchDB/fetchSchema stay logical: they are handed to the frontend's object
-	// loader (ListObjects), which quotes them itself.
 	var ref JoinTableRef
 	fetchDB, fetchSchema := ctxDB, ctxSchema
 	switch {
@@ -3862,14 +3924,143 @@ func ResolveStoreObject(parts []sf.IdentPart, storeObjects []StoreObject, useCtx
 	if ref.DB == "" || ref.Schema == "" || ref.Name == "" {
 		return HoverObject{}
 	}
-	// Fully qualified above, so both passes are exact matches; the first pass is
-	// only there to give a TABLE/VIEW priority over a same-named other kind.
+
+	// Build a kind predicate for preferredKinds (if any non-generic kind was given).
+	if len(preferredKinds) > 0 {
+		want := make(map[string]bool, len(preferredKinds))
+		for _, k := range preferredKinds {
+			up := strings.ToUpper(strings.TrimSpace(k))
+			if up == "" || up == "IDENTIFIER" || up == "EXPRESSION" {
+				continue
+			}
+			want[up] = true
+			// Snowflake `DESC TABLE` / `GRANT ... ON TABLE` applies to all table flavors.
+			if up == "TABLE" {
+				want["DYNAMIC TABLE"] = true
+				want["EXTERNAL TABLE"] = true
+				want["ICEBERG TABLE"] = true
+				want["HYBRID TABLE"] = true
+				want["EVENT TABLE"] = true
+			}
+			if up == "VIEW" {
+				want["MATERIALIZED VIEW"] = true
+				want["SEMANTIC VIEW"] = true
+			}
+		}
+		if len(want) > 0 {
+			if o, ok := findStoreObject(storeObjects, ref, func(kind string) bool {
+				return want[strings.ToUpper(strings.TrimSpace(kind))]
+			}); ok {
+				return HoverObject{Found: true, DB: o.DB, Schema: o.Schema, Name: o.Name, Kind: o.Kind}
+			}
+		}
+	}
+
+	// Standard resolution passes: TABLE/VIEW first, then any linkable kind.
 	for _, kindOK := range []func(string) bool{isTableOrView, hoverLinkableKind} {
 		if o, ok := findStoreObject(storeObjects, ref, kindOK); ok {
 			return HoverObject{Found: true, DB: o.DB, Schema: o.Schema, Name: o.Name, Kind: o.Kind}
 		}
 	}
 	return HoverObject{FetchDB: fetchDB, FetchSchema: fetchSchema}
+}
+
+// GetExpectedKindsAtPosition returns the grammar-expected kind labels (e.g.
+// ["table"], ["user"], ["database"], ["role"]) for the dotted identifier under
+// the 1-based Monaco cursor position (line, col). It locates the identifier
+// chain's start byte offset inside its enclosing statement (recursing into
+// Snowflake Scripting `$$ BEGIN … END $$` bodies) and queries GrammarExpectedAt
+// right at that start offset. Always returns a non-nil slice.
+func GetExpectedKindsAtPosition(sql string, line, col int) []string {
+	lines := strings.Split(sql, "\n")
+	startOff, ok := identChainStartOffset(lines, sql, line, col)
+	if !ok {
+		return []string{}
+	}
+	ranges := GetStatementRanges(sql)
+	// Convert byte offset to rune offset for currentStatementIdx.
+	runeOff := len([]rune(sql[:startOff]))
+	idx := currentStatementIdx(ranges, runeOff)
+	stmtStartRune := 0
+	stmtEndRune := len([]rune(sql))
+	if idx >= 0 {
+		stmtStartRune = ranges[idx].StartOffset
+		if ranges[idx].EndOffset <= stmtEndRune {
+			stmtEndRune = ranges[idx].EndOffset
+		}
+	}
+	runes := []rune(sql)
+	if stmtStartRune > runeOff || stmtStartRune > len(runes) {
+		return []string{}
+	}
+	if stmtEndRune < runeOff {
+		stmtEndRune = runeOff
+	}
+	stmtText := string(runes[stmtStartRune:stmtEndRune])
+	localByteOff := len(string(runes[stmtStartRune:runeOff]))
+	exp := GrammarExpectedAt(stmtText, localByteOff)
+	if exp == nil || len(exp.Kinds) == 0 {
+		return []string{}
+	}
+	return exp.Kinds
+}
+
+// identChainStartOffset returns the UTF-8 byte offset where the dotted
+// identifier chain holding the 1-based Monaco position (line, col) begins,
+// matching GetIdentifierAtColumn's chain rules (including byte-adjacency and
+// scripting `$$ BEGIN … END $$` recursion).
+func identChainStartOffset(lines []string, sql string, line, col int) (int, bool) {
+	sig := sqltok.Significant(sqltok.Tokenize(sql))
+	for i := 0; i < len(sig); i++ {
+		if sig[i].Kind == sqltok.DollarQuoted {
+			t := sig[i]
+			text := t.Text(sql)
+			if !t.Unterminated && len(text) >= 2*len(t.Tag) {
+				inner := text[len(t.Tag) : len(text)-len(t.Tag)]
+				if kw := getFirstSQLToken(inner); kw == "BEGIN" || kw == "DECLARE" {
+					bodyLines := strings.Count(inner, "\n") + 1
+					if line >= t.Line && line <= t.Line+bodyLines-1 {
+						innerLine := line - t.Line + 1
+						innerCol := col
+						if line == t.Line {
+							innerCol = col - (utf16Col(lines, t.Line, t.Col) + len(t.Tag)) + 1
+						}
+						if innerCol >= 1 {
+							innerLines := strings.Split(inner, "\n")
+							if innerOff, ok := identChainStartOffset(innerLines, inner, innerLine, innerCol); ok {
+								return t.Start + len(t.Tag) + innerOff, true
+							}
+						}
+					}
+				}
+			}
+			continue
+		}
+		if !sig[i].Kind.IsIdentLike() {
+			continue
+		}
+		_, next := sqltok.ReadIdentParts(sig, sql, i, 0)
+		for k := i; k < next-1; k++ {
+			if sig[k].End != sig[k+1].Start {
+				next = k + 1
+				break
+			}
+		}
+		end := next
+		if end < len(sig) && sig[end].Kind == sqltok.Dot && sig[end-1].End == sig[end].Start {
+			end++
+		}
+		hit := false
+		for k := i; k < end && !hit; k++ {
+			hit = tokenHoldsCursor(lines, sig[k], sql, line, col)
+		}
+		chainStart := sig[i].Start
+		i = next - 1
+		if hit {
+			return chainStart, true
+		}
+	}
+	return 0, false
 }
 
 // ResolveTableRefs resolves unqualified/partially-qualified table references

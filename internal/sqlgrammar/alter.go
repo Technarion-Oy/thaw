@@ -1994,7 +1994,7 @@ func (v *Validator) ParseAlterDatabase() bool {
 		func() bool { return v.MatchWord("ALTER") },
 		func() bool { return v.MatchWord("DATABASE") },
 		func() bool { return v.ifExists() },
-		name,
+		func() bool { return v.parseIdentKindExcluding(KindDatabase, 0, "ROLE") },
 		func() bool {
 			return v.Choice(
 				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
@@ -2157,7 +2157,7 @@ func (v *Validator) ParseAlterDatabaseCatalogLinked() bool {
 		func() bool { return v.MatchWord("ALTER") },
 		func() bool { return v.MatchWord("DATABASE") },
 		func() bool { return v.ifExists() },
-		name,
+		func() bool { return v.parseIdentKindExcluding(KindDatabase, 0, "ROLE") },
 		func() bool {
 			return v.Choice(
 				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
@@ -2193,7 +2193,6 @@ func (v *Validator) ParseAlterDatabaseCatalogLinked() bool {
 //
 //	ALTER DATABASE ROLE [ IF EXISTS ] <name> UNSET DCM PROJECT
 func (v *Validator) ParseAlterDatabaseRole() bool {
-	name := v.parseIdentPath
 	commaList := func(item Rule) Rule {
 		return func() bool {
 			return v.Sequence(item, func() bool {
@@ -2203,15 +2202,16 @@ func (v *Validator) ParseAlterDatabaseRole() bool {
 			})
 		}
 	}
-	tagAssign := func() bool { return v.Sequence(name, func() bool { return v.MatchOp("=") }, v.parseString) }
+	tagName := v.parseIdentKind(KindTag)
+	tagAssign := func() bool { return v.Sequence(tagName, func() bool { return v.MatchOp("=") }, v.parseString) }
 	return v.Sequence(
 		func() bool { return v.MatchWord("ALTER") },
 		func() bool { return v.phrase("DATABASE", "ROLE") },
 		func() bool { return v.ifExists() },
-		name,
+		func() bool { return v.parseIdentKindN(KindDatabaseRole, 2) },
 		func() bool {
 			return v.Choice(
-				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
+				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentKindN(KindDatabaseRole, 2) },
 				func() bool {
 					return v.Sequence(func() bool { return v.MatchWord("SET") }, func() bool {
 						return v.Choice(
@@ -2223,7 +2223,7 @@ func (v *Validator) ParseAlterDatabaseRole() bool {
 				func() bool {
 					return v.Sequence(func() bool { return v.MatchWord("UNSET") }, func() bool {
 						return v.Choice(
-							func() bool { return v.Sequence(func() bool { return v.MatchWord("TAG") }, commaList(name)) },
+							func() bool { return v.Sequence(func() bool { return v.MatchWord("TAG") }, commaList(tagName)) },
 							func() bool { return v.phrase("DCM", "PROJECT") },
 							func() bool { return v.MatchWord("COMMENT") },
 						)
@@ -5717,7 +5717,6 @@ func (v *Validator) ParseAlterResourceMonitor() bool {
 //
 //	ALTER ROLE [ IF EXISTS ] <name> UNSET DCM PROJECT
 func (v *Validator) ParseAlterRole() bool {
-	name := v.parseIdentPath
 	commaList := func(item Rule) Rule {
 		return func() bool {
 			return v.Sequence(item, func() bool {
@@ -5727,8 +5726,9 @@ func (v *Validator) ParseAlterRole() bool {
 			})
 		}
 	}
+	tagName := v.parseIdentKind(KindTag)
 	tagAssign := func() bool {
-		return v.Sequence(name, func() bool { return v.MatchOp("=") }, v.parseString)
+		return v.Sequence(tagName, func() bool { return v.MatchOp("=") }, v.parseString)
 	}
 	setForm := func() bool {
 		return v.Sequence(func() bool { return v.MatchWord("SET") }, func() bool {
@@ -5741,7 +5741,7 @@ func (v *Validator) ParseAlterRole() bool {
 	unsetForm := func() bool {
 		return v.Sequence(func() bool { return v.MatchWord("UNSET") }, func() bool {
 			return v.Choice(
-				func() bool { return v.Sequence(func() bool { return v.MatchWord("TAG") }, commaList(name)) },
+				func() bool { return v.Sequence(func() bool { return v.MatchWord("TAG") }, commaList(tagName)) },
 				func() bool { return v.phrase("DCM", "PROJECT") },
 				func() bool { return v.MatchWord("COMMENT") },
 			)
@@ -5751,10 +5751,10 @@ func (v *Validator) ParseAlterRole() bool {
 		func() bool { return v.MatchWord("ALTER") },
 		func() bool { return v.MatchWord("ROLE") },
 		func() bool { return v.ifExists() },
-		name,
+		func() bool { return v.parseIdentKindN(KindRole, 1) },
 		func() bool {
 			return v.Choice(
-				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
+				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentKindN(KindRole, 1) },
 				setForm,
 				unsetForm,
 			)
@@ -7967,43 +7967,158 @@ func (v *Validator) ParseAlterType() bool {
 //
 //	ALTER USER [ IF EXISTS ] [ <name> ] UNSET { <object_property_name> | <object_param_name> | <session_param_name> } [ , ... ]
 func (v *Validator) ParseAlterUser() bool {
+	// Action verbs that may follow `ALTER USER [IF EXISTS]` without an explicit
+	// `<name>` — exclude them when matching the optional `<name>` so a bare
+	// `ALTER USER SET ...` is not misread as altering a user named `SET`.
+	alterUserActionVerbs := []string{"RENAME", "RESET", "ABORT", "ADD", "REMOVE", "MODIFY", "ROTATE", "SET", "UNSET", "IF"}
+
+	commaList := func(item Rule) Rule {
+		return func() bool {
+			return v.Sequence(item, func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, item)
+				})
+			})
+		}
+	}
+	tagName := v.parseIdentKind(KindTag)
+	tagAssign := func() bool { return v.Sequence(tagName, func() bool { return v.MatchOp("=") }, v.parseString) }
+	unsetPropName := func() bool {
+		if v.wordsValue(userPropertyNames...)() {
+			return true
+		}
+		if !v.AtEnd() && v.Peek().Kind.IsIdentLike() {
+			v.advance()
+			return true
+		}
+		return false
+	}
+
+	alterUserAction := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("RENAME", "TO") && v.parseIdentKindN(KindUser, 1) },
+			func() bool { return v.phrase("RESET", "PASSWORD") },
+			func() bool { return v.phrase("ABORT", "ALL", "QUERIES") },
+			// ADD DELEGATED AUTHORIZATION OF ROLE <role> TO SECURITY INTEGRATION <sec_int>
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.phrase("ADD", "DELEGATED", "AUTHORIZATION", "OF", "ROLE") },
+					func() bool { return v.parseIdentKindN(KindRole, 1) },
+					func() bool { return v.phrase("TO", "SECURITY", "INTEGRATION") },
+					func() bool { return v.parseIdentKindN(KindSecurityIntegration, 1) },
+				)
+			},
+			// REMOVE DELEGATED { AUTHORIZATION OF ROLE <role> | AUTHORIZATIONS [ OF ANY ROLE ] } FROM SECURITY INTEGRATION <sec_int>
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.phrase("REMOVE", "DELEGATED") },
+					func() bool {
+						return v.Choice(
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.phrase("AUTHORIZATION", "OF", "ROLE") },
+									func() bool { return v.parseIdentKindN(KindRole, 1) },
+								)
+							},
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.MatchWord("AUTHORIZATIONS") },
+									func() bool { return v.Optional(func() bool { return v.phrase("OF", "ANY", "ROLE") }) },
+								)
+							},
+						)
+					},
+					func() bool { return v.phrase("FROM", "SECURITY", "INTEGRATION") },
+					func() bool { return v.parseIdentKindN(KindSecurityIntegration, 1) },
+				)
+			},
+			// SET { AUTHENTICATION | PASSWORD | SESSION } POLICY <policy> [ FORCE ]
+			// SET TAG <tag> = '<val>' [, ...]
+			// SET <userProperties...>
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.MatchWord("SET") },
+					func() bool {
+						return v.Choice(
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.phrase("AUTHENTICATION", "POLICY") },
+									func() bool { return v.parseIdentKind(KindAuthenticationPolicy)() },
+									func() bool { return v.Optional(func() bool { return v.MatchWord("FORCE") }) },
+								)
+							},
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.phrase("PASSWORD", "POLICY") },
+									func() bool { return v.parseIdentKind(KindPasswordPolicy)() },
+									func() bool { return v.Optional(func() bool { return v.MatchWord("FORCE") }) },
+								)
+							},
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.phrase("SESSION", "POLICY") },
+									func() bool { return v.parseIdentKind(KindSessionPolicy)() },
+									func() bool { return v.Optional(func() bool { return v.MatchWord("FORCE") }) },
+								)
+							},
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.MatchWord("TAG") },
+									commaList(tagAssign),
+								)
+							},
+							func() bool { return v.parseUserProperties(false, true) },
+						)
+					},
+				)
+			},
+			// UNSET { AUTHENTICATION | PASSWORD | SESSION } POLICY | UNSET TAG ... | UNSET <prop> [, ...]
+			func() bool {
+				return v.Sequence(
+					func() bool { return v.MatchWord("UNSET") },
+					func() bool {
+						return v.Choice(
+							func() bool { return v.phrase("AUTHENTICATION", "POLICY") },
+							func() bool { return v.phrase("PASSWORD", "POLICY") },
+							func() bool { return v.phrase("SESSION", "POLICY") },
+							func() bool {
+								return v.Sequence(
+									func() bool { return v.MatchWord("TAG") },
+									commaList(tagName),
+								)
+							},
+							commaList(unsetPropName),
+						)
+					},
+				)
+			},
+			// MFA actions (ADD/MODIFY/REMOVE MFA METHOD ..., DISABLE_MFA, etc.) — non-EOF fallback
+			// so MFA clauses never cause false-positive diagnostics without polluting ExpectedAt.
+			func() bool {
+				return v.Sequence(
+					v.wordsValue("ADD", "MODIFY", "REMOVE"),
+					func() bool { return v.MatchWord("MFA") },
+					v.consumeRest,
+				)
+			},
+		)
+	}
+
 	return v.Sequence(
 		func() bool { return v.MatchWord("ALTER") },
 		func() bool { return v.MatchWord("USER") },
 		func() bool { return v.ifExists() },
 		func() bool {
 			return v.Choice(
-				func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
-				func() bool { return v.phrase("RESET", "PASSWORD") },
-				func() bool { return v.phrase("ABORT", "ALL", "QUERIES") },
-				// [ <name> ] <action> — name then a required action.
+				// `<name> <action>`
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
-						func() bool {
-							return v.Choice(
-								func() bool { return v.phrase("RENAME", "TO") && v.parseIdentPath() },
-								func() bool { return v.phrase("RESET", "PASSWORD") },
-								func() bool { return v.phrase("ABORT", "ALL", "QUERIES") },
-								func() bool {
-									if v.AtEnd() {
-										return false
-									}
-									v.advance()
-									return v.consumeRest()
-								},
-							)
-						},
+						func() bool { return v.parseIdentKindExcluding(KindUser, 1, alterUserActionVerbs...) },
+						alterUserAction,
 					)
 				},
-				// nameless mfa / delegated actions
-				func() bool {
-					if v.AtEnd() {
-						return false
-					}
-					v.advance()
-					return v.consumeRest()
-				},
+				// nameless `<action>` (acts on current user)
+				alterUserAction,
 			)
 		},
 	)
@@ -8044,15 +8159,21 @@ func (v *Validator) ParseAlterUserAddProgrammaticAccessToken() bool {
 				// <username> ADD PAT ...
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
+						func() bool { return v.parseIdentKindExcluding(KindUser, 1, "ADD", "MODIFY", "REMOVE", "ROTATE", "SET", "UNSET", "RENAME", "RESET", "ABORT", "IF") },
 						func() bool { return v.MatchWord("ADD") },
 						patToken,
 					)
 				},
 			)
 		},
-		// [ option list ]
-		func() bool { return v.Optional(v.consumeRest) },
+		func() bool {
+			return v.unorderedOnce(
+				v.option("ROLE_RESTRICTION", func() bool { return v.parseIdentOrStringKind(KindRole, 1) }),
+				v.option("DAYS_TO_EXPIRY", v.parseNumber),
+				v.option("MINS_TO_BYPASS_NETWORK_POLICY_REQUIREMENT", v.parseNumber),
+				v.commentOption(),
+			)
+		},
 	)
 }
 
@@ -8096,7 +8217,7 @@ func (v *Validator) ParseAlterUserModifyProgrammaticAccessToken() bool {
 				},
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
+						func() bool { return v.parseIdentKindExcluding(KindUser, 1, "ADD", "MODIFY", "REMOVE", "ROTATE", "SET", "UNSET", "RENAME", "RESET", "ABORT", "IF") },
 						func() bool { return v.MatchWord("MODIFY") },
 						patToken,
 					)
@@ -8142,7 +8263,7 @@ func (v *Validator) ParseAlterUserRemoveProgrammaticAccessToken() bool {
 				},
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
+						func() bool { return v.parseIdentKindExcluding(KindUser, 1, "ADD", "MODIFY", "REMOVE", "ROTATE", "SET", "UNSET", "RENAME", "RESET", "ABORT", "IF") },
 						func() bool { return v.MatchWord("REMOVE") },
 						patToken,
 					)
@@ -8182,7 +8303,7 @@ func (v *Validator) ParseAlterUserRotateProgrammaticAccessToken() bool {
 				},
 				func() bool {
 					return v.Sequence(
-						v.parseIdentPath,
+						func() bool { return v.parseIdentKindExcluding(KindUser, 1, "ADD", "MODIFY", "REMOVE", "ROTATE", "SET", "UNSET", "RENAME", "RESET", "ABORT", "IF") },
 						func() bool { return v.MatchWord("ROTATE") },
 						patToken,
 					)

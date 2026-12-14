@@ -436,6 +436,13 @@ export function ListSecurityIntegrations(): $CancellablePromise<snowflake$0.Secu
 }
 
 /**
+ * ListShares returns all shares visible to the current role via SHOW SHARES.
+ */
+export function ListShares(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(268801321);
+}
+
+/**
  * ListUserMfaMethods returns the MFA methods enrolled for the given user via
  * SHOW MFA METHODS FOR USER <name> (columns: name, type, comment, last_used,
  * created_on). It backs the MFA-method removal list in the user properties

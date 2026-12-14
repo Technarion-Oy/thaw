@@ -1,18 +1,21 @@
 package sqlgrammar
 
-// DESCRIBE commands — grammar-rule stubs for issue #556.
+// DESCRIBE / DESC commands.
 //
 // Each function corresponds to one Snowflake command reference (see the per-
-// function header comment for the command name and its documentation URL).
-// These are STUBS: they return true unconditionally. The recursive-descent
-// grammar bodies are to be implemented per the ParseCopyInto pattern in #556.
+// function header comment for the verified documentation URL). Both `DESC` and
+// `DESCRIBE` spellings are accepted via `wordsValue("DESC", "DESCRIBE")`, and
+// object name slots use kind-aware `parseIdentKindN` matchers so
+// `Validator.ExpectedAt` and editor hover/autocomplete know the exact object
+// kind being described.
 
-// ParseDescribeObj validates the Snowflake `DESCRIBE <object>` command.
+// ParseDescribeObj validates the Snowflake `DESCRIBE <object>` index command.
+// Excluded from top-level dispatch (see dispatchExclude in dispatch.go).
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/desc
 //
 // Syntax:
 //
-//	DESCRIBE <object>
+//	{ DESC | DESCRIBE } <object>
 func (v *Validator) ParseDescribeObj() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
@@ -30,7 +33,7 @@ func (v *Validator) ParseDescribeAgent() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("AGENT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindAgent, 3) },
 	)
 }
 
@@ -44,7 +47,7 @@ func (v *Validator) ParseDescribeAggregationPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("AGGREGATION", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindAggregationPolicy, 3) },
 	)
 }
 
@@ -58,7 +61,7 @@ func (v *Validator) ParseDescribeAlert() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("ALERT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindAlert, 3) },
 	)
 }
 
@@ -72,7 +75,7 @@ func (v *Validator) ParseDescribeApplication() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("APPLICATION") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindExcluding(KindApplication, 1, "PACKAGE", "SERVICE") },
 	)
 }
 
@@ -86,7 +89,7 @@ func (v *Validator) ParseDescribeApplicationPackage() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("APPLICATION", "PACKAGE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindApplicationPackage, 1) },
 	)
 }
 
@@ -100,7 +103,7 @@ func (v *Validator) ParseDescribeAuthenticationPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("AUTHENTICATION", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindAuthenticationPolicy, 3) },
 	)
 }
 
@@ -114,7 +117,7 @@ func (v *Validator) ParseDescribeAvailableListing() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("AVAILABLE", "LISTING") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDataExchangeListing, 0) },
 	)
 }
 
@@ -170,7 +173,7 @@ func (v *Validator) ParseDescribeCatalogIntegration() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("CATALOG", "INTEGRATION") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindIntegration, 1) },
 	)
 }
 
@@ -184,7 +187,7 @@ func (v *Validator) ParseDescribeComputePool() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("COMPUTE", "POOL") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindComputePool, 1) },
 	)
 }
 
@@ -203,7 +206,7 @@ func (v *Validator) ParseDescribeConfiguration() bool {
 			return v.Optional(func() bool {
 				return v.Sequence(
 					func() bool { return v.phrase("IN", "APPLICATION") },
-					v.parseIdentPath,
+					func() bool { return v.parseIdentKindN(KindApplication, 1) },
 				)
 			})
 		},
@@ -220,7 +223,7 @@ func (v *Validator) ParseDescribeCortexSearchService() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("CORTEX", "SEARCH", "SERVICE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindCortexSearchService, 3) },
 	)
 }
 
@@ -234,7 +237,7 @@ func (v *Validator) ParseDescribeDatabase() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("DATABASE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDatabase, 1) },
 	)
 }
 
@@ -248,7 +251,7 @@ func (v *Validator) ParseDescribeDbtProject() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("DBT", "PROJECT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDbtProject, 3) },
 	)
 }
 
@@ -276,7 +279,7 @@ func (v *Validator) ParseDescribeDynamicTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("DYNAMIC", "TABLE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDynamicTable, 3) },
 	)
 }
 
@@ -290,7 +293,7 @@ func (v *Validator) ParseDescribeEventTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("EVENT", "TABLE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindEventTable, 3) },
 	)
 }
 
@@ -304,7 +307,7 @@ func (v *Validator) ParseDescribeExternalAgent() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("EXTERNAL", "AGENT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindExternalAgent, 3) },
 	)
 }
 
@@ -317,9 +320,22 @@ func (v *Validator) ParseDescribeExternalAgent() bool {
 func (v *Validator) ParseDescribeExternalTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
-		func() bool { return v.Optional(func() bool { return v.MatchWord("EXTERNAL") }) },
-		func() bool { return v.MatchWord("TABLE") },
-		v.parseIdentPath,
+		func() bool {
+			return v.Choice(
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.phrase("EXTERNAL", "TABLE") },
+						func() bool { return v.parseIdentKindN(KindExternalTable, 3) },
+					)
+				},
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("TABLE") },
+						func() bool { return v.parseIdentKindN(KindTable, 3) },
+					)
+				},
+			)
+		},
 		func() bool {
 			return v.Optional(v.option("TYPE", v.wordsValue("COLUMNS", "STAGE")))
 		},
@@ -336,7 +352,7 @@ func (v *Validator) ParseDescribeExternalVolume() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("EXTERNAL", "VOLUME") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindExternalVolume, 1) },
 	)
 }
 
@@ -364,7 +380,7 @@ func (v *Validator) ParseDescribeFileFormat() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("FILE", "FORMAT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindFileFormat, 3) },
 	)
 }
 
@@ -378,7 +394,7 @@ func (v *Validator) ParseDescribeFunction() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("FUNCTION") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindFunction, 3) },
 		func() bool { return v.consumeBalancedParens() },
 	)
 }
@@ -396,7 +412,7 @@ func (v *Validator) ParseDescribeFunctionDmf() bool {
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("FUNCTION") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDataMetricFunction, 3) },
 		func() bool { return v.consumeBalancedParens() },
 	)
 }
@@ -412,7 +428,7 @@ func (v *Validator) ParseDescribeFunctionSnowparkContainerServices() bool {
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("FUNCTION") },
 		func() bool { return v.ifExists() },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindFunction, 3) },
 		func() bool { return v.consumeBalancedParens() },
 	)
 }
@@ -427,7 +443,7 @@ func (v *Validator) ParseDescribeGateway() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("GATEWAY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindGateway, 3) },
 	)
 }
 
@@ -441,7 +457,7 @@ func (v *Validator) ParseDescribeGitRepository() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("GIT", "REPOSITORY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindGitRepository, 3) },
 	)
 }
 
@@ -454,9 +470,22 @@ func (v *Validator) ParseDescribeGitRepository() bool {
 func (v *Validator) ParseDescribeIcebergTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
-		func() bool { return v.Optional(func() bool { return v.MatchWord("ICEBERG") }) },
-		func() bool { return v.MatchWord("TABLE") },
-		v.parseIdentPath,
+		func() bool {
+			return v.Choice(
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.phrase("ICEBERG", "TABLE") },
+						func() bool { return v.parseIdentKindN(KindIcebergTable, 3) },
+					)
+				},
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.MatchWord("TABLE") },
+						func() bool { return v.parseIdentKindN(KindTable, 3) },
+					)
+				},
+			)
+		},
 		func() bool {
 			return v.Optional(v.option("TYPE", v.wordsValue("COLUMNS", "STAGE")))
 		},
@@ -473,15 +502,29 @@ func (v *Validator) ParseDescribeIntegration() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool {
-			return v.Optional(func() bool {
-				return v.Choice(
-					func() bool { return v.phrase("EXTERNAL", "ACCESS") },
-					v.wordsValue("API", "CATALOG", "NOTIFICATION", "SECURITY", "STORAGE"),
-				)
-			})
+			return v.Choice(
+				func() bool {
+					return v.Sequence(
+						func() bool { return v.phrase("SECURITY", "INTEGRATION") },
+						func() bool { return v.parseIdentKindN(KindSecurityIntegration, 1) },
+					)
+				},
+				func() bool {
+					return v.Sequence(
+						func() bool {
+							return v.Optional(func() bool {
+								return v.Choice(
+									func() bool { return v.phrase("EXTERNAL", "ACCESS") },
+									v.wordsValue("API", "CATALOG", "NOTIFICATION", "STORAGE"),
+								)
+							})
+						},
+						func() bool { return v.MatchWord("INTEGRATION") },
+						func() bool { return v.parseIdentKindN(KindIntegration, 1) },
+					)
+				},
+			)
 		},
-		func() bool { return v.MatchWord("INTEGRATION") },
-		v.parseIdentPath,
 	)
 }
 
@@ -495,7 +538,7 @@ func (v *Validator) ParseDescribeJoinPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("JOIN", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindJoinPolicy, 3) },
 	)
 }
 
@@ -504,12 +547,12 @@ func (v *Validator) ParseDescribeJoinPolicy() bool {
 //
 // Syntax:
 //
-//	{ DESC | DESCRIBE } LISTING <name>  [ REVISION = { DRAFT | PUBLISHED } ]
+//	{ DESC | DESCRIBE } LISTING <name> [ REVISION = { DRAFT | PUBLISHED } ]
 func (v *Validator) ParseDescribeListing() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("LISTING") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindDataExchangeListing, 1) },
 		func() bool {
 			return v.Optional(v.option("REVISION", v.wordsValue("DRAFT", "PUBLISHED")))
 		},
@@ -540,7 +583,7 @@ func (v *Validator) ParseDescribeMaskingPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("MASKING", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindMaskingPolicy, 3) },
 	)
 }
 
@@ -554,7 +597,7 @@ func (v *Validator) ParseDescribeMaterializedView() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("MATERIALIZED", "VIEW") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindMaterializedView, 3) },
 	)
 }
 
@@ -568,7 +611,7 @@ func (v *Validator) ParseDescribeMcpServer() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("MCP", "SERVER") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindMcpServer, 3) },
 	)
 }
 
@@ -582,7 +625,7 @@ func (v *Validator) ParseDescribeModelMonitor() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("MODEL", "MONITOR") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindModelMonitor, 3) },
 	)
 }
 
@@ -596,7 +639,7 @@ func (v *Validator) ParseDescribeNetworkPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("NETWORK", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindNetworkPolicy, 0) },
 	)
 }
 
@@ -610,7 +653,7 @@ func (v *Validator) ParseDescribeNetworkRule() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("NETWORK", "RULE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindNetworkRule, 3) },
 	)
 }
 
@@ -624,7 +667,7 @@ func (v *Validator) ParseDescribeNotebook() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("NOTEBOOK") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindNotebook, 3) },
 	)
 }
 
@@ -638,7 +681,7 @@ func (v *Validator) ParseDescribeNotificationIntegration() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("NOTIFICATION", "INTEGRATION") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindIntegration, 0) },
 	)
 }
 
@@ -652,7 +695,7 @@ func (v *Validator) ParseDescribeOpenflowDataPlaneIntegration() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("OPENFLOW", "DATA", "PLANE", "INTEGRATION") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindIntegration, 0) },
 	)
 }
 
@@ -666,7 +709,7 @@ func (v *Validator) ParseDescribeOnlineFeatureTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("ONLINE", "FEATURE", "TABLE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindTable, 3) },
 	)
 }
 
@@ -694,7 +737,7 @@ func (v *Validator) ParseDescribePackagesPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("PACKAGES", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindPackagesPolicy, 3) },
 	)
 }
 
@@ -708,7 +751,7 @@ func (v *Validator) ParseDescribePasswordPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("PASSWORD", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindPasswordPolicy, 3) },
 	)
 }
 
@@ -722,7 +765,7 @@ func (v *Validator) ParseDescribePipe() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("PIPE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindPipe, 3) },
 	)
 }
 
@@ -750,7 +793,7 @@ func (v *Validator) ParseDescribePrivacyPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("PRIVACY", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindPrivacyPolicy, 3) },
 	)
 }
 
@@ -764,7 +807,7 @@ func (v *Validator) ParseDescribeProcedure() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("PROCEDURE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindProcedure, 3) },
 		func() bool { return v.consumeBalancedParens() },
 	)
 }
@@ -779,7 +822,7 @@ func (v *Validator) ParseDescribeProjectionPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("PROJECTION", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindProjectionPolicy, 3) },
 	)
 }
 
@@ -817,7 +860,7 @@ func (v *Validator) ParseDescribeRowAccessPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("ROW", "ACCESS", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindRowAccessPolicy, 3) },
 	)
 }
 
@@ -831,7 +874,7 @@ func (v *Validator) ParseDescribeSchema() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SCHEMA") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindSchema, 2) },
 	)
 }
 
@@ -846,7 +889,7 @@ func (v *Validator) ParseDescribeSearchOptimization() bool {
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("SEARCH", "OPTIMIZATION") },
 		func() bool { return v.MatchWord("ON") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindTable, 3) },
 	)
 }
 
@@ -860,7 +903,7 @@ func (v *Validator) ParseDescribeSecret() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SECRET") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindSecret, 3) },
 	)
 }
 
@@ -874,7 +917,7 @@ func (v *Validator) ParseDescribeSemanticView() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("SEMANTIC", "VIEW") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindSemanticView, 3) },
 	)
 }
 
@@ -888,7 +931,7 @@ func (v *Validator) ParseDescribeSequence() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SEQUENCE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindSequence, 3) },
 	)
 }
 
@@ -902,7 +945,7 @@ func (v *Validator) ParseDescribeService() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SERVICE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindService, 3) },
 	)
 }
 
@@ -916,7 +959,7 @@ func (v *Validator) ParseDescribeSessionPolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("SESSION", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindSessionPolicy, 3) },
 	)
 }
 
@@ -936,7 +979,7 @@ func (v *Validator) ParseDescribeShare() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SHARE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindShare, 2) },
 	)
 }
 
@@ -950,7 +993,7 @@ func (v *Validator) ParseDescribeSnapshot() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("SNAPSHOT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindExcluding(KindSnapshot, 3, "POLICY", "SET") },
 	)
 }
 
@@ -987,7 +1030,7 @@ func (v *Validator) ParseDescribeSnapshotSet() bool {
 //
 // Syntax:
 //
-//	{ DESCRIBE | DESC }  SPECIFICATION <name> [ IN APPLICATION <app_name> ];
+//	{ DESCRIBE | DESC } SPECIFICATION <name> [ IN APPLICATION <app_name> ];
 func (v *Validator) ParseDescribeSpecification() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
@@ -997,7 +1040,7 @@ func (v *Validator) ParseDescribeSpecification() bool {
 			return v.Optional(func() bool {
 				return v.Sequence(
 					func() bool { return v.phrase("IN", "APPLICATION") },
-					v.parseIdentPath,
+					func() bool { return v.parseIdentKindN(KindApplication, 1) },
 				)
 			})
 		},
@@ -1014,7 +1057,7 @@ func (v *Validator) ParseDescribeStage() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("STAGE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindStage, 3) },
 	)
 }
 
@@ -1028,7 +1071,7 @@ func (v *Validator) ParseDescribeStorageLifecyclePolicy() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("STORAGE", "LIFECYCLE", "POLICY") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindStorageLifecyclePolicy, 3) },
 	)
 }
 
@@ -1042,7 +1085,7 @@ func (v *Validator) ParseDescribeStream() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("STREAM") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindStream, 3) },
 	)
 }
 
@@ -1056,7 +1099,7 @@ func (v *Validator) ParseDescribeStreamlit() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("STREAMLIT") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindStreamlit, 3) },
 	)
 }
 
@@ -1070,7 +1113,7 @@ func (v *Validator) ParseDescribeTable() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("TABLE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindTable, 3) },
 		func() bool {
 			return v.Optional(v.option("TYPE", v.wordsValue("COLUMNS", "STAGE")))
 		},
@@ -1087,7 +1130,7 @@ func (v *Validator) ParseDescribeTask() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("TASK") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindTask, 3) },
 	)
 }
 
@@ -1129,7 +1172,7 @@ func (v *Validator) ParseDescribeUser() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("USER") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindUser, 1) },
 	)
 }
 
@@ -1143,7 +1186,7 @@ func (v *Validator) ParseDescribeView() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("VIEW") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindView, 3) },
 	)
 }
 
@@ -1157,7 +1200,7 @@ func (v *Validator) ParseDescribeWarehouse() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.MatchWord("WAREHOUSE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindWarehouse, 1) },
 	)
 }
 
@@ -1171,7 +1214,7 @@ func (v *Validator) ParseDescribeApplicationService() bool {
 	return v.Sequence(
 		v.wordsValue("DESC", "DESCRIBE"),
 		func() bool { return v.phrase("APPLICATION", "SERVICE") },
-		v.parseIdentPath,
+		func() bool { return v.parseIdentKindN(KindService, 3) },
 	)
 }
 
