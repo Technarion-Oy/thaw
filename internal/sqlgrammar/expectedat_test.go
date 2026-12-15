@@ -37,11 +37,11 @@ func TestExpectedAt(t *testing.T) {
 			want:    []string{"expression"},
 			notWant: []string{"FROM", "WHERE", "GROUP"},
 		},
-		// Same rule for a comma-separated FROM list: another table is expected.
+		// Same rule for a comma-separated FROM list: another table/view is expected.
 		{
-			name:    "FROM list trailing comma → identifier",
+			name:    "FROM list trailing comma → table/view",
 			prefix:  "SELECT a FROM t1, ",
-			want:    []string{"identifier"},
+			want:    []string{KindTable, KindView},
 			notWant: []string{"WHERE", "GROUP"},
 		},
 		// An order-independent parameter already set (unorderedOnce) is not

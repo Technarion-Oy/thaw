@@ -1417,17 +1417,24 @@ func validateInsertOverwrite(stripped string, r StatementRange) []DiagMarker {
 
 // validateTimeTravelClauses checks AT(...) / BEFORE(...) Time Travel clauses:
 //   - parentheses are required (bare AT TIMESTAMP ... is invalid)
-//   - exactly one keyword argument (TIMESTAMP/OFFSET/STATEMENT, plus STREAM for AT)
+//   - exactly one keyword argument (TIMESTAMP/OFFSET/STATEMENT/STREAM/VERSION_TAG/VERSION_REF/VERSION for AT; TIMESTAMP/OFFSET/STATEMENT for BEFORE)
 //   - the => operator is required
-//   - STREAM => is not valid inside BEFORE
+//   - STREAM / Iceberg VERSION_* are not valid inside BEFORE
 func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 	var markers []DiagMarker
 
 	sig := sigTokens(stripped)
 
+	isTimeTravelKey := func(u string) bool {
+		switch u {
+		case "TIMESTAMP", "OFFSET", "STATEMENT", "STREAM", "VERSION_TAG", "VERSION_REF", "VERSION":
+			return true
+		}
+		return false
+	}
+
 	// Check for bare AT/BEFORE without parentheses after a table reference.
-	// Pattern: FROM/JOIN <ident> AT/BEFORE TIMESTAMP/OFFSET/STATEMENT/STREAM
-	ttKWs := []string{"TIMESTAMP", "OFFSET", "STATEMENT", "STREAM"}
+	// Pattern: FROM/JOIN <ident> AT/BEFORE <time-travel-key>
 	for i := 0; i+3 < len(sig); i++ {
 		u := tokUpper(sig[i], stripped)
 		if u != "FROM" && u != "JOIN" {
@@ -1448,13 +1455,9 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 		}
 		// Check if next token is a time travel keyword (not LParen).
 		if j+1 < len(sig) && sig[j+1].Kind != sqltok.LParen {
-			nextU := tokUpper(sig[j+1], stripped)
-			for _, kw := range ttKWs {
-				if nextU == kw {
-					markers = append(markers, diagMarkerSpan(r,
-						"Time Travel clause requires parentheses. Use AT (TIMESTAMP => ...) or BEFORE (STATEMENT => ...)."))
-					break
-				}
+			if isTimeTravelKey(tokUpper(sig[j+1], stripped)) {
+				markers = append(markers, diagMarkerSpan(r,
+					"Time Travel clause requires parentheses. Use AT (TIMESTAMP => ...) or BEFORE (STATEMENT => ...)."))
 			}
 		}
 	}
@@ -1480,17 +1483,10 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 		var args []string
 		for k := 0; k+1 < len(innerSig); k++ {
 			u := tokUpper(innerSig[k], stripped)
-			if (u == "TIMESTAMP" || u == "OFFSET" || u == "STATEMENT" || u == "STREAM") &&
+			if isTimeTravelKey(u) &&
 				innerSig[k+1].Kind == sqltok.Operator && innerSig[k+1].Text(stripped) == "=>" {
 				args = append(args, u)
 			}
-		}
-
-		streamExpected := ""
-		streamPlain := ""
-		if keyword == "AT" {
-			streamExpected = ", STREAM =>"
-			streamPlain = ", STREAM"
 		}
 
 		if len(args) == 0 {
@@ -1498,7 +1494,7 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 			bareKW := ""
 			for k := 0; k < len(innerSig); k++ {
 				u := tokUpper(innerSig[k], stripped)
-				if u == "TIMESTAMP" || u == "OFFSET" || u == "STATEMENT" || u == "STREAM" {
+				if isTimeTravelKey(u) {
 					bareKW = u
 					break
 				}
@@ -1506,23 +1502,26 @@ func validateTimeTravelClauses(stripped string, r StatementRange) []DiagMarker {
 			if bareKW != "" {
 				markers = append(markers, diagMarkerSpan(r,
 					"Missing '=>' operator in "+keyword+" clause. Use "+bareKW+" => <value>."))
+			} else if keyword == "BEFORE" {
+				markers = append(markers, diagMarkerSpan(r,
+					"Invalid BEFORE clause. Expected one of: TIMESTAMP =>, OFFSET =>, STATEMENT =>."))
 			} else {
 				markers = append(markers, diagMarkerSpan(r,
-					"Invalid "+keyword+" clause. Expected one of: TIMESTAMP =>, OFFSET =>, STATEMENT =>"+streamExpected+"."))
+					"Invalid AT clause. Expected one of: TIMESTAMP =>, OFFSET =>, STATEMENT =>, STREAM =>, VERSION_TAG =>, VERSION_REF =>, VERSION =>."))
 			}
 			continue
 		}
 
 		if len(args) > 1 {
 			markers = append(markers, diagMarkerSpan(r,
-				"Multiple keyword arguments in "+keyword+" clause. Only one of TIMESTAMP, OFFSET, STATEMENT"+streamPlain+" is allowed."))
+				"Multiple keyword arguments in "+keyword+" clause. Only one time-travel parameter is allowed."))
 			continue
 		}
 
-		// Exactly one argument — validate STREAM restriction.
-		if args[0] == "STREAM" && keyword == "BEFORE" {
+		// Exactly one argument — STREAM and Iceberg VERSION_* are AT-only.
+		if keyword == "BEFORE" && args[0] != "TIMESTAMP" && args[0] != "OFFSET" && args[0] != "STATEMENT" {
 			markers = append(markers, diagMarkerSpan(r,
-				"STREAM => is not valid in a BEFORE clause. STREAM is only supported with AT."))
+				args[0]+" => is not valid in a BEFORE clause. "+args[0]+" is only supported with AT."))
 		}
 	}
 

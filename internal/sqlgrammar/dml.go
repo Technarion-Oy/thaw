@@ -374,13 +374,14 @@ func (v *Validator) ParseMerge() bool {
 //
 // A SELECT statement is one or more query blocks combined by set operators
 // (UNION / INTERSECT / EXCEPT / MINUS), followed by trailing ORDER BY / LIMIT /
-// FOR clauses that apply to the whole set expression. Each query block — the
-// projection list plus FROM / WHERE / GROUP BY / HAVING / QUALIFY and its own
-// trailing clauses — is parsed by parseSelectCore (query_constructs.go). Clause
-// bodies are consumed permissively up to the next clause boundary, so valid
-// queries are accepted while the clause keywords are still surfaced at each
-// boundary for diagnostics and autocomplete (ExpectedAt).
+// FOR clauses when the final set-op operand is parenthesized. Each query block —
+// the projection list plus INTO / FROM (objectReference, joins, time travel,
+// CHANGES, MATCH_RECOGNIZE, PIVOT/UNPIVOT, SAMPLE, RESAMPLE, START WITH /
+// CONNECT BY) / WHERE / GROUP BY (ALL, CUBE, ROLLUP, GROUPING SETS) / HAVING /
+// QUALIFY and its own trailing ORDER BY / LIMIT / OFFSET / FETCH / FOR UPDATE
+// clauses — is parsed by parseSelectCore (query_constructs.go).
 func (v *Validator) ParseSelect() bool {
+	lastWasParen := false
 	return v.Sequence(
 		v.parseSelectCore,
 		// Set operators chain additional query blocks. Each member is another
@@ -389,14 +390,29 @@ func (v *Validator) ParseSelect() bool {
 			return v.ZeroOrMore(func() bool {
 				return v.Sequence(
 					v.parseSetOperator,
-					func() bool { return v.Choice(v.consumeBalancedParens, v.parseSelectCore) },
+					func() bool {
+						if v.parseParenQuery() {
+							lastWasParen = true
+							return true
+						}
+						if v.parseSelectCore() {
+							lastWasParen = false
+							return true
+						}
+						return false
+					},
 				)
 			})
 		},
 		// ORDER BY / LIMIT / OFFSET / FETCH / FOR UPDATE may trail the whole set
-		// expression — when the final member was parenthesized, its inner block
-		// did not absorb them.
-		v.parseSelectTail,
+		// expression — only when the final member was parenthesized, since an
+		// unparenthesized trailing query block already absorbed its own tail.
+		func() bool {
+			if !lastWasParen {
+				return true
+			}
+			return v.parseSelectTail()
+		},
 	)
 }
 

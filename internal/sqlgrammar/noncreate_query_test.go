@@ -218,13 +218,14 @@ func TestParseResample(t *testing.T) {
 
 func TestParseSemanticView(t *testing.T) {
 	assertValid(t, (*Validator).ParseSemanticView,
-		`SEMANTIC_VIEW ( my_view )`,
+		`SEMANTIC_VIEW ( my_view FACTS f )`,
 		`SEMANTIC_VIEW ( db.sv METRICS revenue )`,
 		`SEMANTIC_VIEW ( sv DIMENSIONS region WHERE region = 'EU' )`,
 	)
 	assertInvalid(t, (*Validator).ParseSemanticView,
 		``,
-		`SEMANTIC_VIEW`, // no parens
+		`SEMANTIC_VIEW`,            // no parens
+		`SEMANTIC_VIEW ( my_view )`, // missing METRICS/FACTS/DIMENSIONS
 		`SELECT 1`,
 	)
 }

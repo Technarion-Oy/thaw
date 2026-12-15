@@ -2177,8 +2177,42 @@ export default function SqlEditor({ tabId, activeStmtIdx }: SqlEditorProps = {})
               range,
             }));
 
+            // When a table slot is active (e.g. `FROM |` / `JOIN |`), also offer
+            // local CTEs and in-editor `CREATE TABLE` definitions ahead of catalog items.
+            const localTableSuggestions: any[] = [];
+            if (needKind("table")) {
+              const seenLocal = new Set<string>(drafts.map((d) => UC(d.label)));
+              for (const cte of ctxCTEColumns) {
+                if (!seenLocal.has(UC(cte.name))) {
+                  seenLocal.add(UC(cte.name));
+                  localTableSuggestions.push({
+                    label:      cte.name,
+                    kind:       monaco.languages.CompletionItemKind.Struct,
+                    insertText: quoteIfNec(cte.name),
+                    sortText:   "00_cte_" + cte.name,
+                    detail:     "CTE",
+                    range,
+                  });
+                }
+              }
+              for (const tbl of (ctx?.inEditorTables || [])) {
+                if (!seenLocal.has(UC(tbl.name))) {
+                  seenLocal.add(UC(tbl.name));
+                  localTableSuggestions.push({
+                    label:      tbl.name,
+                    kind:       monaco.languages.CompletionItemKind.Class,
+                    insertText: quoteIfNec(tbl.name),
+                    sortText:   "00_ineditor_" + tbl.name,
+                    detail:     "TABLE (in-editor)",
+                    range,
+                  });
+                }
+              }
+            }
+
             return {
               suggestions: [
+                ...localTableSuggestions,
                 ...kindSuggestions,
                 ...grammarKeywordSuggestions,
                 ...variableSuggestions,
