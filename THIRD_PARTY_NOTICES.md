@@ -9270,8 +9270,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | `@babel/runtime` | 7.29.7 | MIT |
 | `@babel/runtime` | 8.0.5 | MIT |
 | `@babel/runtime` | 8.1.2 | MIT |
-| `@dagrejs/dagre` | 3.1.4 | MIT |
-| `@dagrejs/graphlib` | 4.0.8 | MIT |
+| `@dagrejs/dagre` | 3.1.5 | MIT |
+| `@dagrejs/graphlib` | 4.1.0 | MIT |
 | `@emotion/hash` | 0.8.0 | MIT |
 | `@emotion/unitless` | 0.7.5 | MIT |
 | `@monaco-editor/loader` | 1.7.0 | MIT |
@@ -9701,7 +9701,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @dagrejs/dagre
 
-- **Version:** 3.1.4
+- **Version:** 3.1.5
 - **License:** MIT
 
 ```
@@ -9728,7 +9728,7 @@ THE SOFTWARE.
 
 ### @dagrejs/graphlib
 
-- **Version:** 4.0.8
+- **Version:** 4.1.0
 - **License:** MIT
 
 ```
