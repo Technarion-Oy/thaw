@@ -10,7 +10,7 @@ info:
   description: "Snowflake Manager — Free Software (GNU GPL v3)"
   copyright: "Copyright © 2026 Technarion Oy. Licensed under GPL-3.0-or-later."
   comments: "Snowflake Manager — Free Software (GNU GPL v3)"
-  version: "0.13.0"
+  version: "0.13.1"
 
 fileAssociations:
   - ext: sql

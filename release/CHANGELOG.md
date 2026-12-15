@@ -1,3 +1,12 @@
+## [0.13.1](https://github.com/Technarion-Oy/thaw/compare/v0.13.0...v0.13.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* add kind-aware autocomplete for access-management SQL ([#1104](https://github.com/Technarion-Oy/thaw/issues/1104)) ([358619a](https://github.com/Technarion-Oy/thaw/commit/358619a1e82b0d3f076163625925e11f9a926aa3)), closes [#1103](https://github.com/Technarion-Oy/thaw/issues/1103)
+* clear object cache on connection change ([#1101](https://github.com/Technarion-Oy/thaw/issues/1101)) ([d8c78a0](https://github.com/Technarion-Oy/thaw/commit/d8c78a0f2c43379a808cd02565775661c22456b1))
+* wire query-construct grammar into SELECT ([#1106](https://github.com/Technarion-Oy/thaw/issues/1106)) ([bacf10d](https://github.com/Technarion-Oy/thaw/commit/bacf10dc79507bf61b6b3dc3ac6c7595bd245d9e)), closes [#1105](https://github.com/Technarion-Oy/thaw/issues/1105) [#1105](https://github.com/Technarion-Oy/thaw/issues/1105)
+
 # [0.13.0](https://github.com/Technarion-Oy/thaw/compare/v0.12.0...v0.13.0) (2026-12-12)
 
 
