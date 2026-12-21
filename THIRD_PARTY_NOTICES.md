@@ -9342,7 +9342,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | `@types/d3-transition` | 3.0.9 | MIT |
 | `@types/d3-zoom` | 3.0.8 | MIT |
 | `@types/pegjs` | 0.10.6 | MIT |
-| `@types/react` | 19.3.0 | MIT |
+| `@types/react` | 19.3.4 | MIT |
 | `@types/react-dom` | 19.3.0 | MIT |
 | `@types/trusted-types` | 2.0.7 | MIT |
 | `@types/use-sync-external-store` | 0.0.6 | MIT |
@@ -11672,7 +11672,7 @@ SOFTWARE.
 
 ### @types/react
 
-- **Version:** 19.3.0
+- **Version:** 19.3.4
 - **License:** MIT
 
 ```
