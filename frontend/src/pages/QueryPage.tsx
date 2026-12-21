@@ -272,6 +272,9 @@ export default function QueryPage() {
   const { disconnect, isConnected, connectionVersion } = useConnectionStore();
   // Pending query stored when the user runs SQL while disconnected.
   const pendingQueryRef = useRef<string | null>(null);
+  // Exact SQL string that last failed per tab so "Use & Retry" on a 000606
+  // banner replays that query instead of whatever is currently in the editor.
+  const lastFailedSqlRef = useRef<Map<string, string>>(new Map());
   // Tracks previous connection state/version to detect both connect transitions
   // and direct profile switches (where isConnected remains true).
   const prevConnectedRef = useRef(isConnected);
@@ -607,6 +610,7 @@ export default function QueryPage() {
         queryID: rawRes?.queryID,
         truncated: rawRes?.truncated,
       };
+      lastFailedSqlRef.current.delete(runTabId);
       setResult(res);
       const newId = crypto.randomUUID();
       updateTabHistory(runTabId, (prev) => {
@@ -624,6 +628,7 @@ export default function QueryPage() {
       if (!cancelRequestedRef.current) {
         const tabStillOpen = useQueryStore.getState().tabs.some((t) => t.id === runTabId);
         if (tabStillOpen) {
+          lastFailedSqlRef.current.set(runTabId, query);
           setError(String(e));
           updateTabHistoryId(runTabId, null); // hide the grid; let the user re-select from history
         }
@@ -1938,8 +1943,16 @@ export default function QueryPage() {
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                 {/* Error banner spans full width above both panels */}
                 <SnowflakeErrorAlert
+                  key={activeTabId}
                   error={error}
-                  onRetry={() => { void runQuery(); }}
+                  onRetry={
+                    lastFailedSqlRef.current.get(activeTabId)
+                      ? () => {
+                          const failedSql = lastFailedSqlRef.current.get(activeTabId);
+                          if (failedSql) void runQuery(failedSql);
+                        }
+                      : undefined
+                  }
                   closable
                   style={{ margin: "8px 12px 0", flexShrink: 0 }}
                 />
@@ -2154,8 +2167,16 @@ export default function QueryPage() {
               <>
                 {/* Error with no active result shown — offer the history picker */}
                 <SnowflakeErrorAlert
+                  key={activeTabId}
                   error={error}
-                  onRetry={() => { void runQuery(); }}
+                  onRetry={
+                    lastFailedSqlRef.current.get(activeTabId)
+                      ? () => {
+                          const failedSql = lastFailedSqlRef.current.get(activeTabId);
+                          if (failedSql) void runQuery(failedSql);
+                        }
+                      : undefined
+                  }
                   closable
                   style={{ margin: 12 }}
                 />

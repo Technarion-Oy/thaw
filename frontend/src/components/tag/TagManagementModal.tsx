@@ -756,6 +756,7 @@ export default function TagManagementModal({ onClose }: Props) {
         type="warning"
         title="Could not load tag references"
         onRetry={loadRefs}
+        autoRetryOnWarehouseChange
         style={{ marginBottom: 8 }}
       />
 

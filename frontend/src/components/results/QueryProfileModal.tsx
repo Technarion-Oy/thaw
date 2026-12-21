@@ -215,6 +215,7 @@ export default function QueryProfileModal({ queryId, onClose, liveRefresh }: Pro
       <SnowflakeErrorAlert
         error={error}
         onRetry={fetchStats}
+        autoRetryOnWarehouseChange
         style={{ marginBottom: 8 }}
         closable
         onClose={() => setError(null)}

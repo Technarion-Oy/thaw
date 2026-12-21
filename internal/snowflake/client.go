@@ -499,7 +499,11 @@ type Client struct {
 
 // mapQueryError normalizes recognized Snowflake driver errors (e.g. 000606 →
 // ErrNoActiveWarehouse) and keeps the connector's cached warehouse in sync when
-// Snowflake reports that no warehouse is active.
+// Snowflake reports that no warehouse is active. On a pinned connection (e.g.
+// ExecuteOnConn or a multi-statement script that ran USE ROLE to a role without
+// warehouse USAGE), this conservatively clears the connector-wide cached
+// warehouse; the subsequent GetSessionContext / isContextChangingQuery refresh
+// heals it.
 func (c *Client) mapQueryError(err error) error {
 	if err == nil {
 		return nil

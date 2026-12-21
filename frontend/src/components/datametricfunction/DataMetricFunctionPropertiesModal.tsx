@@ -422,6 +422,7 @@ export default function DataMetricFunctionPropertiesModal({ db, schema, name, ar
             type="warning"
             title="Could not load associations"
             onRetry={() => void loadRefs()}
+            autoRetryOnWarehouseChange
             style={{ marginBottom: 8 }}
           />
           {refs ? (

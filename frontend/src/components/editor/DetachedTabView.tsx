@@ -177,6 +177,9 @@ export default function DetachedTabView({
   const [resultHistory, setResultHistory] = useState<ResultHistoryEntry[]>(
     () => initialPayload.resultHistory ?? [],
   );
+  // Exact SQL string that last failed so "Use & Retry" on a 000606 banner
+  // replays that query rather than an edited buffer or changed selection.
+  const lastFailedSqlRef = useRef<string | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(
     () => initialPayload.activeHistoryId ?? initialPayload.resultHistory?.[0]?.id ?? null,
   );
@@ -347,6 +350,7 @@ export default function DetachedTabView({
         result: res,
         pinned: false,
       };
+      lastFailedSqlRef.current = null;
       flushSync(() => {
         setResult(res);
         setResultHistory((prev) => {
@@ -362,6 +366,7 @@ export default function DetachedTabView({
       useSessionStore.getState().loadContext(activeTabId);
     } catch (e) {
       if (!cancelRequestedRef.current) {
+        lastFailedSqlRef.current = toRun;
         setError(String(e));
       }
     } finally {
@@ -823,7 +828,13 @@ export default function DetachedTabView({
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                 <SnowflakeErrorAlert
                   error={error}
-                  onRetry={() => { void runQuery(); }}
+                  onRetry={
+                    lastFailedSqlRef.current
+                      ? () => {
+                          if (lastFailedSqlRef.current) void runQuery(lastFailedSqlRef.current);
+                        }
+                      : undefined
+                  }
                   closable
                   style={{ margin: "8px 12px 0", flexShrink: 0 }}
                 />
@@ -991,7 +1002,17 @@ export default function DetachedTabView({
             ) : (
               <div style={{ padding: 12 }}>
                 {error ? (
-                  <SnowflakeErrorAlert error={error} onRetry={() => { void runQuery(); }} closable />
+                  <SnowflakeErrorAlert
+                    error={error}
+                    onRetry={
+                      lastFailedSqlRef.current
+                        ? () => {
+                            if (lastFailedSqlRef.current) void runQuery(lastFailedSqlRef.current);
+                          }
+                        : undefined
+                    }
+                    closable
+                  />
                 ) : (
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Run a query (⌘↵) to see results here.

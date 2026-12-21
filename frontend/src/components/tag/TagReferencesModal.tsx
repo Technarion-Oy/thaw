@@ -160,6 +160,7 @@ export default function TagReferencesModal({ db, schema, name, kind, args, colum
             type="warning"
             title="Could not load object tags"
             onRetry={load}
+            autoRetryOnWarehouseChange
             style={{ marginBottom: 8 }}
           />
           {!objectRefs && !objectErr ? (
@@ -178,6 +179,7 @@ export default function TagReferencesModal({ db, schema, name, kind, args, colum
             type="warning"
             title="Could not load column tags"
             onRetry={load}
+            autoRetryOnWarehouseChange
             style={{ marginBottom: 8 }}
           />
           {!columnRefs && !columnErr ? (

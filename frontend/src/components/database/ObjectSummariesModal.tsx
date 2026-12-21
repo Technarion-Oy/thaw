@@ -187,7 +187,7 @@ export default function ObjectSummariesModal({ db, onClose }: ObjectSummariesMod
           />
         </div>
 
-        <SnowflakeErrorAlert error={error} onRetry={fetchSummary} />
+        <SnowflakeErrorAlert error={error} onRetry={fetchSummary} autoRetryOnWarehouseChange />
 
         <Table
           dataSource={rows}

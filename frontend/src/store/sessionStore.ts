@@ -204,22 +204,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ switchingWarehouse: true, error: null });
     try {
       await UseWarehouse(tabId, warehouse);
-      set((s) => {
-        // Mirror backend syncEmptyTabWarehouses: any cached tab context that
-        // had no warehouse inherits the newly chosen one alongside the active tab.
-        const nextTabs: Record<string, TabSessionContext> = {};
-        for (const [id, ctx] of Object.entries(s.tabContexts)) {
-          nextTabs[id] = id === tabId || !ctx.warehouse ? { ...ctx, warehouse } : ctx;
-        }
-        if (tabId && !nextTabs[tabId]) {
-          nextTabs[tabId] = { role: s.role, warehouse, database: s.database, schema: s.schema };
-        }
-        return {
-          warehouse,
-          contextLoaded: true,
-          tabContexts: nextTabs,
-        };
-      });
+      set((s) => ({
+        warehouse,
+        contextLoaded: true,
+        // Update only the active tab's cached context here — other tabs fetch
+        // authoritative server state via loadContext when activated, avoiding
+        // showing a warehouse on a tab whose isolated session doesn't have it.
+        ...(tabId
+          ? {
+              tabContexts: {
+                ...s.tabContexts,
+                [tabId]: {
+                  ...(s.tabContexts[tabId] ?? { role: s.role, warehouse: "", database: s.database, schema: s.schema }),
+                  warehouse,
+                },
+              },
+            }
+          : {}),
+      }));
       return true;
     } catch (e) {
       set({ error: String(e) });

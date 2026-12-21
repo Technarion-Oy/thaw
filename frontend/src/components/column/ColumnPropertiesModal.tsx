@@ -397,6 +397,7 @@ export default function ColumnPropertiesModal({ db, schema, table, column, paren
           <SnowflakeErrorAlert
             error={detailsWarehouseErr}
             onRetry={() => { loadDetails(); loadTags(); }}
+            autoRetryOnWarehouseChange
             style={{ marginBottom: 12 }}
           />
         ) : detailsError ? (

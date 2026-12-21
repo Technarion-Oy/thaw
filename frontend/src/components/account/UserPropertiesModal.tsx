@@ -735,6 +735,7 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
                   void reloadPolicies();
                   void reloadTags();
                 }}
+                autoRetryOnWarehouseChange
                 style={{ marginTop: 12, marginBottom: 4 }}
               />
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>

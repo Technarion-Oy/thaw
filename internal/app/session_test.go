@@ -60,3 +60,32 @@ func TestSyncEmptyTabWarehousesUpdatesEvictedContexts(t *testing.T) {
 	check("tab-custom", "ANALYTICS_WH")
 	check("tab-target", "COMPUTE_WH")
 }
+
+func TestSyncEmptyTabWarehousesRunningTabBehavior(t *testing.T) {
+	t.Run("target tab running returns error", func(t *testing.T) {
+		a := NewApp("", "")
+		running := &tabSession{
+			client:    &snowflake.Client{},
+			queryDone: make(chan struct{}),
+		}
+		a.tabSessions.Store("tab-running", running)
+
+		err := a.connectionSvc.syncEmptyTabWarehouses(context.Background(), "tab-running", "COMPUTE_WH")
+		if err == nil {
+			t.Fatal("syncEmptyTabWarehouses() = nil, want error when target tab is running a query")
+		}
+	})
+
+	t.Run("non-target tab running is skipped without error", func(t *testing.T) {
+		a := NewApp("", "")
+		running := &tabSession{
+			client:    &snowflake.Client{},
+			queryDone: make(chan struct{}),
+		}
+		a.tabSessions.Store("tab-other", running)
+
+		if err := a.connectionSvc.syncEmptyTabWarehouses(context.Background(), "tab-active", "COMPUTE_WH"); err != nil {
+			t.Fatalf("syncEmptyTabWarehouses() unexpected error for non-target running tab: %v", err)
+		}
+	})
+}

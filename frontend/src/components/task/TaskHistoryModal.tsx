@@ -439,7 +439,7 @@ export default function TaskHistoryModal({ db, schema, name, isRoot, onClose }: 
       {/* Error */}
       {error && (
         <div style={{ padding: "8px 24px 16px" }}>
-          <SnowflakeErrorAlert error={error} onRetry={load} />
+          <SnowflakeErrorAlert error={error} onRetry={load} autoRetryOnWarehouseChange />
         </div>
       )}
 

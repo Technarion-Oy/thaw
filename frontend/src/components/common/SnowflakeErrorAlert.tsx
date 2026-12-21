@@ -12,8 +12,16 @@ const { Text } = Typography;
 export interface SnowflakeErrorAlertProps {
   /** Error string (or null/undefined when no error is active). */
   error: string | null | undefined;
-  /** Optional retry callback invoked automatically once a warehouse is selected. */
+  /** Optional retry callback invoked when the user clicks "Use & Retry". */
   onRetry?: () => void;
+  /**
+   * When true, automatically invokes `onRetry` if `sessionStore.warehouse`
+   * changes externally (e.g. via the toolbar) while this alert is visible.
+   * Defaults to `false` so mutating/arbitrary SQL buffers never re-run without
+   * an explicit click; enable only for idempotent read-only report/metadata
+   * loaders.
+   */
+  autoRetryOnWarehouseChange?: boolean;
   /** Alert type for non-warehouse errors (defaults to "error"). */
   type?: "error" | "warning";
   /** Optional heading for non-warehouse errors; when set, `error` renders as description. */
@@ -27,13 +35,14 @@ export interface SnowflakeErrorAlertProps {
  * Drop-in replacement for Ant Design <Alert> when surfacing Snowflake IPC
  * errors. When `error` is Snowflake 000606 (no active warehouse), renders an
  * actionable warning banner with an inline warehouse selector that calls
- * UseWarehouse and automatically retries the failed operation. Also retries
- * automatically if the user selects a warehouse from the toolbar while the
- * banner is visible.
+ * UseWarehouse and retries via `onRetry` on click. Read-only views may also
+ * opt into `autoRetryOnWarehouseChange` so picking a warehouse in the toolbar
+ * reloads them automatically.
  */
 export default function SnowflakeErrorAlert({
   error,
   onRetry,
+  autoRetryOnWarehouseChange = false,
   type = "error",
   title,
   closable,
@@ -75,10 +84,17 @@ export default function SnowflakeErrorAlert({
   useEffect(() => {
     const prev = prevWarehouseRef.current;
     prevWarehouseRef.current = sessionWarehouse;
-    if (isNoWarehouse && !applying && sessionWarehouse && sessionWarehouse !== prev && onRetryRef.current) {
+    if (
+      autoRetryOnWarehouseChange &&
+      isNoWarehouse &&
+      !applying &&
+      sessionWarehouse &&
+      sessionWarehouse !== prev &&
+      onRetryRef.current
+    ) {
       onRetryRef.current();
     }
-  }, [sessionWarehouse, isNoWarehouse, applying]);
+  }, [sessionWarehouse, autoRetryOnWarehouseChange, isNoWarehouse, applying]);
 
   if (!error) return null;
 

@@ -655,7 +655,7 @@ export default function QueryHistoryModal({ onClose, initialQueryId }: Props) {
       </div>
 
       {loading && <div style={{ textAlign: "center", padding: 24 }}><Spin /></div>}
-      <SnowflakeErrorAlert error={error} onRetry={() => void runQuery()} style={{ marginBottom: 8 }} />
+      <SnowflakeErrorAlert error={error} onRetry={() => void runQuery()} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
 
       {rows && (
         <>

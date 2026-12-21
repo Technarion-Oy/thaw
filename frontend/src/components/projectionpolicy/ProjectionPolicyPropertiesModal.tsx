@@ -346,7 +346,7 @@ export default function ProjectionPolicyPropertiesModal({ db, schema, name, onCl
             Columns this policy is applied to (from ACCOUNT_USAGE — requires
             governance privileges and may lag recent changes).
           </Text>
-          <SnowflakeErrorAlert error={refsError} type="warning" title="Could not load references" onRetry={() => void loadReferences()} style={{ marginBottom: 8 }} />
+          <SnowflakeErrorAlert error={refsError} type="warning" title="Could not load references" onRetry={() => void loadReferences()} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
           <Button size="small" icon={<ReloadOutlined />} onClick={loadReferences} loading={refsLoading} style={{ marginBottom: 8 }}>
             {refs ? "Refresh references" : "Load references"}
           </Button>

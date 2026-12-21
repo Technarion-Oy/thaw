@@ -168,6 +168,7 @@ export default function PipeCopyHistoryModal({ db, schema, name, onClose }: Prop
         error={loadError}
         title="Failed to load copy history"
         onRetry={() => void fetchHistory(startTime, status, fileName)}
+        autoRetryOnWarehouseChange
         style={{ marginBottom: 12 }}
       />
 

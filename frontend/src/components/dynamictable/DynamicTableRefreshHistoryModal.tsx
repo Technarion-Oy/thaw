@@ -178,7 +178,7 @@ export default function DynamicTableRefreshHistoryModal({ db, schema, name, onCl
 
       {error && (
         <div style={{ padding: "8px 24px 16px" }}>
-          <SnowflakeErrorAlert error={error} onRetry={load} />
+          <SnowflakeErrorAlert error={error} onRetry={load} autoRetryOnWarehouseChange />
         </div>
       )}
 

@@ -319,6 +319,7 @@ function UsageSection({
         type="warning"
         title="Could not load from ACCOUNT_USAGE"
         onRetry={load}
+        autoRetryOnWarehouseChange
         style={{ marginBottom: 8 }}
       />
 
@@ -479,7 +480,7 @@ function ParserTreeSection({
       )}
 
       {!loading && error && (
-        <SnowflakeErrorAlert error={error} onRetry={load} style={{ marginBottom: 8 }} />
+        <SnowflakeErrorAlert error={error} onRetry={load} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
       )}
 
       {!loading && !error && treeData.length > 0 && (

@@ -166,7 +166,13 @@ func (s *ConnectionService) syncEmptyTabWarehouses(ctx context.Context, targetTa
 	s.app.tabSessions.Range(func(key, val any) bool {
 		tid := key.(string)
 		ts := val.(*tabSession)
-		if ts.shared || ts.client == nil || isTabSessionRunning(ts) {
+		if ts.shared || ts.client == nil {
+			return true
+		}
+		if isTabSessionRunning(ts) {
+			if tid == targetTabId {
+				targetErr = fmt.Errorf("cannot switch warehouse while a query is running in this tab")
+			}
 			return true
 		}
 		if tid != targetTabId && ts.client.GetCachedSessionContext().Warehouse != "" {
