@@ -33,6 +33,7 @@ import { DiffEditor } from "@monaco-editor/react";
 import { ensureMonacoSetup } from "../components/editor/monacoSetup";
 import { patchMonacoClipboard } from "../utils/monacoClipboard";
 import { useThemeStore } from "../store/themeStore";
+import SnowflakeErrorAlert from "../components/common/SnowflakeErrorAlert";
 import ResultGrid, { type ResultGridHandle } from "../components/results/ResultGrid";
 import GridSearch from "../components/results/GridSearch";
 import StatusBar from "../components/results/StatusBar";
@@ -1936,15 +1937,12 @@ export default function QueryPage() {
             {displayedResult ? (
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                 {/* Error banner spans full width above both panels */}
-                {error && (
-                  <Alert
-                    type="error"
-                    message={error}
-                    showIcon
-                    closable
-                    style={{ margin: "8px 12px 0", flexShrink: 0 }}
-                  />
-                )}
+                <SnowflakeErrorAlert
+                  error={error}
+                  onRetry={() => { void runQuery(); }}
+                  closable
+                  style={{ margin: "8px 12px 0", flexShrink: 0 }}
+                />
                 {/* Status bar — two rows when compare is active, one row otherwise */}
                 <div style={{ display: "flex", flexDirection: "column", background: "var(--bg-raised)", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
                   {/* ── Row 1: primary controls ──────────────────────────── */}
@@ -2155,15 +2153,12 @@ export default function QueryPage() {
             ) : (
               <>
                 {/* Error with no active result shown — offer the history picker */}
-                {error && (
-                  <Alert
-                    type="error"
-                    message={error}
-                    showIcon
-                    closable
-                    style={{ margin: 12 }}
-                  />
-                )}
+                <SnowflakeErrorAlert
+                  error={error}
+                  onRetry={() => { void runQuery(); }}
+                  closable
+                  style={{ margin: 12 }}
+                />
                 {resultHistory.length > 0 && !isRunning && (
                   <div style={{ padding: "4px 12px 8px", display: "flex", alignItems: "center", gap: 8 }}>
                     <Text style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>Previous results:</Text>

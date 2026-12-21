@@ -31,6 +31,7 @@ interface SessionState {
   schemas: string[];
   schemasForDatabase: string; // tracks which db the schemas[] list belongs to
   loadingContext: boolean;
+  contextLoaded: boolean;
   loadingRoles: boolean;
   loadingWarehouses: boolean;
   loadingDatabases: boolean;
@@ -47,13 +48,14 @@ interface SessionState {
   loadContext: (tabId: string) => Promise<void>;
   setActiveTab: (tabId: string) => void;
   loadRoles: () => Promise<void>;
-  loadWarehouses: () => Promise<void>;
+  loadWarehouses: (force?: boolean) => Promise<void>;
   loadDatabases: () => Promise<void>;
   loadSchemas: () => Promise<void>;
   switchRole: (role: string) => Promise<void>;
-  switchWarehouse: (warehouse: string) => Promise<void>;
+  switchWarehouse: (warehouse: string) => Promise<boolean>;
   switchDatabase: (database: string) => Promise<void>;
   switchSchema: (schema: string) => Promise<void>;
+  reset: () => void;
   clearError: () => void;
 }
 
@@ -68,6 +70,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   schemas: [],
   schemasForDatabase: "",
   loadingContext: false,
+  contextLoaded: false,
   loadingRoles: false,
   loadingWarehouses: false,
   loadingDatabases: false,
@@ -94,6 +97,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const isActiveTab = useQueryStore.getState().activeTabId === tabId;
       const dbChanged = isActiveTab && ctx.database !== prev.database;
       set((s) => ({
+        contextLoaded: true,
         tabContexts: { ...s.tabContexts, [tabId]: tabCtx },
         ...(isActiveTab ? {
           role: ctx.role ?? "",
@@ -137,8 +141,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  loadWarehouses: async () => {
-    if (get().warehouses.length > 0) return;
+  loadWarehouses: async (force = false) => {
+    if (!force && get().warehouses.length > 0) return;
+    if (get().loadingWarehouses) return;
     set({ loadingWarehouses: true });
     try {
       const warehouses = (await ListWarehouses()) ?? [];
@@ -199,12 +204,26 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ switchingWarehouse: true, error: null });
     try {
       await UseWarehouse(tabId, warehouse);
-      set((s) => ({
-        warehouse,
-        tabContexts: { ...s.tabContexts, [tabId]: { ...(s.tabContexts[tabId] ?? { role: "", warehouse: "", database: "", schema: "" }), warehouse } },
-      }));
+      set((s) => {
+        // Mirror backend syncEmptyTabWarehouses: any cached tab context that
+        // had no warehouse inherits the newly chosen one alongside the active tab.
+        const nextTabs: Record<string, TabSessionContext> = {};
+        for (const [id, ctx] of Object.entries(s.tabContexts)) {
+          nextTabs[id] = id === tabId || !ctx.warehouse ? { ...ctx, warehouse } : ctx;
+        }
+        if (tabId && !nextTabs[tabId]) {
+          nextTabs[tabId] = { role: s.role, warehouse, database: s.database, schema: s.schema };
+        }
+        return {
+          warehouse,
+          contextLoaded: true,
+          tabContexts: nextTabs,
+        };
+      });
+      return true;
     } catch (e) {
       set({ error: String(e) });
+      return false;
     } finally {
       set({ switchingWarehouse: false });
     }
@@ -244,6 +263,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       set({ switchingSchema: false });
     }
   },
+
+  reset: () =>
+    set({
+      role: "",
+      warehouse: "",
+      database: "",
+      schema: "",
+      roles: [],
+      warehouses: [],
+      databases: [],
+      schemas: [],
+      schemasForDatabase: "",
+      contextLoaded: false,
+      error: null,
+      tabContexts: {},
+    }),
 
   clearError: () => set({ error: null }),
 }));

@@ -6,6 +6,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { GetQueryOperatorStats } from "../../../bindings/thaw/internal/app/queryservice";
 import type * as queryprofile from "../../../bindings/thaw/internal/queryprofile/models";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 
 const { Text } = Typography;
 
@@ -211,15 +212,13 @@ export default function QueryProfileModal({ queryId, onClose, liveRefresh }: Pro
         </Tooltip>
       </div>
 
-      {error && (
-        <Alert
-          type="error"
-          message={error}
-          style={{ marginBottom: 8 }}
-          closable
-          onClose={() => setError(null)}
-        />
-      )}
+      <SnowflakeErrorAlert
+        error={error}
+        onRetry={fetchStats}
+        style={{ marginBottom: 8 }}
+        closable
+        onClose={() => setError(null)}
+      />
 
       {loading && rows.length === 0 ? (
         <div style={{ textAlign: "center", padding: 40 }}>

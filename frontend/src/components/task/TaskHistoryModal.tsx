@@ -18,6 +18,7 @@ import type * as tasks from "../../../bindings/thaw/internal/tasks/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { parsePredecessors, extractName } from "../../utils/taskHierarchy";
 import { formatTime, formatDuration } from "../../utils/formatTime";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 
 const { Text } = Typography;
 
@@ -437,8 +438,8 @@ export default function TaskHistoryModal({ db, schema, name, isRoot, onClose }: 
 
       {/* Error */}
       {error && (
-        <div style={{ padding: "16px 24px", color: "#f85149", fontFamily: "monospace", fontSize: 12 }}>
-          {error}
+        <div style={{ padding: "8px 24px 16px" }}>
+          <SnowflakeErrorAlert error={error} onRetry={load} />
         </div>
       )}
 

@@ -155,6 +155,13 @@ func (s *ConnectionService) Connect(params snowflake.ConnectParams) error {
 
 	logger.L.Info("connected", "account", params.Account, "user", params.User)
 
+	// Warn the active window when Snowflake assigned no default warehouse so
+	// the user can pick one up front instead of hitting 000606 on their first
+	// query, report, or metadata view. See issue #1108.
+	if client.HasCheckedEmptyWarehouse() {
+		s.app.emitToActiveWindow("session:no-warehouse-on-connect")
+	}
+
 	// Refresh the function metadata cache in the background.
 	if s.app.fnStore != nil {
 		go func() {

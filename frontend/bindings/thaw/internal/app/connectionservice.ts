@@ -343,7 +343,13 @@ export function UseSchema(tabId: string, schema: string): $CancellablePromise<vo
 }
 
 /**
- * UseWarehouse switches the given tab's isolated session to the specified warehouse.
+ * UseWarehouse switches the active warehouse. When the shared client has no
+ * active warehouse (e.g. the user connected without a default warehouse, or a
+ * previous warehouse was dropped and hit 000606), or when tabId is empty, the
+ * choice is applied to the shared client, persisted on connectParams for future
+ * tab sessions, and synced to any open tab session that has no warehouse (plus
+ * tabId if already initialized). Otherwise it switches only tabId's isolated
+ * session, preserving per-tab warehouse isolation.
  */
 export function UseWarehouse(tabId: string, warehouse: string): $CancellablePromise<void> {
     return $Call.ByID(3956840590, tabId, warehouse);

@@ -228,6 +228,19 @@ func (a *App) currentConnectParams() *snowflake.ConnectParams {
 	return a.connectParams
 }
 
+// setDefaultWarehouse updates the stored connectParams with a copy carrying
+// warehouse so future tab sessions inherit it without mutating a struct pointer
+// already returned by currentConnectParams.
+func (a *App) setDefaultWarehouse(warehouse string) {
+	a.connMu.Lock()
+	if a.connectParams != nil {
+		cp := *a.connectParams
+		cp.Warehouse = warehouse
+		a.connectParams = &cp
+	}
+	a.connMu.Unlock()
+}
+
 // workdirOverrideArg returns the directory passed via --workdir=<dir> on the
 // command line, or "" if absent. Supported as an explicit CLI launch flag so a
 // Thaw process can open rooted at a specific folder without overwriting the

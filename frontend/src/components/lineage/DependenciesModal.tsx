@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
-  Modal, Button, Spin, Empty, Tree, Tag, Typography, Tooltip, Tabs, Alert,
+  Modal, Button, Spin, Empty, Tree, Tag, Typography, Tooltip, Tabs,
 } from "antd";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import {
   TableOutlined,
   EyeOutlined,
@@ -313,15 +314,13 @@ function UsageSection({
         {USAGE_CAPTION[direction]}
       </Text>
 
-      {error && (
-        <Alert
-          type="warning"
-          message="Could not load from ACCOUNT_USAGE"
-          description={error}
-          showIcon
-          style={{ marginBottom: 8 }}
-        />
-      )}
+      <SnowflakeErrorAlert
+        error={error}
+        type="warning"
+        title="Could not load from ACCOUNT_USAGE"
+        onRetry={load}
+        style={{ marginBottom: 8 }}
+      />
 
       <Button
         size="small"
@@ -411,7 +410,7 @@ function ParserTreeSection({
   // Metadata keyed by node key. Populated on load, read in titleRender.
   const nodeMetaRef = useRef<Map<string, NodeMeta>>(new Map());
 
-  useEffect(() => {
+  const load = useCallback(() => {
     setLoading(true);
     setError(null);
     setTreeData([]);
@@ -441,6 +440,10 @@ function ParserTreeSection({
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, [database, schema, kind, name, args]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const hasChildren = treeData.length > 0 && !!treeData[0].children;
 
@@ -476,9 +479,7 @@ function ParserTreeSection({
       )}
 
       {!loading && error && (
-        <div style={{ color: "#f85149", fontFamily: "monospace", fontSize: 12, padding: 8 }}>
-          {error}
-        </div>
+        <SnowflakeErrorAlert error={error} onRetry={load} style={{ marginBottom: 8 }} />
       )}
 
       {!loading && !error && treeData.length > 0 && (

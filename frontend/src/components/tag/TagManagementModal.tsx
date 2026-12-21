@@ -16,6 +16,7 @@ import {
   SetObjectTag,
   UnsetObjectTag,
 } from "../../../bindings/thaw/internal/app/policyservice";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import {
   ListDatabases,
   ListUserSchemas,
@@ -750,7 +751,13 @@ export default function TagManagementModal({ onClose }: Props) {
         )}
       </Space>
 
-      {refsErr && <Alert type="warning" message="Could not load tag references" description={refsErr} showIcon style={{ marginBottom: 8 }} />}
+      <SnowflakeErrorAlert
+        error={refsErr}
+        type="warning"
+        title="Could not load tag references"
+        onRetry={loadRefs}
+        style={{ marginBottom: 8 }}
+      />
 
       <Table<RefRow>
         size="small" rowKey="key" loading={refsLoading}

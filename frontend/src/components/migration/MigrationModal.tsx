@@ -24,6 +24,8 @@ import { DiffEditor } from "@monaco-editor/react";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";
 import ReviewGrid from "./ReviewGrid";
 import ExecGrid from "./ExecGrid";
+import { isNoActiveWarehouseError } from "../common/errors";
+import { requestWarehouseAndRetry } from "../../store/warehousePromptStore";
 import {
   type MigrationObject,
   type MigrationDiffItem,
@@ -211,6 +213,10 @@ export default function MigrationModal({ onClose }: Props) {
       setSelectedKeys(keys);
       setStep(2);
     } catch (e: any) {
+      if (isNoActiveWarehouseError(e)) {
+        requestWarehouseAndRetry(() => { void handleAnalyze(); });
+        return;
+      }
       messageApi.error("Analysis failed: " + (e?.message ?? String(e)));
     } finally {
       off();
@@ -356,8 +362,12 @@ export default function MigrationModal({ onClose }: Props) {
         );
       }
     } catch (e: any) {
-      messageApi.error("Snapshot failed: " + (e?.message ?? String(e)));
       setSnapshotting(false);
+      if (isNoActiveWarehouseError(e)) {
+        requestWarehouseAndRetry(() => { void handleProtectAndDeploy(); });
+        return;
+      }
+      messageApi.error("Snapshot failed: " + (e?.message ?? String(e)));
       return;
     }
     setSnapshotting(false);
@@ -386,6 +396,10 @@ export default function MigrationModal({ onClose }: Props) {
     try {
       await ExecuteMigration(selectedObjects as any, fallbackDB, 5, tableStrategy as any);
     } catch (e: any) {
+      if (isNoActiveWarehouseError(e)) {
+        requestWarehouseAndRetry(() => { void handleDeploy(); });
+        return;
+      }
       messageApi.error("Deploy error: " + (e?.message ?? String(e)));
     } finally {
       off();

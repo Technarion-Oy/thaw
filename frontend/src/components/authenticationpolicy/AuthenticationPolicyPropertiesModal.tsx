@@ -21,6 +21,7 @@ import {
 import { ParseSqlList, NormalizeSqlScalar, QuoteSqlText } from "../../../bindings/thaw/internal/app/ddlservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import type * as authenticationpolicy from "../../../bindings/thaw/internal/authenticationpolicy/models";
 import { MFAPolicyRow, PATPolicyRow, WorkloadIdentityPolicyRow, ClientPolicyRow, useReconciledSelection } from "./PolicyBagRows";
@@ -634,9 +635,7 @@ export default function AuthenticationPolicyPropertiesModal({ db, schema, name, 
             Users and the account this policy is attached to (from ACCOUNT_USAGE —
             requires governance privileges and may lag recent changes).
           </Text>
-          {refsError && (
-            <Alert type="warning" message="Could not load references" description={refsError} showIcon style={{ marginBottom: 8 }} />
-          )}
+          <SnowflakeErrorAlert error={refsError} type="warning" title="Could not load references" onRetry={() => void loadReferences()} style={{ marginBottom: 8 }} />
           <Button size="small" icon={<ReloadOutlined />} onClick={loadReferences} loading={refsLoading} style={{ marginBottom: 8 }}>
             {refs ? "Refresh references" : "Load references"}
           </Button>

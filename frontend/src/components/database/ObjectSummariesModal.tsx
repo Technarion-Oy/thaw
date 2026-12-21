@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState, useEffect, useMemo } from "react";
-import { Modal, Table, Typography, Space, Alert, Tag } from "antd";
+import { Modal, Table, Typography, Space, Tag } from "antd";
 import { DashboardOutlined, ReloadOutlined } from "@ant-design/icons";
 import { GetDatabaseTableSummary } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as table from "../../../bindings/thaw/internal/table/models";
 import type { SortOrder } from "antd/es/table/interface";
 import { KIND_VAR } from "../sidebar/objectIcons";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import type { SummaryFilters } from "./objectSummaryFilters";
 import { KIND_FILTERS, ROW_FILTERS, schemaFilters, applyFilters, registryKind, compareCounts } from "./objectSummaryFilters";
 
@@ -177,7 +178,7 @@ export default function ObjectSummariesModal({ db, onClose }: ObjectSummariesMod
       <Space direction="vertical" style={{ width: "100%" }} size={16}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Found {rows.length} tables &amp; views in {db}
+            {error ? `Tables & views in ${db}` : `Found ${rows.length} tables & views in ${db}`}
           </Text>
           <ReloadOutlined 
             style={{ cursor: "pointer", fontSize: 12, color: "var(--text-muted)" }} 
@@ -186,7 +187,7 @@ export default function ObjectSummariesModal({ db, onClose }: ObjectSummariesMod
           />
         </div>
 
-        {error && <Alert type="error" message={error} showIcon />}
+        <SnowflakeErrorAlert error={error} onRetry={fetchSummary} />
 
         <Table
           dataSource={rows}

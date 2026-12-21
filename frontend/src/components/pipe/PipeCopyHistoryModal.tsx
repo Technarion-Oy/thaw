@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
-  Modal, Spin, Space, Typography, Button, Alert, Select, Input, DatePicker,
+  Modal, Spin, Space, Typography, Button, Select, Input, DatePicker,
 } from "antd";
 import { HistoryOutlined, ReloadOutlined } from "@ant-design/icons";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import {
   useTable,
   type ColumnDef,
@@ -163,15 +164,12 @@ export default function PipeCopyHistoryModal({ db, schema, name, onClose }: Prop
         </Button>
       </Space>
 
-      {loadError && (
-        <Alert
-          type="error"
-          message="Failed to load copy history"
-          description={loadError}
-          showIcon
-          style={{ marginBottom: 12 }}
-        />
-      )}
+      <SnowflakeErrorAlert
+        error={loadError}
+        title="Failed to load copy history"
+        onRetry={() => void fetchHistory(startTime, status, fileName)}
+        style={{ marginBottom: 12 }}
+      />
 
       {loading && (
         <div style={{ textAlign: "center", padding: 32 }}>

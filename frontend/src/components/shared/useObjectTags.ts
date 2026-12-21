@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { GetObjectTagReferences, ListAccountTags } from "../../../bindings/thaw/internal/app/policyservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
+import { useSessionStore } from "../../store/sessionStore";
 import { quoteQualifiedIdent } from "./ObjectNameCaseControl";
 import { quoteTextLit } from "./sqlEscape";
 import type { EditableTag } from "./TagsRow";
@@ -132,6 +133,7 @@ export interface UseObjectTags {
 export function useObjectTags({ kind, db, schema, name, args = "", alter }: UseObjectTagsArgs): UseObjectTags {
   const [tags, setTags] = useState<EditableTag[]>([]);
   const [nameOptions, setNameOptions] = useState<TagNameOption[] | undefined>(undefined);
+  const activeWarehouse = useSessionStore((s) => s.warehouse);
 
   const reload = useCallback(async () => {
     try {
@@ -142,7 +144,7 @@ export function useObjectTags({ kind, db, schema, name, args = "", alter }: UseO
     }
   }, [kind, db, schema, name, args]);
 
-  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { reload(); }, [reload, activeWarehouse]);
 
   // The account tag catalog (SHOW TAGS IN ACCOUNT) backs the name dropdown; loaded
   // once and best-effort, so accounts without governance access just get a

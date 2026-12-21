@@ -79,7 +79,8 @@ var registeredEventSamples = map[string]any{
 	"querylog:cleared":      nil,
 
 	// Connection lifecycle events
-	"connection:changed": ConnectionChangedPayload{Connected: true},
+	"connection:changed":              ConnectionChangedPayload{Connected: true},
+	"session:no-warehouse-on-connect": nil,
 
 	// Multi-window detach / re-attach events
 	"window:reattach": WindowReattachPayload{HandoffID: "abc", Kind: "tab", Title: "SQL 1", TabID: "t1"},

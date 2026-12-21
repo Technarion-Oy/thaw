@@ -28,6 +28,9 @@ func GetCodebaseSemanticMap() string {
       ],
       "frontend_paths": [
         "frontend/bindings/",
+        "frontend/src/components/common/SnowflakeErrorAlert.tsx",
+        "frontend/src/components/common/WarehousePickerModal.tsx",
+        "frontend/src/components/common/errors.ts",
         "frontend/src/components/connection/ConnectModal.tsx",
         "frontend/src/components/help/UpdateNotification.tsx",
         "frontend/src/components/help/updateUtils.ts",
@@ -44,6 +47,7 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/store/connectionStore.ts",
         "frontend/src/store/deepLinkStore.ts",
         "frontend/src/store/logPrefsStore.ts",
+        "frontend/src/store/warehousePromptStore.ts",
         "frontend/src/utils/deepLink.ts",
         "frontend/src/utils/detachedHandoff.ts",
         "frontend/src/utils/wailsRuntime.ts",

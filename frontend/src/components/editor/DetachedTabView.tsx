@@ -32,6 +32,7 @@ import {
   SearchOutlined,
 } from "@ant-design/icons";
 import { DiffEditor } from "@monaco-editor/react";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import {
   DetachWindow,
   SetWindowTitleForWindow,
@@ -820,9 +821,12 @@ export default function DetachedTabView({
 
             {displayedResult ? (
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-                {error && (
-                  <Alert type="error" message={error} showIcon closable style={{ margin: "8px 12px 0", flexShrink: 0 }} />
-                )}
+                <SnowflakeErrorAlert
+                  error={error}
+                  onRetry={() => { void runQuery(); }}
+                  closable
+                  style={{ margin: "8px 12px 0", flexShrink: 0 }}
+                />
                 <div
                   style={{
                     display: "flex",
@@ -987,7 +991,7 @@ export default function DetachedTabView({
             ) : (
               <div style={{ padding: 12 }}>
                 {error ? (
-                  <Alert type="error" message={error} showIcon closable />
+                  <SnowflakeErrorAlert error={error} onRetry={() => { void runQuery(); }} closable />
                 ) : (
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Run a query (⌘↵) to see results here.

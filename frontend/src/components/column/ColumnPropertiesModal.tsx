@@ -5,6 +5,8 @@ import { useState, useEffect } from "react";
 import { App as AntApp, Modal, Spin, Button, Input, Space, Tag, Select, Checkbox } from "antd";
 import { EditOutlined, CheckOutlined, CloseOutlined, PlusOutlined } from "@ant-design/icons";
 import { ConfirmSwitch } from "../common/ConfirmSwitch";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
+import { isNoActiveWarehouseError } from "../common/errors";
 import DataTypeSelect from "../shared/DataTypeSelect";
 import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import SequenceDefaultPicker from "../shared/SequenceDefaultPicker";
@@ -103,6 +105,7 @@ export default function ColumnPropertiesModal({ db, schema, table, column, paren
   const [maskForce, setMaskForce] = useState(false);
   const [loading, setLoading] = useState(true);
   const [detailsError, setDetailsError] = useState(false);
+  const [detailsWarehouseErr, setDetailsWarehouseErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [qiic, setQiic] = useState(false);
 
@@ -124,12 +127,26 @@ export default function ColumnPropertiesModal({ db, schema, table, column, paren
   // means the tag accepts any value, so the value field stays free-text.
   const [tagAllowed, setTagAllowed] = useState<string[] | null>(null);
 
-  useEffect(() => {
-    GetQuotedIdentifiersIgnoreCase().then((v) => setQiic(v ?? false)).catch(() => {});
+  const loadDetails = () => {
+    setLoading(true);
+    setDetailsError(false);
+    setDetailsWarehouseErr(null);
     GetColumnDetails(db, schema, table, column)
       .then((d) => { setColDefault(d.default || ""); setMaskingPolicy(d.maskingPolicy || ""); })
-      .catch((e) => { setDetailsError(true); message.error(String(e)); })
+      .catch((e) => {
+        setDetailsError(true);
+        if (isNoActiveWarehouseError(e)) {
+          setDetailsWarehouseErr(String(e));
+        } else {
+          message.error(String(e));
+        }
+      })
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    GetQuotedIdentifiersIgnoreCase().then((v) => setQiic(v ?? false)).catch(() => {});
+    loadDetails();
     ListAccountMaskingPolicies().then((r) => setPolicies(parseObjectList(r))).catch(() => {});
     ListAccountSequences().then((r) => setSequences(parseObjectList(r))).catch(() => {});
     ListAccountTags().then((r) => setTagCatalog(parseObjectList(r))).catch(() => {});
@@ -376,11 +393,17 @@ export default function ColumnPropertiesModal({ db, schema, table, column, paren
         <div style={{ textAlign: "center", padding: "32px 0" }}><Spin /></div>
       ) : (
         <>
-        {detailsError && (
+        {detailsWarehouseErr ? (
+          <SnowflakeErrorAlert
+            error={detailsWarehouseErr}
+            onRetry={() => { loadDetails(); loadTags(); }}
+            style={{ marginBottom: 12 }}
+          />
+        ) : detailsError ? (
           <div style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 6, background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text-faint)", fontSize: 12 }}>
             Couldn't load the column's default and masking policy. Editing those is disabled to avoid overwriting values that didn't load.
           </div>
-        )}
+        ) : null}
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
           <tbody>
             {/* Name */}

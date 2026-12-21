@@ -359,6 +359,11 @@ export const QuerylogState = "querylog:state";
 export const QuerylogUpdate = "querylog:update";
 
 /**
+ * Name of the custom event "session:no-warehouse-on-connect".
+ */
+export const SessionNoWarehouseOnConnect = "session:no-warehouse-on-connect";
+
+/**
  * Name of the custom event "snowpark:install-output".
  */
 export const SnowparkInstallOutput = "snowpark:install-output";

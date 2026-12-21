@@ -94,6 +94,7 @@ export default function Toolbar({
   const databases = useSessionStore((s) => s.databases);
   const schemas = useSessionStore((s) => s.schemas);
   const loadingContext = useSessionStore((s) => s.loadingContext);
+  const contextLoaded = useSessionStore((s) => s.contextLoaded);
   const loadingRoles = useSessionStore((s) => s.loadingRoles);
   const loadingWarehouses = useSessionStore((s) => s.loadingWarehouses);
   const loadingDatabases = useSessionStore((s) => s.loadingDatabases);
@@ -110,6 +111,7 @@ export default function Toolbar({
   const switchWarehouse = useSessionStore((s) => s.switchWarehouse);
   const switchDatabase = useSessionStore((s) => s.switchDatabase);
   const switchSchema = useSessionStore((s) => s.switchSchema);
+  const noActiveWarehouse = isConnected && contextLoaded && !loadingContext && !warehouse;
 
   return (
     <div className="thaw-tb">
@@ -237,12 +239,21 @@ export default function Toolbar({
                 dropdownStyle={{ minWidth: 200 }}
               />
             </Tooltip>
-            <Tooltip title={warehouse ? `Warehouse: ${warehouse}` : "Active warehouse"}>
+            <Tooltip
+              title={
+                warehouse
+                  ? `Warehouse: ${warehouse}`
+                  : noActiveWarehouse
+                  ? "No active warehouse selected — pick a warehouse to run queries, reports, and metadata lookups"
+                  : "Active warehouse"
+              }
+            >
               <Select
                 size="small"
                 className="thaw-tb-select"
+                status={noActiveWarehouse ? "warning" : undefined}
                 value={warehouse || undefined}
-                placeholder={loadingContext ? "\u2026" : "Warehouse"}
+                placeholder={loadingContext ? "\u2026" : noActiveWarehouse ? "No warehouse" : "Warehouse"}
                 loading={loadingWarehouses || switchingWarehouse}
                 showSearch
                 optionFilterProp="label"

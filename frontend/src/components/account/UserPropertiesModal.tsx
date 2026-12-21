@@ -28,6 +28,8 @@ import {
 import { ListWarehouses, ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
+import { isNoActiveWarehouseError } from "../common/errors";
 import TagsRow, { type EditableTag } from "../shared/TagsRow";
 import KeyPairAuthModal, { type KeySlot, SLOT_PROPERTY } from "./KeyPairAuthModal";
 import {
@@ -498,14 +500,18 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
   const [userTags, setUserTags]         = useState<EditableTag[]>([]);
   const [policyRefs, setPolicyRefs]     = useState<PolicyRef[]>([]);
 
+  const [govWarehouseErr, setGovWarehouseErr] = useState<string | null>(null);
+
   // Reload the tags currently applied to the user (removable chips). Best-effort:
   // account-level TAG_REFERENCES needs a current database, so this may return
   // nothing — SET/UNSET still work regardless.
   const reloadTags = useCallback(async () => {
     try {
       setUserTags(userTagsToEditable(await GetUserTagReferences(name)));
-    } catch {
+      setGovWarehouseErr(null);
+    } catch (e) {
       setUserTags([]);
+      if (isNoActiveWarehouseError(e)) setGovWarehouseErr(String(e));
     }
   }, [name]);
 
@@ -514,8 +520,10 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
   const reloadPolicies = useCallback(async () => {
     try {
       setPolicyRefs(parsePolicyReferences(await GetUserPolicyReferences(name)));
-    } catch {
+      setGovWarehouseErr(null);
+    } catch (e) {
       setPolicyRefs([]);
+      if (isNoActiveWarehouseError(e)) setGovWarehouseErr(String(e));
     }
   }, [name]);
 
@@ -719,7 +727,17 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
               stacking them full-width wasted horizontal space. Each column
               collapses out when a search filters it away. */}
           {(showPolicies || showTags) && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+            <>
+              <SnowflakeErrorAlert
+                error={govWarehouseErr}
+                onRetry={() => {
+                  setGovWarehouseErr(null);
+                  void reloadPolicies();
+                  void reloadTags();
+                }}
+                style={{ marginTop: 12, marginBottom: 4 }}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
               {showPolicies && (
                 <div>
                   <div style={SECTION_HEAD}><Space size={6}><SafetyOutlined />Access policies</Space></div>
@@ -753,7 +771,8 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
                   </tbody></table>
                 </div>
               )}
-            </div>
+              </div>
+            </>
           )}
 
           <div style={SECTION_HEAD}><Space size={6}><ApiOutlined />Delegated authorization</Space></div>
