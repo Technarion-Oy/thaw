@@ -60,14 +60,20 @@ export default function SnowflakeErrorAlert({
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [resolvedWarehouse, setResolvedWarehouse] = useState<string | null>(null);
 
   // Track the warehouse that was active when this no-warehouse error appeared
-  // so that picking a warehouse via the toolbar also triggers automatic retry.
+  // so picking a warehouse via the toolbar either auto-retries (read-only
+  // views) or updates the banner instead of still claiming no warehouse is set.
   const prevWarehouseRef = useRef(sessionWarehouse);
   const onRetryRef = useRef(onRetry);
   useEffect(() => {
     onRetryRef.current = onRetry;
   });
+
+  useEffect(() => {
+    setResolvedWarehouse(null);
+  }, [error]);
 
   useEffect(() => {
     if (isNoWarehouse) {
@@ -84,15 +90,12 @@ export default function SnowflakeErrorAlert({
   useEffect(() => {
     const prev = prevWarehouseRef.current;
     prevWarehouseRef.current = sessionWarehouse;
-    if (
-      autoRetryOnWarehouseChange &&
-      isNoWarehouse &&
-      !applying &&
-      sessionWarehouse &&
-      sessionWarehouse !== prev &&
-      onRetryRef.current
-    ) {
-      onRetryRef.current();
+    if (isNoWarehouse && !applying && sessionWarehouse && sessionWarehouse !== prev) {
+      if (autoRetryOnWarehouseChange && onRetryRef.current) {
+        onRetryRef.current();
+      } else {
+        setResolvedWarehouse(sessionWarehouse);
+      }
     }
   }, [sessionWarehouse, autoRetryOnWarehouseChange, isNoWarehouse, applying]);
 
@@ -105,6 +108,26 @@ export default function SnowflakeErrorAlert({
         showIcon
         message={title ?? error}
         description={title ? error : undefined}
+        closable={closable}
+        onClose={onClose}
+        style={style}
+      />
+    );
+  }
+
+  if (resolvedWarehouse) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message={`Warehouse ${resolvedWarehouse} is now active`}
+        action={
+          onRetry ? (
+            <Button size="small" type="primary" onClick={() => onRetryRef.current?.()}>
+              Retry
+            </Button>
+          ) : undefined
+        }
         closable={closable}
         onClose={onClose}
         style={style}

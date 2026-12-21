@@ -22,6 +22,7 @@ export default function WarehousePickerModal() {
   const onSelected = useWarehousePromptStore((s) => s.onSelected);
   const close = useWarehousePromptStore((s) => s.close);
 
+  const activeWarehouse = useSessionStore((s) => s.warehouse);
   const warehouses = useSessionStore((s) => s.warehouses);
   const loadingWarehouses = useSessionStore((s) => s.loadingWarehouses);
   const loadWarehouses = useSessionStore((s) => s.loadWarehouses);
@@ -34,6 +35,14 @@ export default function WarehousePickerModal() {
   useEffect(() => {
     void loadWarehouses(true);
   }, [loadWarehouses]);
+
+  // If a connect-time prompt is open and a warehouse becomes active (e.g.
+  // picked in the toolbar or resolved by initial session context), close it.
+  useEffect(() => {
+    if (reason === "connect" && activeWarehouse && !applying) {
+      close();
+    }
+  }, [reason, activeWarehouse, applying, close]);
 
   // Pre-select when exactly one warehouse is accessible so single-warehouse
   // accounts can confirm in one click or Enter.

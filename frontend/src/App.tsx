@@ -137,7 +137,9 @@ export default function App() {
       // cache and refreshes MCP session status across all open windows.
       invalidateModelsCache();
       useSessionStore.getState().reset();
-      useWarehousePromptStore.getState().close();
+      if (!payload?.connected || payload?.params?.warehouse) {
+        useWarehousePromptStore.getState().close();
+      }
       window.dispatchEvent(new Event("thaw:mcp-changed"));
       if (payload?.connected) {
         if (payload.params) {

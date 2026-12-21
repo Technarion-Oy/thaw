@@ -20,6 +20,11 @@ export interface TabSessionContext {
   schema: string;
 }
 
+// Monotonic sequence bumped on every context fetch, explicit switch, or reset
+// so an in-flight loadContext started before switchWarehouse/reset can never
+// overwrite newer state with a stale empty warehouse.
+let contextSeq = 0;
+
 interface SessionState {
   role: string;
   warehouse: string;
@@ -84,9 +89,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   tabContexts: {},
 
   loadContext: async (tabId: string) => {
+    const seq = ++contextSeq;
     set({ loadingContext: true });
     try {
       const ctx = await GetSessionContext(tabId);
+      if (seq !== contextSeq) return;
       const tabCtx: TabSessionContext = {
         role: ctx.role ?? "",
         warehouse: ctx.warehouse ?? "",
@@ -110,7 +117,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     } catch {
       // silently ignore — might not be connected yet
     } finally {
-      set({ loadingContext: false });
+      if (seq === contextSeq) {
+        set({ loadingContext: false });
+      }
     }
   },
 
@@ -185,9 +194,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   switchRole: async (role) => {
     const tabId = useQueryStore.getState().activeTabId;
+    ++contextSeq;
     set({ switchingRole: true, error: null });
     try {
       await UseRole(tabId, role);
+      ++contextSeq;
       set((s) => ({
         role,
         tabContexts: { ...s.tabContexts, [tabId]: { ...(s.tabContexts[tabId] ?? { role: "", warehouse: "", database: "", schema: "" }), role } },
@@ -201,12 +212,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   switchWarehouse: async (warehouse) => {
     const tabId = useQueryStore.getState().activeTabId;
+    ++contextSeq;
     set({ switchingWarehouse: true, error: null });
     try {
       await UseWarehouse(tabId, warehouse);
+      ++contextSeq;
       set((s) => ({
         warehouse,
         contextLoaded: true,
+        loadingContext: false,
         // Update only the active tab's cached context here — other tabs fetch
         // authoritative server state via loadContext when activated, avoiding
         // showing a warehouse on a tab whose isolated session doesn't have it.
@@ -233,9 +247,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   switchDatabase: async (database) => {
     const tabId = useQueryStore.getState().activeTabId;
+    ++contextSeq;
     set({ switchingDatabase: true, error: null });
     try {
       await UseDatabase(tabId, database);
+      ++contextSeq;
       set((s) => ({
         database,
         schemas: [],
@@ -252,9 +268,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   switchSchema: async (schema) => {
     const tabId = useQueryStore.getState().activeTabId;
+    ++contextSeq;
     set({ switchingSchema: true, error: null });
     try {
       await UseSchema(tabId, schema);
+      ++contextSeq;
       set((s) => ({
         schema,
         tabContexts: { ...s.tabContexts, [tabId]: { ...(s.tabContexts[tabId] ?? { role: "", warehouse: "", database: "", schema: "" }), schema } },
@@ -266,7 +284,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  reset: () =>
+  reset: () => {
+    ++contextSeq;
     set({
       role: "",
       warehouse: "",
@@ -277,10 +296,12 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       databases: [],
       schemas: [],
       schemasForDatabase: "",
+      loadingContext: false,
       contextLoaded: false,
       error: null,
       tabContexts: {},
-    }),
+    });
+  },
 
   clearError: () => set({ error: null }),
 }));

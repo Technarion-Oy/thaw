@@ -460,13 +460,19 @@ func (c *Client) isViewInSchema(ctx context.Context, db, schema, name string) (b
 		EscapeStringLit(strings.ToUpper(schema)),
 		EscapeStringLit(strings.ToUpper(name)),
 	)
-	row := c.queryRowCtx(ctx, q)
-	var typ string
-	if err := row.Scan(&typ); err != nil {
-		mapped := c.mapQueryError(err)
-		if IsNoActiveWarehouseError(mapped) {
-			return false, mapped
+	rows, err := c.queryCtx(ctx, q)
+	if err != nil {
+		if IsNoActiveWarehouseError(err) {
+			return false, err
 		}
+		return false, nil
+	}
+	defer rows.Close() //nolint:errcheck
+	if !rows.Next() {
+		return false, nil
+	}
+	var typ string
+	if err := rows.Scan(&typ); err != nil {
 		return false, nil
 	}
 	return strings.ToUpper(typ) == "VIEW", nil
