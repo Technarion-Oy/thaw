@@ -116,6 +116,8 @@ import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useTagManagementStore } from "../../store/tagManagementStore";
 import { useContainerServicesStore } from "../../store/containerServicesStore";
 import { useDeepLinkStore } from "../../store/deepLinkStore";
+import { requestWarehouseAndRetry } from "../../store/warehousePromptStore";
+import { isNoActiveWarehouseError } from "../common/errors";
 import { buildObjectDeepLink } from "../../utils/deepLink";
 import AccountPanel from "../account/AccountPanel";
 import CallProcedureModal from "../procedure/CallProcedureModal";
@@ -3404,10 +3406,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
     openDdlExport([db]);
   };
 
-  const generateERDiagram = async () => {
-    if (!ctxMenu) return;
-    const db = ctxMenu.nodeKey.slice("db:".length);
-    setCtxMenu(null);
+  const loadERDiagram = async (db: string) => {
     const hide = message.loading(`Loading ER diagram for ${db}…`, 0);
     try {
       const data = await GetERDiagramData(db);
@@ -3415,8 +3414,19 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
       setErModal({ database: db, data });
     } catch (e) {
       hide();
+      if (isNoActiveWarehouseError(e)) {
+        requestWarehouseAndRetry(() => { void loadERDiagram(db); });
+        return;
+      }
       message.error(String(e));
     }
+  };
+
+  const generateERDiagram = async () => {
+    if (!ctxMenu) return;
+    const db = ctxMenu.nodeKey.slice("db:".length);
+    setCtxMenu(null);
+    await loadERDiagram(db);
   };
 
   const deleteObject = () => {

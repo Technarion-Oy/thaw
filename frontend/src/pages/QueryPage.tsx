@@ -33,6 +33,7 @@ import { DiffEditor } from "@monaco-editor/react";
 import { ensureMonacoSetup } from "../components/editor/monacoSetup";
 import { patchMonacoClipboard } from "../utils/monacoClipboard";
 import { useThemeStore } from "../store/themeStore";
+import SnowflakeErrorAlert from "../components/common/SnowflakeErrorAlert";
 import ResultGrid, { type ResultGridHandle } from "../components/results/ResultGrid";
 import GridSearch from "../components/results/GridSearch";
 import StatusBar from "../components/results/StatusBar";
@@ -271,6 +272,9 @@ export default function QueryPage() {
   const { disconnect, isConnected, connectionVersion } = useConnectionStore();
   // Pending query stored when the user runs SQL while disconnected.
   const pendingQueryRef = useRef<string | null>(null);
+  // Exact SQL string that last failed per tab so "Use & Retry" on a 000606
+  // banner replays that query instead of whatever is currently in the editor.
+  const lastFailedSqlRef = useRef<Map<string, string>>(new Map());
   // Tracks previous connection state/version to detect both connect transitions
   // and direct profile switches (where isConnected remains true).
   const prevConnectedRef = useRef(isConnected);
@@ -606,6 +610,7 @@ export default function QueryPage() {
         queryID: rawRes?.queryID,
         truncated: rawRes?.truncated,
       };
+      lastFailedSqlRef.current.delete(runTabId);
       setResult(res);
       const newId = crypto.randomUUID();
       updateTabHistory(runTabId, (prev) => {
@@ -623,6 +628,7 @@ export default function QueryPage() {
       if (!cancelRequestedRef.current) {
         const tabStillOpen = useQueryStore.getState().tabs.some((t) => t.id === runTabId);
         if (tabStillOpen) {
+          lastFailedSqlRef.current.set(runTabId, query);
           setError(String(e));
           updateTabHistoryId(runTabId, null); // hide the grid; let the user re-select from history
         }
@@ -1936,15 +1942,20 @@ export default function QueryPage() {
             {displayedResult ? (
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                 {/* Error banner spans full width above both panels */}
-                {error && (
-                  <Alert
-                    type="error"
-                    message={error}
-                    showIcon
-                    closable
-                    style={{ margin: "8px 12px 0", flexShrink: 0 }}
-                  />
-                )}
+                <SnowflakeErrorAlert
+                  key={activeTabId}
+                  error={error}
+                  onRetry={
+                    lastFailedSqlRef.current.get(activeTabId)
+                      ? () => {
+                          const failedSql = lastFailedSqlRef.current.get(activeTabId);
+                          if (failedSql) void runQuery(failedSql);
+                        }
+                      : undefined
+                  }
+                  closable
+                  style={{ margin: "8px 12px 0", flexShrink: 0 }}
+                />
                 {/* Status bar — two rows when compare is active, one row otherwise */}
                 <div style={{ display: "flex", flexDirection: "column", background: "var(--bg-raised)", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
                   {/* ── Row 1: primary controls ──────────────────────────── */}
@@ -2155,15 +2166,20 @@ export default function QueryPage() {
             ) : (
               <>
                 {/* Error with no active result shown — offer the history picker */}
-                {error && (
-                  <Alert
-                    type="error"
-                    message={error}
-                    showIcon
-                    closable
-                    style={{ margin: 12 }}
-                  />
-                )}
+                <SnowflakeErrorAlert
+                  key={activeTabId}
+                  error={error}
+                  onRetry={
+                    lastFailedSqlRef.current.get(activeTabId)
+                      ? () => {
+                          const failedSql = lastFailedSqlRef.current.get(activeTabId);
+                          if (failedSql) void runQuery(failedSql);
+                        }
+                      : undefined
+                  }
+                  closable
+                  style={{ margin: 12 }}
+                />
                 {resultHistory.length > 0 && !isRunning && (
                   <div style={{ padding: "4px 12px 8px", display: "flex", alignItems: "center", gap: 8 }}>
                     <Text style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap" }}>Previous results:</Text>

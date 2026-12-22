@@ -171,11 +171,13 @@ type QueryResult struct {
 //     this connector's Connect() called and therefore inherit the new state.
 type sessionConnector struct {
 	base driver.Connector // sf.NewConnector returns driver.Connector in v2
-	mu   sync.RWMutex
-	role string
-	wh   string
-	db   string // active database
-	sc   string // active schema
+	mu                sync.RWMutex
+	role              string
+	wh                string
+	whChecked         bool // true once CURRENT_WAREHOUSE() or UseWarehouse has been observed
+	initialFromConfig bool // true during NewClient's first handshake (sf.Config already carries initial role/wh/db/sc)
+	db                string // active database
+	sc                string // active schema
 
 	// loginGate serializes the underlying login handshake for authenticators
 	// that reuse a cached, sequentially-rotated credential — currently only
@@ -326,8 +328,17 @@ func (sc *sessionConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		return nil, err
 	}
 	sc.mu.RLock()
-	role, wh, db, schema := sc.role, sc.wh, sc.db, sc.sc
+	role, wh, db, schema, skipInitial := sc.role, sc.wh, sc.db, sc.sc, sc.initialFromConfig
 	sc.mu.RUnlock()
+
+	// On NewClient's very first login handshake, sf.Config already passed the
+	// user's profile role/warehouse/database/schema to Snowflake (with normal
+	// unquoted case folding). Skip redundant QuoteIdent USE statements until
+	// NewClient captures the canonical server-normalized identifiers from
+	// CURRENT_ROLE()/CURRENT_WAREHOUSE().
+	if skipInitial {
+		return conn, nil
+	}
 
 	// Helper for escaping identifiers
 
@@ -471,6 +482,7 @@ func connExec(conn driver.Conn, query string) {
 type Client struct {
 	db        *sql.DB
 	connector *sessionConnector
+	maxIdle   atomic.Int32
 
 	objectCacheMu sync.RWMutex
 	objectCache   map[string]objectCacheEntry
@@ -496,20 +508,87 @@ type Client struct {
 // These replace direct c.db.QueryContext / ExecContext / QueryRowContext calls
 // so that every SQL round-trip fires the OnQuery hook.
 
-// queryCtx wraps c.db.QueryContext with the OnQuery hook.
+// mapQueryError normalizes recognized Snowflake driver errors (e.g. 000606 →
+// ErrNoActiveWarehouse) and keeps the connector's cached warehouse in sync when
+// Snowflake reports that no warehouse is active. On a pinned connection (e.g.
+// ExecuteOnConn or a multi-statement script that ran USE ROLE to a role without
+// warehouse USAGE), this conservatively clears the connector-wide cached
+// warehouse; the subsequent GetSessionContext / isContextChangingQuery refresh
+// heals it.
+func (c *Client) mapQueryError(err error) error {
+	if err == nil {
+		return nil
+	}
+	mapped := MapSnowflakeError(err)
+	if errors.Is(mapped, ErrNoActiveWarehouse) && c != nil && c.connector != nil {
+		c.connector.mu.Lock()
+		c.connector.wh = ""
+		c.connector.whChecked = true
+		c.connector.mu.Unlock()
+	}
+	return mapped
+}
+
+// flushIdleConns drops idle connections so future queries open fresh
+// connections carrying updated connector session state. Single-connection MFA
+// pools are never flushed because USE already ran on the lone connection and
+// dropping it would force an unnecessary MFA re-login.
+func (c *Client) flushIdleConns() {
+	if c == nil || c.db == nil {
+		return
+	}
+	if c.connector != nil && c.connector.loginGate != nil {
+		return
+	}
+	idle := int(c.maxIdle.Load())
+	if idle <= 0 {
+		idle = DefaultMaxIdleConns
+	}
+	c.db.SetMaxIdleConns(0)
+	c.db.SetMaxIdleConns(idle)
+}
+
+// reapplyCachedWarehouse flushes stale idle connections and re-applies the
+// connector's cached warehouse when a query landed on a pre-UseWarehouse pooled
+// connection that returned to the pool after UseWarehouse ran. Returns true
+// when the warehouse is still valid and the caller should retry once.
+func (c *Client) reapplyCachedWarehouse(ctx context.Context, warehouse string) bool {
+	if c == nil || c.db == nil || warehouse == "" {
+		return false
+	}
+	c.flushIdleConns()
+	_, err := c.db.ExecContext(ctx, fmt.Sprintf(`USE WAREHOUSE %s`, QuoteIdent(warehouse)))
+	return err == nil
+}
+
+// queryCtx wraps c.db.QueryContext with the OnQuery hook, stale-connection
+// warehouse recovery, and Snowflake error normalization.
 func (c *Client) queryCtx(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	start := time.Now()
 	rows, err := c.db.QueryContext(ctx, query, args...)
+	if err != nil && IsNoActiveWarehouseError(err) {
+		if expectedWH := c.GetCachedSessionContext().Warehouse; expectedWH != "" && c.reapplyCachedWarehouse(ctx, expectedWH) {
+			rows, err = c.db.QueryContext(ctx, query, args...)
+		}
+	}
+	err = c.mapQueryError(err)
 	if c.OnQuery != nil {
 		c.OnQuery(ctx, query, "", err, time.Since(start))
 	}
 	return rows, err
 }
 
-// execCtx wraps c.db.ExecContext with the OnQuery hook.
+// execCtx wraps c.db.ExecContext with the OnQuery hook, stale-connection
+// warehouse recovery, and Snowflake error normalization.
 func (c *Client) execCtx(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	start := time.Now()
 	result, err := c.db.ExecContext(ctx, query, args...)
+	if err != nil && IsNoActiveWarehouseError(err) {
+		if expectedWH := c.GetCachedSessionContext().Warehouse; expectedWH != "" && c.reapplyCachedWarehouse(ctx, expectedWH) {
+			result, err = c.db.ExecContext(ctx, query, args...)
+		}
+	}
+	err = c.mapQueryError(err)
 	if c.OnQuery != nil {
 		c.OnQuery(ctx, query, "", err, time.Since(start))
 	}
@@ -692,11 +771,12 @@ func NewClient(ctx context.Context, p ConnectParams, opts ...ClientOption) (*Cli
 	// Build the connector directly from the config (avoids the DSN round-trip
 	// and gives us a driver.Connector we can wrap).
 	sc := &sessionConnector{
-		base: sf.NewConnector(&sf.SnowflakeDriver{}, *cfg),
-		role: strings.TrimSpace(p.Role),
-		wh:   strings.TrimSpace(p.Warehouse),
-		db:   strings.TrimSpace(p.Database), // initialize from profile so Connect() applies it
-		sc:   strings.TrimSpace(p.Schema),   // on connections created after pool recycles
+		base:              sf.NewConnector(&sf.SnowflakeDriver{}, *cfg),
+		role:              strings.TrimSpace(p.Role),
+		wh:                strings.TrimSpace(p.Warehouse),
+		initialFromConfig: true,
+		db:                strings.TrimSpace(p.Database), // initialize from profile so Connect() applies it
+		sc:                strings.TrimSpace(p.Schema),   // on connections created after pool recycles
 	}
 	// Serialize the login handshake — and clamp the pool (see SetMaxOpenConns
 	// below and SetPoolLimits) — for any authenticator that reuses a single-use
@@ -751,16 +831,27 @@ func NewClient(ctx context.Context, p ConnectParams, opts ...ClientOption) (*Cli
 		return nil, err
 	}
 
-	// Capture the role the server actually assigned (may differ from p.Role if
-	// the user left it blank or Snowflake normalised it).
-	var serverRole string
-	if err2 := db.QueryRowContext(ctx, "SELECT CURRENT_ROLE()").Scan(&serverRole); err2 == nil {
+	// Capture the role and warehouse the server actually assigned (may differ
+	// from p.Role / p.Warehouse if left blank or normalized by Snowflake).
+	var serverRole, serverWH sql.NullString
+	if err2 := db.QueryRowContext(ctx, "SELECT CURRENT_ROLE(), CURRENT_WAREHOUSE()").Scan(&serverRole, &serverWH); err2 == nil {
 		sc.mu.Lock()
-		sc.role = strings.TrimSpace(serverRole)
+		if serverRole.Valid {
+			sc.role = strings.TrimSpace(serverRole.String)
+		}
+		sc.wh = strings.TrimSpace(serverWH.String)
+		sc.whChecked = true
+		sc.initialFromConfig = false
+		sc.mu.Unlock()
+	} else {
+		sc.mu.Lock()
+		sc.initialFromConfig = false
 		sc.mu.Unlock()
 	}
 
-	return &Client{db: db, connector: sc, objectCache: make(map[string]objectCacheEntry)}, nil
+	client := &Client{db: db, connector: sc, objectCache: make(map[string]objectCacheEntry)}
+	client.maxIdle.Store(int32(maxIdle))
+	return client, nil
 }
 
 // IsAlive checks that the underlying connection is still usable.
@@ -791,6 +882,7 @@ const MFAMaxOpenConns = 1
 // so a bulk burst doesn't trigger a flood of single-use-credential logins.
 func (c *Client) SetPoolLimits(maxOpen, maxIdle int) {
 	maxOpen, maxIdle = clampPoolForLoginGate(c.connector != nil && c.connector.loginGate != nil, maxOpen, maxIdle)
+	c.maxIdle.Store(int32(maxIdle))
 	c.db.SetMaxOpenConns(maxOpen)
 	c.db.SetMaxIdleConns(maxIdle)
 }
@@ -859,6 +951,9 @@ func (c *Client) GetCurrentUserCached(ctx context.Context) (string, error) {
 // in-memory cache without making a Snowflake RPC. Useful when the caller needs
 // the context but cannot tolerate network latency (e.g. under a mutex).
 func (c *Client) GetCachedSessionContext() SessionContext {
+	if c == nil || c.connector == nil {
+		return SessionContext{}
+	}
 	c.connector.mu.RLock()
 	ctx := SessionContext{
 		Role:      c.connector.role,
@@ -868,6 +963,19 @@ func (c *Client) GetCachedSessionContext() SessionContext {
 	}
 	c.connector.mu.RUnlock()
 	return ctx
+}
+
+// HasCheckedEmptyWarehouse reports whether this client's active warehouse was
+// queried from Snowflake (or updated via UseWarehouse) and confirmed to be
+// empty. Returns false on uninitialized/stub clients or when the server check
+// did not complete.
+func (c *Client) HasCheckedEmptyWarehouse() bool {
+	if c == nil || c.connector == nil {
+		return false
+	}
+	c.connector.mu.RLock()
+	defer c.connector.mu.RUnlock()
+	return c.connector.whChecked && c.connector.wh == ""
 }
 
 // Close terminates the connection pool.
@@ -900,9 +1008,8 @@ func (c *Client) refreshConnectorState(role, wh, db, sc string) {
 	if role != "" {
 		c.connector.role = role
 	}
-	if wh != "" {
-		c.connector.wh = wh
-	}
+	c.connector.wh = wh
+	c.connector.whChecked = true
 	if db != "" {
 		c.connector.db = db
 	}
@@ -914,8 +1021,7 @@ func (c *Client) refreshConnectorState(role, wh, db, sc string) {
 	if flushNeeded {
 		// Flush idle connections so they are re-created (and go through
 		// Connect()) with the new state.
-		c.db.SetMaxIdleConns(0)
-		c.db.SetMaxIdleConns(2)
+		c.flushIdleConns()
 	}
 }
 
@@ -1034,8 +1140,16 @@ func (c *Client) Execute(ctx context.Context, query string, onProgress ...func(i
 
 		start := time.Now()
 		result, err := queryOnConn(stmtCtx, conn, stmt)
+		if err != nil && i == 0 && IsNoActiveWarehouseError(err) {
+			if expectedWH := c.GetCachedSessionContext().Warehouse; expectedWH != "" {
+				if _, uerr := conn.ExecContext(execCtx, fmt.Sprintf(`USE WAREHOUSE %s`, QuoteIdent(expectedWH))); uerr == nil {
+					result, err = queryOnConn(stmtCtx, conn, stmt)
+				}
+			}
+		}
 		dur := time.Since(start)
 		if err != nil {
+			err = c.mapQueryError(err)
 			if c.OnQuery != nil {
 				c.OnQuery(ctx, stmt, "", err, dur)
 			}
@@ -1076,13 +1190,13 @@ func ctxErrOrErr(ctx context.Context, err error) error {
 func queryOnConn(ctx context.Context, conn *sql.Conn, query string) (*QueryResult, error) {
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
-		return nil, ctxErrOrErr(ctx, err)
+		return nil, MapSnowflakeError(ctxErrOrErr(ctx, err))
 	}
 
 	cols, err := rows.Columns()
 	if err != nil {
 		rows.Close() //nolint:errcheck
-		return nil, ctxErrOrErr(ctx, err)
+		return nil, MapSnowflakeError(ctxErrOrErr(ctx, err))
 	}
 	result := &QueryResult{Columns: cols, Rows: [][]interface{}{}}
 	for rows.Next() {
@@ -1093,7 +1207,7 @@ func queryOnConn(ctx context.Context, conn *sql.Conn, query string) (*QueryResul
 		}
 		if err := rows.Scan(ptrs...); err != nil {
 			rows.Close() //nolint:errcheck
-			return nil, ctxErrOrErr(ctx, err)
+			return nil, MapSnowflakeError(ctxErrOrErr(ctx, err))
 		}
 		result.Rows = append(result.Rows, vals)
 		if len(result.Rows) >= maxQueryRows {
@@ -1115,7 +1229,7 @@ func queryOnConn(ctx context.Context, conn *sql.Conn, query string) (*QueryResul
 		return result, nil
 	}
 	rows.Close() //nolint:errcheck
-	return result, rows.Err()
+	return result, MapSnowflakeError(rows.Err())
 }
 
 // QuerySingle executes a single SQL statement without multi-statement mode and
@@ -1130,8 +1244,16 @@ func (c *Client) QuerySingle(ctx context.Context, query string) (*QueryResult, e
 
 	start := time.Now()
 	result, err := queryOnConn(ctx, conn, query)
+	if err != nil && IsNoActiveWarehouseError(err) {
+		if expectedWH := c.GetCachedSessionContext().Warehouse; expectedWH != "" {
+			if _, uerr := conn.ExecContext(ctx, fmt.Sprintf(`USE WAREHOUSE %s`, QuoteIdent(expectedWH))); uerr == nil {
+				result, err = queryOnConn(ctx, conn, query)
+			}
+		}
+	}
 	dur := time.Since(start)
 	if err != nil {
+		err = c.mapQueryError(err)
 		if c.OnQuery != nil {
 			c.OnQuery(ctx, query, "", err, dur)
 		}
@@ -1251,7 +1373,7 @@ func (c *Client) GetSessionContext(ctx context.Context) (SessionContext, error) 
 		return SessionContext{}, err
 	}
 	defer func() { _ = conn.Close() }()
-	return c.GetSessionContextOnConn(ctx, conn)
+	return c.getSessionContextOnConn(ctx, conn, true)
 }
 
 // GetSessionContextOnConn is the same as GetSessionContext but runs on a pinned connection.
@@ -1261,6 +1383,10 @@ func (c *Client) GetSessionContext(ctx context.Context) (SessionContext, error) 
 // the query fires after every QuerySingle/ExecuteOnConn call — logging it
 // would add significant noise to the query log without useful signal.
 func (c *Client) GetSessionContextOnConn(ctx context.Context, conn *sql.Conn) (SessionContext, error) {
+	return c.getSessionContextOnConn(ctx, conn, false)
+}
+
+func (c *Client) getSessionContextOnConn(ctx context.Context, conn *sql.Conn, healStaleWH bool) (SessionContext, error) {
 	// Ensure sync query is NOT async even if the parent context is.
 	syncCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1285,6 +1411,17 @@ func (c *Client) GetSessionContextOnConn(ctx context.Context, conn *sql.Conn) (S
 		Database:  database.String,
 		Schema:    schema.String,
 	}
+	// When GetSessionContext borrows a pooled connection that was in-flight
+	// before UseWarehouse ran, that connection still reports an empty
+	// CURRENT_WAREHOUSE(). Heal it in place instead of overwriting the
+	// connector's chosen warehouse back to "".
+	if healStaleWH && sc.Warehouse == "" {
+		if expectedWH := c.GetCachedSessionContext().Warehouse; expectedWH != "" {
+			if _, err := conn.ExecContext(syncCtx, fmt.Sprintf(`USE WAREHOUSE %s`, QuoteIdent(expectedWH))); err == nil {
+				sc.Warehouse = expectedWH
+			}
+		}
+	}
 	c.refreshConnectorState(sc.Role, sc.Warehouse, sc.Database, sc.Schema)
 	return sc, nil
 }
@@ -1307,6 +1444,7 @@ func (c *Client) ExecuteOnConn(ctx context.Context, conn *sql.Conn, query string
 		result, err := queryOnConn(ctx, conn, stmt)
 		dur := time.Since(start)
 		if err != nil {
+			err = c.mapQueryError(err)
 			if c.OnQuery != nil {
 				c.OnQuery(ctx, stmt, "", err, dur)
 			}
@@ -2611,8 +2749,7 @@ func (c *Client) UseRole(ctx context.Context, role string) error {
 	c.connector.mu.Unlock()
 	// Flush idle connections so the next query gets a fresh connection that
 	// goes through sessionConnector.Connect and inherits the new role.
-	c.db.SetMaxIdleConns(0)
-	c.db.SetMaxIdleConns(8)
+	c.flushIdleConns()
 	return nil
 }
 
@@ -2623,11 +2760,11 @@ func (c *Client) UseWarehouse(ctx context.Context, warehouse string) error {
 	}
 	c.connector.mu.Lock()
 	c.connector.wh = warehouse
+	c.connector.whChecked = true
 	c.connector.mu.Unlock()
 	// Flush idle connections so the next query gets a fresh connection that
 	// goes through sessionConnector.Connect and inherits the new warehouse.
-	c.db.SetMaxIdleConns(0)
-	c.db.SetMaxIdleConns(8)
+	c.flushIdleConns()
 	return nil
 }
 
@@ -2656,8 +2793,7 @@ func (c *Client) UseDatabase(ctx context.Context, database string) error {
 	c.connector.db = database
 	c.connector.sc = "" // schema context resets on database change
 	c.connector.mu.Unlock()
-	c.db.SetMaxIdleConns(0)
-	c.db.SetMaxIdleConns(8)
+	c.flushIdleConns()
 	return nil
 }
 
@@ -2683,8 +2819,7 @@ func (c *Client) UseSchema(ctx context.Context, schema string) error {
 	c.connector.mu.Lock()
 	c.connector.sc = schema
 	c.connector.mu.Unlock()
-	c.db.SetMaxIdleConns(0)
-	c.db.SetMaxIdleConns(8)
+	c.flushIdleConns()
 	return nil
 }
 
@@ -4190,7 +4325,7 @@ func (c *Client) GetObjectDDL(ctx context.Context, database, schema, kind, name,
 	row := c.queryRowCtx(ctx, query)
 	var src string
 	if err := row.Scan(&src); err != nil {
-		return "", fmt.Errorf("GET_DDL(%s %s): %w", kind, identifier, err)
+		return "", fmt.Errorf("GET_DDL(%s %s): %w", kind, identifier, c.mapQueryError(err))
 	}
 	return src, nil
 }
@@ -4283,7 +4418,7 @@ func (c *Client) GetCompleteDatabaseDDLOnWarehouse(ctx context.Context, database
 	query, identifier := buildGetDDLQuery("", "", "DATABASE", database, "")
 	var src string
 	if err := conn.QueryRowContext(ctx, query).Scan(&src); err != nil {
-		return "", fmt.Errorf("GET_DDL(DATABASE %s): %w", identifier, err)
+		return "", fmt.Errorf("GET_DDL(DATABASE %s): %w", identifier, c.mapQueryError(err))
 	}
 	return src, nil
 }
@@ -4293,8 +4428,7 @@ func (c *Client) GetCompleteDatabaseDDLOnWarehouse(ctx context.Context, database
 // connector's session defaults). Used to purge session state left on a pooled
 // connection by a per-connection override.
 func (c *Client) FlushIdleConns() {
-	c.db.SetMaxIdleConns(0)
-	c.db.SetMaxIdleConns(DefaultMaxIdleConns)
+	c.flushIdleConns()
 }
 
 // GetDatabaseDDL returns the complete DDL for a database using Snowflake's

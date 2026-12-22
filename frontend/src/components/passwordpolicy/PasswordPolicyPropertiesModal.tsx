@@ -13,6 +13,7 @@ import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objects
 import { DescribePasswordPolicy, AlterPasswordPolicy, GetPasswordPolicyReferences } from "../../../bindings/thaw/internal/app/policyservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
 const { Text } = Typography;
@@ -437,9 +438,7 @@ export default function PasswordPolicyPropertiesModal({ db, schema, name, onClos
             Users and the account this policy is attached to (from ACCOUNT_USAGE —
             requires governance privileges and may lag recent changes).
           </Text>
-          {refsError && (
-            <Alert type="warning" message="Could not load references" description={refsError} showIcon style={{ marginBottom: 8 }} />
-          )}
+          <SnowflakeErrorAlert error={refsError} type="warning" title="Could not load references" onRetry={() => void loadReferences()} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
           <Button size="small" icon={<ReloadOutlined />} onClick={loadReferences} loading={refsLoading} style={{ marginBottom: 8 }}>
             {refs ? "Refresh references" : "Load references"}
           </Button>

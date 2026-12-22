@@ -258,7 +258,11 @@ func (c *Client) GetObjectDependencies(ctx context.Context, database, schema, ki
 		Database: strings.ToUpper(database),
 		Kind:     strings.ToUpper(kind),
 	}
-	root.Children = c.buildChildren(ctx, ddlText, database, schema, strings.ToUpper(kind), vis, 0)
+	children, err := c.buildChildren(ctx, ddlText, database, schema, strings.ToUpper(kind), vis, 0)
+	if err != nil {
+		return DependencyNode{}, err
+	}
+	root.Children = children
 	return root, nil
 }
 
@@ -358,19 +362,19 @@ func (c *Client) GetDatabaseCrossDeps(ctx context.Context, db string, schemas []
 
 // ── recursive builder ─────────────────────────────────────────────────────────
 
-func (c *Client) buildChildren(ctx context.Context, ddlText, defaultDB, defaultSchema, kind string, vis depVisited, depth int) []DependencyNode {
+func (c *Client) buildChildren(ctx context.Context, ddlText, defaultDB, defaultSchema, kind string, vis depVisited, depth int) ([]DependencyNode, error) {
 	if depth >= maxDependencyDepth {
-		return nil
+		return nil, nil
 	}
 
 	body := ExtractDDLBody(ddlText, kind)
 	if body == "" {
-		return nil
+		return nil, nil
 	}
 
 	refs := parseSQLReferences(body, defaultDB, defaultSchema)
 	if len(refs) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// Deduplicate references by (db, schema, name) before resolving.
@@ -386,12 +390,16 @@ func (c *Client) buildChildren(ctx context.Context, ddlText, defaultDB, defaultS
 
 	var nodes []DependencyNode
 	for _, ref := range unique {
-		nodes = append(nodes, c.resolveRef(ctx, ref, vis, depth))
+		node, err := c.resolveRef(ctx, ref, vis, depth)
+		if err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, node)
 	}
-	return nodes
+	return nodes, nil
 }
 
-func (c *Client) resolveRef(ctx context.Context, ref sqlRef, vis depVisited, depth int) DependencyNode {
+func (c *Client) resolveRef(ctx context.Context, ref sqlRef, vis depVisited, depth int) (DependencyNode, error) {
 	node := DependencyNode{
 		Name:     strings.ToUpper(ref.name),
 		Schema:   strings.ToUpper(ref.schema),
@@ -401,7 +409,7 @@ func (c *Client) resolveRef(ctx context.Context, ref sqlRef, vis depVisited, dep
 	if vis.has(ref.db, ref.schema, ref.name) {
 		node.Kind = "UNKNOWN"
 		node.Circular = true
-		return node
+		return node, nil
 	}
 
 	if ref.isCall {
@@ -412,28 +420,38 @@ func (c *Client) resolveRef(ctx context.Context, ref sqlRef, vis depVisited, dep
 	// VIEW or a TABLE.  Doing a speculative GET_DDL('VIEW',...) call would
 	// trigger error log entries inside the gosnowflake driver for every
 	// non-view reference, producing confusing noise in application logs.
-	if c.isViewInSchema(ctx, ref.db, ref.schema, ref.name) {
+	isView, err := c.isViewInSchema(ctx, ref.db, ref.schema, ref.name)
+	if err != nil {
+		return DependencyNode{}, err
+	}
+	if isView {
 		node.Kind = "VIEW"
 		branchVis := vis.clone()
 		branchVis.add(ref.db, ref.schema, ref.name)
 		ddlText, err := c.GetObjectDDL(ctx, ref.db, ref.schema, "VIEW", ref.name, "")
 		if err == nil {
-			node.Children = c.buildChildren(ctx, ddlText, ref.db, ref.schema, "VIEW", branchVis, depth+1)
+			children, cerr := c.buildChildren(ctx, ddlText, ref.db, ref.schema, "VIEW", branchVis, depth+1)
+			if cerr != nil {
+				return DependencyNode{}, cerr
+			}
+			node.Children = children
 		} else {
 			node.Error = err.Error()
 		}
-		return node
+		return node, nil
 	}
 
 	node.Kind = "TABLE"
-	return node
+	return node, nil
 }
 
 // isViewInSchema queries INFORMATION_SCHEMA.TABLES to check whether the given
-// object is a VIEW.  Returns false for tables and for objects not found in
-// INFORMATION_SCHEMA (e.g. procedures, functions, or objects the current role
-// cannot access).
-func (c *Client) isViewInSchema(ctx context.Context, db, schema, name string) bool {
+// object is a VIEW.  Returns (false, nil) for tables and for objects not found
+// in INFORMATION_SCHEMA (e.g. procedures, functions, or objects the current
+// role cannot access). Returns ErrNoActiveWarehouse if Snowflake rejects the
+// query because no warehouse is active, so callers surface the actionable error
+// instead of misclassifying every view as a table.
+func (c *Client) isViewInSchema(ctx context.Context, db, schema, name string) (bool, error) {
 	q := fmt.Sprintf(
 		`SELECT TABLE_TYPE FROM %s.INFORMATION_SCHEMA.TABLES`+
 			` WHERE TABLE_CATALOG = '%s' AND TABLE_SCHEMA = '%s' AND TABLE_NAME = '%s'`,
@@ -442,15 +460,25 @@ func (c *Client) isViewInSchema(ctx context.Context, db, schema, name string) bo
 		EscapeStringLit(strings.ToUpper(schema)),
 		EscapeStringLit(strings.ToUpper(name)),
 	)
-	row := c.queryRowCtx(ctx, q)
-	var typ string
-	if err := row.Scan(&typ); err != nil {
-		return false
+	rows, err := c.queryCtx(ctx, q)
+	if err != nil {
+		if IsNoActiveWarehouseError(err) {
+			return false, err
+		}
+		return false, nil
 	}
-	return strings.ToUpper(typ) == "VIEW"
+	defer rows.Close() //nolint:errcheck
+	if !rows.Next() {
+		return false, nil
+	}
+	var typ string
+	if err := rows.Scan(&typ); err != nil {
+		return false, nil
+	}
+	return strings.ToUpper(typ) == "VIEW", nil
 }
 
-func (c *Client) resolveProcedureRef(ctx context.Context, ref sqlRef, vis depVisited, depth int) DependencyNode {
+func (c *Client) resolveProcedureRef(ctx context.Context, ref sqlRef, vis depVisited, depth int) (DependencyNode, error) {
 	node := DependencyNode{
 		Name:     strings.ToUpper(ref.name),
 		Schema:   strings.ToUpper(ref.schema),
@@ -467,8 +495,11 @@ func (c *Client) resolveProcedureRef(ctx context.Context, ref sqlRef, vis depVis
 	)
 	rows, err := c.queryCtx(ctx, query)
 	if err != nil {
+		if IsNoActiveWarehouseError(err) {
+			return DependencyNode{}, err
+		}
 		node.Error = err.Error()
-		return node
+		return node, nil
 	}
 	defer rows.Close() //nolint:errcheck
 
@@ -512,7 +543,7 @@ func (c *Client) resolveProcedureRef(ctx context.Context, ref sqlRef, vis depVis
 	}
 
 	if len(overloads) == 0 {
-		return node
+		return node, nil
 	}
 
 	branchVis := vis.clone()
@@ -520,12 +551,18 @@ func (c *Client) resolveProcedureRef(ctx context.Context, ref sqlRef, vis depVis
 	for _, ol := range overloads {
 		ddlText, err := c.GetObjectDDL(ctx, ref.db, ref.schema, "PROCEDURE", ref.name, ol.args)
 		if err != nil {
+			if IsNoActiveWarehouseError(err) {
+				return DependencyNode{}, err
+			}
 			continue
 		}
-		children := c.buildChildren(ctx, ddlText, ref.db, ref.schema, "PROCEDURE", branchVis, depth+1)
+		children, err := c.buildChildren(ctx, ddlText, ref.db, ref.schema, "PROCEDURE", branchVis, depth+1)
+		if err != nil {
+			return DependencyNode{}, err
+		}
 		node.Children = append(node.Children, children...)
 	}
-	return node
+	return node, nil
 }
 
 // extractArgTypesFromShow parses the argument type list from the string

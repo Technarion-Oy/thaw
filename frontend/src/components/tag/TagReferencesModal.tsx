@@ -2,10 +2,11 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { Modal, Button, Space, Typography, Alert, Table, Empty, Spin } from "antd";
+import { Modal, Button, Space, Typography, Table, Empty, Spin } from "antd";
 import { TagsOutlined, ReloadOutlined } from "@ant-design/icons";
 import { GetObjectTagReferences, GetColumnTagReferences } from "../../../bindings/thaw/internal/app/policyservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 
 const { Text } = Typography;
 
@@ -154,9 +155,14 @@ export default function TagReferencesModal({ db, schema, name, kind, args, colum
       {!columnMode && (
         <>
           <div style={SECTION_HEAD}>Object tags</div>
-          {objectErr && (
-            <Alert type="warning" message="Could not load object tags" description={objectErr} showIcon style={{ marginBottom: 8 }} />
-          )}
+          <SnowflakeErrorAlert
+            error={objectErr}
+            type="warning"
+            title="Could not load object tags"
+            onRetry={load}
+            autoRetryOnWarehouseChange
+            style={{ marginBottom: 8 }}
+          />
           {!objectRefs && !objectErr ? (
             <div style={{ textAlign: "center", padding: 20 }}><Spin /></div>
           ) : objectRefs ? (
@@ -168,9 +174,14 @@ export default function TagReferencesModal({ db, schema, name, kind, args, colum
       {(columnMode || hasColumns) && (
         <>
           <div style={SECTION_HEAD}>{columnMode ? "Column tags" : "Column tags (all columns)"}</div>
-          {columnErr && (
-            <Alert type="warning" message="Could not load column tags" description={columnErr} showIcon style={{ marginBottom: 8 }} />
-          )}
+          <SnowflakeErrorAlert
+            error={columnErr}
+            type="warning"
+            title="Could not load column tags"
+            onRetry={load}
+            autoRetryOnWarehouseChange
+            style={{ marginBottom: 8 }}
+          />
           {!columnRefs && !columnErr ? (
             <div style={{ textAlign: "center", padding: 20 }}><Spin /></div>
           ) : columnRefs ? (

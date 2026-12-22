@@ -3,9 +3,11 @@
 package app
 
 import (
+	"context"
 	"fmt"
 
 	"thaw/internal/apperrors"
+	"thaw/internal/logger"
 	"thaw/internal/snowflake"
 )
 
@@ -121,15 +123,85 @@ func (s *ConnectionService) UseRole(tabId string, role string) error {
 	return ts.client.UseRole(s.app.fctx(FeatureSessionSetup), role)
 }
 
-// UseWarehouse switches the given tab's isolated session to the specified warehouse.
+// UseWarehouse switches the active warehouse. When the shared client has no
+// active warehouse (e.g. the user connected without a default warehouse, or a
+// previous warehouse was dropped and hit 000606), or when tabId is empty, the
+// choice is applied to the shared client, persisted on connectParams for future
+// tab sessions, and synced to any open tab session that has no warehouse (plus
+// tabId if already initialized). Otherwise it switches only tabId's isolated
+// session, preserving per-tab warehouse isolation.
 func (s *ConnectionService) UseWarehouse(tabId string, warehouse string) error {
+	shared := s.app.currentClient()
+	if shared == nil {
+		return apperrors.ErrNotConnected
+	}
+	ctx := s.app.fctx(FeatureSessionSetup)
+	sharedEmpty := shared.GetCachedSessionContext().Warehouse == ""
+
+	if tabId == "" || sharedEmpty {
+		if err := shared.UseWarehouse(ctx, warehouse); err != nil {
+			return err
+		}
+		s.app.setDefaultWarehouse(warehouse)
+		return s.syncEmptyTabWarehouses(ctx, tabId, warehouse)
+	}
+
 	ts, err := s.app.getOrInitTabSession(tabId)
 	if err != nil {
 		return err
 	}
 	ts.inUse.Add(1)
 	defer ts.inUse.Add(-1)
-	return ts.client.UseWarehouse(s.app.fctx(FeatureSessionSetup), warehouse)
+	return ts.client.UseWarehouse(ctx, warehouse)
+}
+
+// syncEmptyTabWarehouses applies warehouse to any already-open non-shared tab
+// session that currently has no active warehouse (or matches targetTabId), and
+// updates evicted contexts that lacked a warehouse so restoring them inherits
+// the new default. Errors on targetTabId are returned; background tabs are
+// updated best-effort so a tab switched to a different role never blocks
+// recovery.
+func (s *ConnectionService) syncEmptyTabWarehouses(ctx context.Context, targetTabId, warehouse string) error {
+	var targetErr error
+	s.app.tabSessions.Range(func(key, val any) bool {
+		tid := key.(string)
+		ts := val.(*tabSession)
+		if ts.shared || ts.client == nil {
+			return true
+		}
+		if isTabSessionRunning(ts) {
+			if tid == targetTabId {
+				targetErr = fmt.Errorf("cannot switch warehouse while a query is running in this tab")
+			}
+			return true
+		}
+		if tid != targetTabId && ts.client.GetCachedSessionContext().Warehouse != "" {
+			return true
+		}
+		ts.inUse.Add(1)
+		err := ts.client.UseWarehouse(ctx, warehouse)
+		ts.inUse.Add(-1)
+		if err != nil {
+			if tid == targetTabId {
+				targetErr = err
+			} else {
+				logger.L.Debug("syncEmptyTabWarehouses: failed to sync tab warehouse", "tabId", tid, "warehouse", warehouse, "err", err)
+			}
+		}
+		return true
+	})
+
+	s.app.evictedContexts.Range(func(key, val any) bool {
+		tid := key.(string)
+		sctx := val.(snowflake.SessionContext)
+		if tid == targetTabId || sctx.Warehouse == "" {
+			sctx.Warehouse = warehouse
+			s.app.evictedContexts.Store(tid, sctx)
+		}
+		return true
+	})
+
+	return targetErr
 }
 
 // UseDatabase switches the given tab's isolated session to the specified database.

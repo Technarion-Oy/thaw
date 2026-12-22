@@ -11,6 +11,7 @@ import {
 } from "@ant-design/icons";
 import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import { AlterTag, GetTagReferences } from "../../../bindings/thaw/internal/app/policyservice";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import TagPropagationFields, { ALLOWED_VALUES_SEQUENCE } from "./TagPropagationFields";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
@@ -418,9 +419,7 @@ export default function TagPropertiesModal({ db, schema, name, onClose }: Props)
             Objects and columns this tag is applied to (from ACCOUNT_USAGE — requires
             governance privileges and may lag recent changes).
           </Text>
-          {refsError && (
-            <Alert type="warning" message="Could not load references" description={refsError} showIcon style={{ marginBottom: 8 }} />
-          )}
+          <SnowflakeErrorAlert error={refsError} type="warning" title="Could not load references" onRetry={() => void loadReferences()} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
           <Button size="small" icon={<ReloadOutlined />} onClick={loadReferences} loading={refsLoading} style={{ marginBottom: 8 }}>
             {refs ? "Refresh references" : "Load references"}
           </Button>

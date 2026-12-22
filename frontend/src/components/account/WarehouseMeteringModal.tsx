@@ -8,12 +8,12 @@ import {
   Button,
   Table,
   Spin,
-  Alert,
   Statistic,
   Tooltip as AntTooltip,
   Segmented,
 } from "antd";
 import { CompressOutlined, ExpandOutlined } from "@ant-design/icons";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
@@ -195,7 +195,7 @@ export default function WarehouseMeteringModal({ onClose }: Props) {
       </div>
 
       {loading && <div style={{ textAlign: "center", padding: 24 }}><Spin /></div>}
-      {error   && <Alert type="error" message={error} style={{ marginBottom: 8 }} />}
+      <SnowflakeErrorAlert error={error} onRetry={fetchData} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
 
       {rows && !loading && (
         <>

@@ -78,6 +78,7 @@ func init() {
 
 	// ── Connection lifecycle (connection.go) ─────────────────────────────────
 	application.RegisterEvent[ConnectionChangedPayload]("connection:changed")
+	application.RegisterEvent[application.Void]("session:no-warehouse-on-connect")
 
 	// ── Multi-window detach / re-attach (detached.go) ────────────────────────
 	application.RegisterEvent[WindowReattachPayload]("window:reattach")

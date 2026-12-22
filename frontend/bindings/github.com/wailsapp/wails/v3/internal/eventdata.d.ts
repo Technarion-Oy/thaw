@@ -103,6 +103,7 @@ declare module "@wailsio/runtime" {
             "querylog:entry": querylog$0.Entry;
             "querylog:state": querylog$0.StatePayload;
             "querylog:update": querylog$0.UpdatePayload;
+            "session:no-warehouse-on-connect": void;
             "snowpark:install-output": string;
             "snowpark:package-output": string;
             "snowpark:streamlit-error": string;

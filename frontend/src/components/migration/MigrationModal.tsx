@@ -24,6 +24,8 @@ import { DiffEditor } from "@monaco-editor/react";
 import { patchMonacoClipboard } from "../../utils/monacoClipboard";
 import ReviewGrid from "./ReviewGrid";
 import ExecGrid from "./ExecGrid";
+import { friendlyError, isNoActiveWarehouseError } from "../common/errors";
+import { requestWarehouseAndRetry, useWarehousePromptStore } from "../../store/warehousePromptStore";
 import {
   type MigrationObject,
   type MigrationDiffItem,
@@ -211,6 +213,10 @@ export default function MigrationModal({ onClose }: Props) {
       setSelectedKeys(keys);
       setStep(2);
     } catch (e: any) {
+      if (isNoActiveWarehouseError(e)) {
+        requestWarehouseAndRetry(() => { void handleAnalyze(); });
+        return;
+      }
       messageApi.error("Analysis failed: " + (e?.message ?? String(e)));
     } finally {
       off();
@@ -356,8 +362,16 @@ export default function MigrationModal({ onClose }: Props) {
         );
       }
     } catch (e: any) {
-      messageApi.error("Snapshot failed: " + (e?.message ?? String(e)));
       setSnapshotting(false);
+      if (isNoActiveWarehouseError(e)) {
+        // Snapshots/clones may have partially completed before hitting 000606;
+        // prompt for a warehouse without auto-retrying so the user can decide
+        // whether to re-run from the start.
+        useWarehousePromptStore.getState().prompt({ reason: "error" });
+        messageApi.error("Snapshot failed: " + friendlyError(e));
+        return;
+      }
+      messageApi.error("Snapshot failed: " + (e?.message ?? String(e)));
       return;
     }
     setSnapshotting(false);
@@ -386,6 +400,14 @@ export default function MigrationModal({ onClose }: Props) {
     try {
       await ExecuteMigration(selectedObjects as any, fallbackDB, 5, tableStrategy as any);
     } catch (e: any) {
+      if (isNoActiveWarehouseError(e)) {
+        // Deploy may have applied earlier statements before hitting 000606;
+        // prompt for a warehouse without auto-retrying so partially applied
+        // DDL is never replayed without explicit confirmation.
+        useWarehousePromptStore.getState().prompt({ reason: "error" });
+        messageApi.error("Deploy error: " + friendlyError(e));
+        return;
+      }
       messageApi.error("Deploy error: " + (e?.message ?? String(e)));
     } finally {
       off();

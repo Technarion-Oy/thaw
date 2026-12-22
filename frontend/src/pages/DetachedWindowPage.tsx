@@ -23,6 +23,8 @@ import DetachedWindowBar from "../components/layout/DetachedWindowBar";
 import DetachedTabView from "../components/editor/DetachedTabView";
 import DetachedResultView from "../components/results/DetachedResultView";
 import ERDiagramContent from "../components/er/ERDiagramContent";
+import { isNoActiveWarehouseError } from "../components/common/errors";
+import { requestWarehouseAndRetry } from "../store/warehousePromptStore";
 
 export default function DetachedWindowPage() {
   const [handoff, setHandoff] = useState<DetachedHandoff | null>(null);
@@ -154,6 +156,10 @@ export default function DetachedWindowPage() {
           setErState((prev) => (prev ? { ...prev, data: fresh } : prev));
         }
       } catch (e) {
+        if (isNoActiveWarehouseError(e)) {
+          requestWarehouseAndRetry(() => { void refreshER(); });
+          return;
+        }
         message.error(`Failed to refresh ER diagram: ${String(e)}`);
       }
     };

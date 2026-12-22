@@ -21,6 +21,7 @@ import SessionManagementModal from "./components/settings/SessionManagementModal
 import MCPSessionsModal from "./components/settings/MCPSessionsModal";
 import AboutModal from "./components/help/AboutModal";
 import UpdateNotification from "./components/help/UpdateNotification";
+import WarehousePickerModal from "./components/common/WarehousePickerModal";
 import LicenseAgreement from "./components/setup/LicenseAgreement";
 import { IsLicenseAccepted } from "../bindings/thaw/internal/app/app";
 import { GetConnectionInfo, SubmitMFACode } from "../bindings/thaw/internal/app/connectionservice";
@@ -34,6 +35,8 @@ import { useDiffStore } from "./store/diffStore";
 import { useFeatureFlagsStore } from "./store/featureFlagsStore";
 import { useNotebookPrefsStore } from "./store/notebookPrefsStore";
 import { useDeepLinkStore } from "./store/deepLinkStore";
+import { useSessionStore } from "./store/sessionStore";
+import { useWarehousePromptStore } from "./store/warehousePromptStore";
 
 export default function App() {
   const monaco = useMonaco();
@@ -68,6 +71,7 @@ export default function App() {
   const [connectionChecked, setConnectionChecked]       = useState(false);
   const diffError    = useDiffStore((s) => s.error);
   const clearDiffError = useDiffStore((s) => s.clearError);
+  const warehousePromptOpen = useWarehousePromptStore((s) => s.open);
 
   // Interactive MFA re-prompt: the backend emits "mfa:prompt-code" when a
   // passcode-authenticated session must re-login (its lone connection was lost)
@@ -132,6 +136,10 @@ export default function App() {
       // initiated from the system tray) invalidates the account-scoped models
       // cache and refreshes MCP session status across all open windows.
       invalidateModelsCache();
+      useSessionStore.getState().reset();
+      if (!payload?.connected || payload?.params?.warehouse) {
+        useWarehousePromptStore.getState().close();
+      }
       window.dispatchEvent(new Event("thaw:mcp-changed"));
       if (payload?.connected) {
         if (payload.params) {
@@ -219,6 +227,16 @@ export default function App() {
         duration: 0,
         placement: "bottomRight",
       });
+    });
+    return () => off();
+  }, []);
+
+  // Prompt the user to choose a warehouse right after connecting when their
+  // Snowflake user has no default warehouse (prevents silent 000606 failures
+  // across queries, reports, and metadata views). See issue #1108.
+  useEffect(() => {
+    const off = EventsOn("session:no-warehouse-on-connect", () => {
+      useWarehousePromptStore.getState().prompt({ reason: "connect" });
     });
     return () => off();
   }, []);
@@ -615,6 +633,7 @@ export default function App() {
           <MCPSessionsModal onClose={() => setMcpSessionsOpen(false)} />
         )}
         {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+        {warehousePromptOpen && <WarehousePickerModal />}
         <UpdateNotification />
         <Modal
           open={!!mfaPrompt}

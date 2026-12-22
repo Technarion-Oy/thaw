@@ -12,6 +12,8 @@ import {
 import { GetObjectProperties, DescribeDataMetricFunction, AlterDataMetricFunction, GetDataMetricFunctionReferences } from "../../../bindings/thaw/internal/app/objectsservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
+import { isNoActiveWarehouseError } from "../common/errors";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 
 const { Text } = Typography;
@@ -409,15 +411,20 @@ export default function DataMetricFunctionPropertiesModal({ db, schema, name, ar
               {refs ? "Refresh" : "Load"}
             </Button>
           </div>
-          {refsError && (
-            <Alert
-              type="warning"
-              message="Could not load associations"
-              description={`${refsError} — listing the tables a DMF is scheduled against reads SNOWFLAKE.ACCOUNT_USAGE.DATA_METRIC_FUNCTION_REFERENCES, which needs access to the SNOWFLAKE database and carries the usual ACCOUNT_USAGE latency.`}
-              showIcon
-              style={{ marginBottom: 8 }}
-            />
-          )}
+          <SnowflakeErrorAlert
+            error={
+              refsError
+                ? isNoActiveWarehouseError(refsError)
+                  ? refsError
+                  : `${refsError} — listing the tables a DMF is scheduled against reads SNOWFLAKE.ACCOUNT_USAGE.DATA_METRIC_FUNCTION_REFERENCES, which needs access to the SNOWFLAKE database and carries the usual ACCOUNT_USAGE latency.`
+                : null
+            }
+            type="warning"
+            title="Could not load associations"
+            onRetry={() => void loadRefs()}
+            autoRetryOnWarehouseChange
+            style={{ marginBottom: 8 }}
+          />
           {refs ? (
             (refs.rows ?? []).length === 0 ? (
               <Text type="secondary" style={{ fontSize: 12 }}>

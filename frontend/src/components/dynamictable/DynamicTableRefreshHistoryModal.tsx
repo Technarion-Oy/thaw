@@ -17,6 +17,7 @@ import type { ColumnsType } from "antd/es/table";
 import { GetDynamicTableRefreshHistory } from "../../../bindings/thaw/internal/app/objectsservice";
 import type * as dynamictable from "../../../bindings/thaw/internal/dynamictable/models";
 import { formatTime, formatDuration } from "../../utils/formatTime";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 
 const { Text } = Typography;
 
@@ -176,8 +177,8 @@ export default function DynamicTableRefreshHistoryModal({ db, schema, name, onCl
       )}
 
       {error && (
-        <div style={{ padding: "16px 24px", color: "#f85149", fontFamily: "monospace", fontSize: 12, whiteSpace: "pre-wrap" }}>
-          {error}
+        <div style={{ padding: "8px 24px 16px" }}>
+          <SnowflakeErrorAlert error={error} onRetry={load} autoRetryOnWarehouseChange />
         </div>
       )}
 

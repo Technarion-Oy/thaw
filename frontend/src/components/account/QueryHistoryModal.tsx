@@ -20,6 +20,7 @@ import {
 import { SearchOutlined, BarChartOutlined, LinkOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
+import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import type { Dayjs } from "dayjs";
 import { ListUsers } from "../../../bindings/thaw/internal/app/accountservice";
 import { GetCurrentUser } from "../../../bindings/thaw/internal/app/connectionservice";
@@ -654,7 +655,7 @@ export default function QueryHistoryModal({ onClose, initialQueryId }: Props) {
       </div>
 
       {loading && <div style={{ textAlign: "center", padding: 24 }}><Spin /></div>}
-      {error && <Alert type="error" message={error} style={{ marginBottom: 8 }} />}
+      <SnowflakeErrorAlert error={error} onRetry={() => void runQuery()} autoRetryOnWarehouseChange style={{ marginBottom: 8 }} />
 
       {rows && (
         <>
