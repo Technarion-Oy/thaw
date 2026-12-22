@@ -1,3 +1,10 @@
+## [0.13.2](https://github.com/Technarion-Oy/thaw/compare/v0.13.1...v0.13.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* handle missing active warehouse (000606) with prompt and recovery ([#1109](https://github.com/Technarion-Oy/thaw/issues/1109)) ([aff44d7](https://github.com/Technarion-Oy/thaw/commit/aff44d79d28f6e63bbedcd02797364a7972269aa)), closes [#1108](https://github.com/Technarion-Oy/thaw/issues/1108)
+
 ## [0.13.1](https://github.com/Technarion-Oy/thaw/compare/v0.13.0...v0.13.1) (2026-12-15)
 
 
