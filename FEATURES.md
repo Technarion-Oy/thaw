@@ -817,7 +817,7 @@ When more than one schema actually produces stubs, stub filenames are prefixed w
 
 ## Administration
 
-- View all roles, warehouses, users, and Snowflake integrations from the **Administration** panel in the sidebar
+- View and manage roles, warehouses, users, backup policies, integrations, external volumes, resource monitors, and network policies from the **Administration** panel in the sidebar
 
 ### Warehouse Credit Usage
 
@@ -896,6 +896,35 @@ Right-click any **database**, **schema**, or **table** in the object browser and
     - For **TABLE** restores: choose the target **database** and **schema** from dropdowns (defaulting to the source object's location), then enter only the new table name
     - For **DATABASE** and **SCHEMA** restores: enter the new name directly
     - Executes `CREATE <type> <new_name> FROM BACKUP SET "<set>" IDENTIFIER '<uuid>'`
+
+### External Volumes
+
+Browse, create, inspect, verify, drop, and undrop Snowflake **External Volumes** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Create** — dynamic multi-location `CREATE EXTERNAL VOLUME` wizard supporting all documented `STORAGE_PROVIDER` values (`S3`, `S3GOV`, `S3CHINA`, `S3COMPAT`, `GCS`, `AZURE`), provider-specific encryption (`NONE`, `AWS_SSE_S3`, `AWS_SSE_KMS`, `GCS_SSE_KMS` + `KMS_KEY_ID`), optional `STORAGE_AWS_EXTERNAL_ID`, `STORAGE_AWS_ACCESS_POINT_ARN`, and `USE_PRIVATELINK_ENDPOINT`, `ALLOW_WRITES` toggle, `COMMENT`, live SQL preview, and a copyable post-create `DESCRIBE EXTERNAL VOLUME` command hint
+- **Properties** — reads `DESCRIBE EXTERNAL VOLUME`, displays cloud-generated identity fields (`STORAGE_AWS_IAM_USER_ARN`, `STORAGE_AWS_EXTERNAL_ID`, `STORAGE_GCP_SERVICE_ACCOUNT`, `AZURE_CONSENT_URL`, `AZURE_MULTI_TENANT_APP_NAME`) as copyable rows, supports inline editing of `ALLOW_WRITES` and `COMMENT`, adding/removing storage locations (`ALTER EXTERNAL VOLUME … ADD / REMOVE STORAGE_LOCATION`), and a **Verify Volume** button running `SYSTEM$VERIFY_EXTERNAL_VOLUME` with structured pass/fail diagnostics
+- **Drop & Undrop** — right-click to **Drop** with confirmation, or **Undrop…** by name to restore a dropped volume within retention
+
+### Resource Monitors
+
+Manage Snowflake **Resource Monitors** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW RESOURCE MONITORS` with credit quota, used/remaining credits, level (`ACCOUNT` / `WAREHOUSE`), frequency, and trigger count
+- **Create & Edit** — configure credit quota, frequency (`MONTHLY` / `DAILY` / `WEEKLY` / `YEARLY` / `NEVER`), start/end timestamps (`IMMEDIATELY` or custom timestamp), `NOTIFY_USERS` picker (backed by `SHOW USERS`), and trigger rules (`ON <n> PERCENT DO { NOTIFY | SUSPEND | SUSPEND_IMMEDIATE }`), plus **Drop** with confirmation
+- **Warehouse integration** — `WarehousePropertiesModal` and `CreateWarehouseModal` provide a live **Resource Monitor** picker backed by `SHOW RESOURCE MONITORS`
+
+### Network Policies
+
+Manage Snowflake **Network Policies** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW NETWORK POLICIES` with allowed/blocked rule and IP counts and comments
+- **Create & Edit** — configure `ALLOWED_NETWORK_RULE_LIST` / `BLOCKED_NETWORK_RULE_LIST` using live multi-select pickers sourced from `SHOW NETWORK RULES IN ACCOUNT`, legacy `ALLOWED_IP_LIST` / `BLOCKED_IP_LIST`, inline rename, comment, tags, and **Drop** with confirmation
+- **User & Integration pickers** — `NETWORK_POLICY` inputs in `UserPropertiesModal` and `CreateIntegrationModal` (External OAuth, Custom OAuth, SCIM) use live searchable pickers backed by `SHOW NETWORK POLICIES`
+
+### Warehouse & Role Management
+
+- **Create & Drop Warehouses** — right-click the **Warehouses** group in Administration to open **Create Warehouse…** (supports standard, Snowpark-Optimized, and `CREATE INTERACTIVE WAREHOUSE`, multi-cluster scaling, live resource monitor picker, query acceleration, timeouts, and live SQL preview), or right-click any warehouse to **Drop**
+- **Create, Edit & Drop Roles** — right-click the **Roles** group to open **Create Role…**, right-click any role to **Properties** (inline rename, editable comment, and object tags via `ALTER ROLE`), or **Drop**
 
 ### Warehouse Properties
 

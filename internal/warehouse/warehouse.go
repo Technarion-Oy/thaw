@@ -20,6 +20,226 @@ type WarehouseMeteringRow struct {
 	CreditsUsedCloudServices float64 `json:"creditsUsedCloudServices"`
 }
 
+// CreateParams holds the form parameters for CREATE [INTERACTIVE] WAREHOUSE.
+type CreateParams struct {
+	Name                            string `json:"name"`
+	OrReplace                       bool   `json:"orReplace"`
+	IfNotExists                     bool   `json:"ifNotExists"`
+	CaseSensitive                   bool   `json:"caseSensitive"`
+	Interactive                     bool   `json:"interactive"`
+	WarehouseType                   string `json:"warehouseType"`                   // "", STANDARD, SNOWPARK-OPTIMIZED
+	WarehouseSize                   string `json:"warehouseSize"`                   // "", XSMALL..X6LARGE
+	Generation                      string `json:"generation"`                      // "", "1", "2"
+	MaxClusterCount                 int    `json:"maxClusterCount"`                 // 0 = omit
+	MinClusterCount                 int    `json:"minClusterCount"`                 // 0 = omit
+	ScalingPolicy                   string `json:"scalingPolicy"`                   // "", STANDARD, ECONOMY
+	AutoSuspend                     string `json:"autoSuspend"`                     // "", "0"/"NULL" (disabled), or seconds
+	AutoResume                      bool   `json:"autoResume"`                      // default true
+	InitiallySuspended              bool   `json:"initiallySuspended"`              // default true
+	ResourceMonitor                 string `json:"resourceMonitor"`                 // optional monitor name
+	EnableQueryAcceleration         bool   `json:"enableQueryAcceleration"`         // optional
+	QueryAccelerationMaxScaleFactor int    `json:"queryAccelerationMaxScaleFactor"` // 0 = omit
+	MaxConcurrencyLevel             int    `json:"maxConcurrencyLevel"`             // 0 = omit
+	StatementQueuedTimeout          int    `json:"statementQueuedTimeout"`          // 0 = omit
+	StatementTimeout                int    `json:"statementTimeout"`                // 0 = omit
+	Comment                         string `json:"comment"`
+}
+
+func normalizeWarehouseSize(raw string) (string, error) {
+	up := strings.ToUpper(strings.TrimSpace(raw))
+	aliases := map[string]string{
+		"X-SMALL":  "XSMALL",
+		"XSMALL":   "XSMALL",
+		"SMALL":    "SMALL",
+		"MEDIUM":   "MEDIUM",
+		"LARGE":    "LARGE",
+		"X-LARGE":  "XLARGE",
+		"XLARGE":   "XLARGE",
+		"2X-LARGE": "XXLARGE",
+		"XXLARGE":  "XXLARGE",
+		"3X-LARGE": "XXXLARGE",
+		"XXXLARGE": "XXXLARGE",
+		"4X-LARGE": "X4LARGE",
+		"X4LARGE":  "X4LARGE",
+		"5X-LARGE": "X5LARGE",
+		"X5LARGE":  "X5LARGE",
+		"6X-LARGE": "X6LARGE",
+		"X6LARGE":  "X6LARGE",
+	}
+	if canon, ok := aliases[up]; ok {
+		return canon, nil
+	}
+	return "", fmt.Errorf("invalid warehouse size %q", raw)
+}
+
+// BuildCreateWarehouseSQL builds a CREATE [INTERACTIVE] WAREHOUSE DDL statement.
+func BuildCreateWarehouseSQL(p CreateParams) (string, error) {
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		return "", fmt.Errorf("warehouse name is required")
+	}
+	if p.OrReplace && p.IfNotExists {
+		return "", fmt.Errorf("OR REPLACE and IF NOT EXISTS are mutually exclusive")
+	}
+
+	var props []string
+
+	if !p.Interactive {
+		if wt := strings.TrimSpace(p.WarehouseType); wt != "" {
+			v, err := snowflake.ValidateEnumValue("WAREHOUSE_TYPE", wt, "STANDARD", "SNOWPARK-OPTIMIZED")
+			if err != nil {
+				return "", err
+			}
+			if v == "SNOWPARK-OPTIMIZED" {
+				props = append(props, "WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'")
+			} else {
+				props = append(props, "WAREHOUSE_TYPE = "+v)
+			}
+		}
+	}
+
+	if sz := strings.TrimSpace(p.WarehouseSize); sz != "" {
+		v, err := normalizeWarehouseSize(sz)
+		if err != nil {
+			return "", err
+		}
+		props = append(props, "WAREHOUSE_SIZE = "+v)
+	}
+
+	if !p.Interactive {
+		if gen := strings.TrimSpace(p.Generation); gen != "" {
+			v, err := snowflake.ValidateEnumValue("GENERATION", gen, "1", "2")
+			if err != nil {
+				return "", err
+			}
+			props = append(props, fmt.Sprintf("GENERATION = '%s'", v))
+		}
+	}
+
+	if p.MaxClusterCount < 0 {
+		return "", fmt.Errorf("MAX_CLUSTER_COUNT must be non-negative")
+	}
+	if p.MinClusterCount < 0 {
+		return "", fmt.Errorf("MIN_CLUSTER_COUNT must be non-negative")
+	}
+	if p.MaxClusterCount > 0 {
+		props = append(props, fmt.Sprintf("MAX_CLUSTER_COUNT = %d", p.MaxClusterCount))
+	}
+	if p.MinClusterCount > 0 {
+		props = append(props, fmt.Sprintf("MIN_CLUSTER_COUNT = %d", p.MinClusterCount))
+	}
+	if !p.Interactive && strings.TrimSpace(p.ScalingPolicy) != "" {
+		v, err := snowflake.ValidateEnumValue("SCALING_POLICY", p.ScalingPolicy, "STANDARD", "ECONOMY")
+		if err != nil {
+			return "", err
+		}
+		props = append(props, "SCALING_POLICY = "+v)
+	}
+
+	if as := strings.TrimSpace(p.AutoSuspend); as != "" {
+		if strings.EqualFold(as, "NULL") || as == "0" {
+			props = append(props, "AUTO_SUSPEND = NULL")
+		} else {
+			v, err := snowflake.ValidateNonNegativeInt("AUTO_SUSPEND", as)
+			if err != nil {
+				return "", err
+			}
+			props = append(props, "AUTO_SUSPEND = "+v)
+		}
+	}
+
+	if p.AutoResume {
+		props = append(props, "AUTO_RESUME = TRUE")
+	} else {
+		props = append(props, "AUTO_RESUME = FALSE")
+	}
+
+	if p.InitiallySuspended {
+		props = append(props, "INITIALLY_SUSPENDED = TRUE")
+	} else {
+		props = append(props, "INITIALLY_SUSPENDED = FALSE")
+	}
+
+	if rm := strings.TrimSpace(p.ResourceMonitor); rm != "" {
+		props = append(props, "RESOURCE_MONITOR = "+snowflake.QuoteIdent(rm))
+	}
+
+	if !p.Interactive {
+		if p.EnableQueryAcceleration {
+			props = append(props, "ENABLE_QUERY_ACCELERATION = TRUE")
+			if p.QueryAccelerationMaxScaleFactor < 0 {
+				return "", fmt.Errorf("QUERY_ACCELERATION_MAX_SCALE_FACTOR must be non-negative")
+			}
+			if p.QueryAccelerationMaxScaleFactor > 0 {
+				props = append(props, fmt.Sprintf("QUERY_ACCELERATION_MAX_SCALE_FACTOR = %d", p.QueryAccelerationMaxScaleFactor))
+			}
+		}
+	}
+
+	if p.MaxConcurrencyLevel < 0 || p.StatementQueuedTimeout < 0 || p.StatementTimeout < 0 {
+		return "", fmt.Errorf("warehouse concurrency and timeout parameters must be non-negative")
+	}
+	if p.MaxConcurrencyLevel > 0 {
+		props = append(props, fmt.Sprintf("MAX_CONCURRENCY_LEVEL = %d", p.MaxConcurrencyLevel))
+	}
+	if p.StatementQueuedTimeout > 0 {
+		props = append(props, fmt.Sprintf("STATEMENT_QUEUED_TIMEOUT_IN_SECONDS = %d", p.StatementQueuedTimeout))
+	}
+	if p.StatementTimeout > 0 {
+		props = append(props, fmt.Sprintf("STATEMENT_TIMEOUT_IN_SECONDS = %d", p.StatementTimeout))
+	}
+
+	if c := strings.TrimSpace(p.Comment); c != "" {
+		props = append(props, "COMMENT = "+snowflake.QuoteTextLit(c))
+	}
+
+	var b strings.Builder
+	b.WriteString("CREATE ")
+	if p.OrReplace {
+		b.WriteString("OR REPLACE ")
+	}
+	if p.Interactive {
+		b.WriteString("INTERACTIVE ")
+	}
+	b.WriteString("WAREHOUSE ")
+	if p.IfNotExists {
+		b.WriteString("IF NOT EXISTS ")
+	}
+	b.WriteString(snowflake.QuoteOrBare(name, p.CaseSensitive))
+	if len(props) > 0 {
+		b.WriteString("\n  WITH\n  ")
+		b.WriteString(strings.Join(props, "\n  "))
+	}
+	return b.String(), nil
+}
+
+// BuildDropWarehouseSQL builds DROP WAREHOUSE <name>.
+func BuildDropWarehouseSQL(name string) (string, error) {
+	n := strings.TrimSpace(name)
+	if n == "" {
+		return "", fmt.Errorf("warehouse name is required")
+	}
+	return fmt.Sprintf("DROP WAREHOUSE %s", snowflake.QuoteIdent(n)), nil
+}
+
+// Create builds and executes CREATE [INTERACTIVE] WAREHOUSE.
+func Create(ctx context.Context, client *snowflake.Client, p CreateParams) error {
+	sql, err := BuildCreateWarehouseSQL(p)
+	if err != nil {
+		return err
+	}
+	return client.ExecDDL(ctx, sql)
+}
+
+// Drop runs DROP WAREHOUSE <name>.
+func Drop(ctx context.Context, client *snowflake.Client, name string) error {
+	sql, err := BuildDropWarehouseSQL(name)
+	if err != nil {
+		return err
+	}
+	return client.ExecDDL(ctx, sql)
+}
+
 // BuildAlterWarehousePropertySQL builds an ALTER WAREHOUSE ... SET statement for
 // a single property. property must be one of: size, warehouseType, autoSuspend,
 // autoResume, comment, maxClusterCount, minClusterCount, scalingPolicy,

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"thaw/internal/snowflake"
+	"thaw/internal/sqlgrammar"
 )
 
 func TestBuildAlterWarehousePropertySQL(t *testing.T) {
@@ -102,4 +103,101 @@ func TestParseMeteringHistoryNil(t *testing.T) {
 	if rows := ParseMeteringHistory(nil); len(rows) != 0 {
 		t.Errorf("expected empty slice for nil result, got %d", len(rows))
 	}
+}
+
+func assertValidWarehouseSQL(t *testing.T, sql string) {
+	t.Helper()
+	v := sqlgrammar.New(sql)
+	if !v.ParseTopLevel() {
+		t.Fatalf("generated SQL failed sqlgrammar validation:\n%s", sql)
+	}
+}
+
+func TestBuildCreateAndDropWarehouseSQL(t *testing.T) {
+	sql, err := BuildCreateWarehouseSQL(CreateParams{
+		Name:                            "analytics_wh",
+		OrReplace:                       true,
+		WarehouseType:                   "SNOWPARK-OPTIMIZED",
+		WarehouseSize:                   "2X-LARGE",
+		Generation:                      "2",
+		MaxClusterCount:                 4,
+		MinClusterCount:                 1,
+		ScalingPolicy:                   "ECONOMY",
+		AutoSuspend:                     "300",
+		AutoResume:                      true,
+		InitiallySuspended:              true,
+		ResourceMonitor:                 "RM_PROD",
+		EnableQueryAcceleration:         true,
+		QueryAccelerationMaxScaleFactor: 8,
+		MaxConcurrencyLevel:             12,
+		StatementQueuedTimeout:          60,
+		StatementTimeout:                3600,
+		Comment:                         "team warehouse",
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	for _, want := range []string{
+		"CREATE OR REPLACE WAREHOUSE analytics_wh",
+		"WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'",
+		"WAREHOUSE_SIZE = XXLARGE",
+		"GENERATION = '2'",
+		"MAX_CLUSTER_COUNT = 4",
+		"MIN_CLUSTER_COUNT = 1",
+		"SCALING_POLICY = ECONOMY",
+		"AUTO_SUSPEND = 300",
+		"AUTO_RESUME = TRUE",
+		"INITIALLY_SUSPENDED = TRUE",
+		`RESOURCE_MONITOR = "RM_PROD"`,
+		"ENABLE_QUERY_ACCELERATION = TRUE",
+		"QUERY_ACCELERATION_MAX_SCALE_FACTOR = 8",
+		"MAX_CONCURRENCY_LEVEL = 12",
+		"STATEMENT_QUEUED_TIMEOUT_IN_SECONDS = 60",
+		"STATEMENT_TIMEOUT_IN_SECONDS = 3600",
+		"COMMENT = 'team warehouse'",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("expected %q in SQL:\n%s", want, sql)
+		}
+	}
+	assertValidWarehouseSQL(t, sql)
+
+	interactiveSQL, err := BuildCreateWarehouseSQL(CreateParams{
+		Name:               "fast_wh",
+		IfNotExists:        true,
+		Interactive:        true,
+		WarehouseSize:      "SMALL",
+		AutoSuspend:        "0",
+		AutoResume:         true,
+		InitiallySuspended: true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !strings.Contains(interactiveSQL, "CREATE INTERACTIVE WAREHOUSE IF NOT EXISTS fast_wh") {
+		t.Errorf("expected INTERACTIVE WAREHOUSE clause:\n%s", interactiveSQL)
+	}
+	if !strings.Contains(interactiveSQL, "AUTO_SUSPEND = NULL") {
+		t.Errorf("expected AUTO_SUSPEND = NULL:\n%s", interactiveSQL)
+	}
+	assertValidWarehouseSQL(t, interactiveSQL)
+
+	if _, err := BuildCreateWarehouseSQL(CreateParams{}); err == nil {
+		t.Error("expected error for missing name")
+	}
+	if _, err := BuildCreateWarehouseSQL(CreateParams{Name: "wh", OrReplace: true, IfNotExists: true}); err == nil {
+		t.Error("expected error for mutually exclusive flags")
+	}
+	if _, err := BuildCreateWarehouseSQL(CreateParams{Name: "wh", WarehouseSize: "GIGANTIC"}); err == nil {
+		t.Error("expected error for invalid size")
+	}
+
+	dropSQL, err := BuildDropWarehouseSQL("ANALYTICS_WH")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if dropSQL != `DROP WAREHOUSE "ANALYTICS_WH"` {
+		t.Errorf("got %q", dropSQL)
+	}
+	assertValidWarehouseSQL(t, dropSQL)
 }

@@ -17,10 +17,22 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as backup$0 from "../backup/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as externalvolume$0 from "../externalvolume/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as integrations$0 from "../integrations/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as keypair$0 from "../keypair/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as networkpolicy$0 from "../networkpolicy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as resourcemonitor$0 from "../resourcemonitor/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as role$0 from "../role/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as snowflake$0 from "../snowflake/models.js";
@@ -47,6 +59,13 @@ export function AddBackup(backupSetName: string, bsDb: string, bsSchema: string)
 }
 
 /**
+ * AddExternalVolumeStorageLocation adds a named storage location to an external volume.
+ */
+export function AddExternalVolumeStorageLocation(name: string, loc: externalvolume$0.StorageLocation): $CancellablePromise<void> {
+    return $Call.ByID(4015005649, name, loc);
+}
+
+/**
  * AddUserDelegatedAuth runs ALTER USER … ADD DELEGATED AUTHORIZATION OF ROLE
  * <role> TO SECURITY INTEGRATION <integration>.
  */
@@ -69,6 +88,14 @@ export function AlterBackupSet(name: string, bsDb: string, bsSchema: string, alt
 }
 
 /**
+ * AlterExternalVolumeProperty updates an allow-listed property ("allowWrites"
+ * or "comment") on an external volume.
+ */
+export function AlterExternalVolumeProperty(name: string, property: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(256327787, name, property, value);
+}
+
+/**
  * AlterIntegration runs ALTER <kind> INTEGRATION <name> <clause>. clause is
  * everything after the name — used for `SET TAG …` / `UNSET TAG …` by the
  * Properties modal's tag editor (like AlterWarehouse). The caller is
@@ -85,6 +112,51 @@ export function AlterIntegration(kind: string, name: string, clause: string): $C
  */
 export function AlterIntegrationProperty(kind: string, name: string, property: string, value: string): $CancellablePromise<void> {
     return $Call.ByID(1696214150, kind, name, property, value);
+}
+
+/**
+ * AlterNetworkPolicy runs ALTER NETWORK POLICY <name> <clause>. Used by the
+ * shared useObjectTags hook for SET/UNSET TAG on network policies.
+ */
+export function AlterNetworkPolicy(name: string, clause: string): $CancellablePromise<void> {
+    return $Call.ByID(2758757937, name, clause);
+}
+
+/**
+ * AlterNetworkPolicyComment sets or unsets the COMMENT of a network policy.
+ */
+export function AlterNetworkPolicyComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(2581178130, name, comment);
+}
+
+/**
+ * AlterNetworkPolicyList updates one of ALLOWED_NETWORK_RULE_LIST,
+ * BLOCKED_NETWORK_RULE_LIST, ALLOWED_IP_LIST, or BLOCKED_IP_LIST.
+ */
+export function AlterNetworkPolicyList(name: string, property: string, items: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2246080125, name, property, items);
+}
+
+/**
+ * AlterResourceMonitor builds and executes ALTER RESOURCE MONITOR.
+ */
+export function AlterResourceMonitor(params: resourcemonitor$0.AlterParams): $CancellablePromise<void> {
+    return $Call.ByID(4169417747, params);
+}
+
+/**
+ * AlterRole runs ALTER ROLE <name> <clause>. Used by the shared useObjectTags
+ * hook for SET/UNSET TAG on roles.
+ */
+export function AlterRole(name: string, clause: string): $CancellablePromise<void> {
+    return $Call.ByID(1825524499, name, clause);
+}
+
+/**
+ * AlterRoleComment sets or unsets the COMMENT of a role.
+ */
+export function AlterRoleComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(496848596, name, comment);
 }
 
 /**
@@ -157,6 +229,46 @@ export function BuildApiIntegrationPreviewSQL(params: integrations$0.ApiIntegrat
 }
 
 /**
+ * BuildCreateExternalVolumeSQL returns the CREATE EXTERNAL VOLUME DDL for live
+ * preview without executing it.
+ */
+export function BuildCreateExternalVolumeSQL(params: externalvolume$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(300200666, params);
+}
+
+/**
+ * BuildCreateNetworkPolicySQL returns the CREATE NETWORK POLICY DDL for live
+ * preview without executing it.
+ */
+export function BuildCreateNetworkPolicySQL(params: networkpolicy$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(1657202331, params);
+}
+
+/**
+ * BuildCreateResourceMonitorSQL returns the CREATE RESOURCE MONITOR DDL for
+ * live preview without executing it.
+ */
+export function BuildCreateResourceMonitorSQL(params: resourcemonitor$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(1399151677, params);
+}
+
+/**
+ * BuildCreateRoleSQL returns the CREATE ROLE DDL for live preview without
+ * executing it.
+ */
+export function BuildCreateRoleSQL(params: role$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(3299058813, params);
+}
+
+/**
+ * BuildCreateWarehouseSQL returns the CREATE [INTERACTIVE] WAREHOUSE DDL for
+ * live preview without executing it.
+ */
+export function BuildCreateWarehouseSQL(params: warehouse$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(2343026030, params);
+}
+
+/**
  * CheckAvailableKeyTools returns the list of available key generation methods.
  * "go" (Go built-in crypto) is always present. "openssl" and "ssh-keygen" are
  * included only when their executables are found on PATH.
@@ -212,10 +324,38 @@ export function CreateExternalAccessIntegration(params: integrations$0.ExternalA
 }
 
 /**
+ * CreateExternalVolume builds and executes CREATE EXTERNAL VOLUME.
+ */
+export function CreateExternalVolume(params: externalvolume$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(3106351840, params);
+}
+
+/**
+ * CreateNetworkPolicy builds and executes CREATE NETWORK POLICY.
+ */
+export function CreateNetworkPolicy(params: networkpolicy$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(2235739787, params);
+}
+
+/**
  * CreateNotificationIntegration builds and executes a CREATE NOTIFICATION INTEGRATION DDL.
  */
 export function CreateNotificationIntegration(params: integrations$0.NotificationIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(1293837004, params);
+}
+
+/**
+ * CreateResourceMonitor builds and executes CREATE RESOURCE MONITOR.
+ */
+export function CreateResourceMonitor(params: resourcemonitor$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(3239462245, params);
+}
+
+/**
+ * CreateRole builds and executes CREATE ROLE.
+ */
+export function CreateRole(params: role$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(955629245, params);
 }
 
 /**
@@ -233,11 +373,26 @@ export function CreateStorageIntegration(params: integrations$0.StorageIntegrati
 }
 
 /**
+ * CreateWarehouse builds and executes CREATE [INTERACTIVE] WAREHOUSE.
+ */
+export function CreateWarehouse(params: warehouse$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(3628320016, params);
+}
+
+/**
  * DeleteOldestBackup finds the oldest backup in the set with no legal hold and
  * deletes it.
  */
 export function DeleteOldestBackup(backupSetName: string, bsDb: string, bsSchema: string): $CancellablePromise<void> {
     return $Call.ByID(1272500319, backupSetName, bsDb, bsSchema);
+}
+
+/**
+ * DescribeExternalVolume runs DESCRIBE EXTERNAL VOLUME <name> and returns
+ * parsed properties and storage-location detail cards.
+ */
+export function DescribeExternalVolume(name: string): $CancellablePromise<externalvolume$0.DescribeResult> {
+    return $Call.ByID(3861716309, name);
 }
 
 /**
@@ -248,6 +403,14 @@ export function DeleteOldestBackup(backupSetName: string, bsDb: string, bsSchema
  */
 export function DescribeIntegration(kind: string, name: string): $CancellablePromise<integrations$0.Property[] | null> {
     return $Call.ByID(197723006, kind, name);
+}
+
+/**
+ * DescribeNetworkPolicy runs DESCRIBE NETWORK POLICY <name> and returns parsed
+ * rule/IP lists and raw property pairs.
+ */
+export function DescribeNetworkPolicy(name: string): $CancellablePromise<networkpolicy$0.DescribeResult> {
+    return $Call.ByID(268000180, name);
 }
 
 /**
@@ -265,10 +428,45 @@ export function DropBackupSet(name: string, bsDb: string, bsSchema: string): $Ca
 }
 
 /**
+ * DropExternalVolume drops the named external volume.
+ */
+export function DropExternalVolume(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3899351449, name);
+}
+
+/**
  * DropIntegration drops the named integration.
  */
 export function DropIntegration(name: string): $CancellablePromise<void> {
     return $Call.ByID(3989412186, name);
+}
+
+/**
+ * DropNetworkPolicy drops the named network policy.
+ */
+export function DropNetworkPolicy(name: string): $CancellablePromise<void> {
+    return $Call.ByID(4272884528, name);
+}
+
+/**
+ * DropResourceMonitor drops the named resource monitor.
+ */
+export function DropResourceMonitor(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3073237282, name);
+}
+
+/**
+ * DropRole drops the named role.
+ */
+export function DropRole(name: string): $CancellablePromise<void> {
+    return $Call.ByID(886955384, name);
+}
+
+/**
+ * DropWarehouse drops the named warehouse.
+ */
+export function DropWarehouse(name: string): $CancellablePromise<void> {
+    return $Call.ByID(321294747, name);
 }
 
 /**
@@ -364,6 +562,14 @@ export function GetWarehouseParameters(name: string): $CancellablePromise<snowfl
 }
 
 /**
+ * ListAccountNetworkRules returns all network rules across the account via
+ * SHOW NETWORK RULES IN ACCOUNT to populate network policy rule pickers.
+ */
+export function ListAccountNetworkRules(): $CancellablePromise<networkpolicy$0.AccountNetworkRule[] | null> {
+    return $Call.ByID(1037364893);
+}
+
+/**
  * ListApiIntegrations returns all API integrations visible to the current role.
  */
 export function ListApiIntegrations(): $CancellablePromise<snowflake$0.ApiIntegration[] | null> {
@@ -407,6 +613,13 @@ export function ListExternalVolumes(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * ListExternalVolumesDetailed returns structured rows from SHOW EXTERNAL VOLUMES.
+ */
+export function ListExternalVolumesDetailed(): $CancellablePromise<externalvolume$0.ExternalVolumeRow[] | null> {
+    return $Call.ByID(2283753557);
+}
+
+/**
  * ListIntegrations runs SHOW <kind> INTEGRATIONS and returns structured rows.
  * kind may be "STORAGE", "API", "CATALOG", "EXTERNAL ACCESS", "NOTIFICATION", or "SECURITY".
  */
@@ -415,10 +628,24 @@ export function ListIntegrations(kind: string): $CancellablePromise<snowflake$0.
 }
 
 /**
+ * ListNetworkPolicies returns structured rows from SHOW NETWORK POLICIES.
+ */
+export function ListNetworkPolicies(): $CancellablePromise<networkpolicy$0.NetworkPolicyRow[] | null> {
+    return $Call.ByID(2786549823);
+}
+
+/**
  * ListNotificationIntegrations returns the names of all notification integrations.
  */
 export function ListNotificationIntegrations(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2800997865);
+}
+
+/**
+ * ListResourceMonitors returns structured rows from SHOW RESOURCE MONITORS.
+ */
+export function ListResourceMonitors(): $CancellablePromise<resourcemonitor$0.ResourceMonitorRow[] | null> {
+    return $Call.ByID(3484790806);
 }
 
 /**
@@ -464,6 +691,13 @@ export function ListUsers(): $CancellablePromise<snowflake$0.SnowflakeUser[] | n
 }
 
 /**
+ * RemoveExternalVolumeStorageLocation removes a named storage location from an external volume.
+ */
+export function RemoveExternalVolumeStorageLocation(name: string, locationName: string): $CancellablePromise<void> {
+    return $Call.ByID(3658270170, name, locationName);
+}
+
+/**
  * RemoveUserDelegatedAuth runs ALTER USER … REMOVE DELEGATED … FROM SECURITY
  * INTEGRATION <integration>. An empty role removes every delegated authorization
  * for the integration (the AUTHORIZATIONS form); a role removes just that one.
@@ -479,6 +713,20 @@ export function RemoveUserDelegatedAuth(name: string, role: string, integration:
  */
 export function RemoveUserMfaMethod(name: string, method: string): $CancellablePromise<void> {
     return $Call.ByID(1328850237, name, method);
+}
+
+/**
+ * RenameNetworkPolicy renames a network policy.
+ */
+export function RenameNetworkPolicy(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4173996521, name, newName, caseSensitive);
+}
+
+/**
+ * RenameRole renames a role via ALTER ROLE ... RENAME TO.
+ */
+export function RenameRole(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1887647819, name, newName, caseSensitive);
 }
 
 /**
@@ -522,6 +770,13 @@ export function SetUserTags(name: string, tags: users$0.TagPair[] | null): $Canc
 }
 
 /**
+ * UndropExternalVolume restores a previously dropped external volume by name.
+ */
+export function UndropExternalVolume(name: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2131122650, name, caseSensitive);
+}
+
+/**
  * UnsetUserPolicy runs ALTER USER … UNSET { AUTHENTICATION | PASSWORD | SESSION }
  * POLICY.
  */
@@ -534,4 +789,12 @@ export function UnsetUserPolicy(name: string, kind: string): $CancellablePromise
  */
 export function UnsetUserTags(name: string, tagNames: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3656970764, name, tagNames);
+}
+
+/**
+ * VerifyExternalVolume runs SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('<name>') and
+ * returns structured pass/fail diagnostics.
+ */
+export function VerifyExternalVolume(name: string): $CancellablePromise<externalvolume$0.VerifyResult> {
+    return $Call.ByID(716516825, name);
 }

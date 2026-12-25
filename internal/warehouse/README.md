@@ -6,6 +6,7 @@
 
 Provides all backend logic needed by the warehouse management UI:
 
+- **CREATE / DROP WAREHOUSE builders** — `BuildCreateWarehouseSQL` (supporting standard, Snowpark-Optimized, and `CREATE INTERACTIVE WAREHOUSE`) and `BuildDropWarehouseSQL`.
 - **ALTER WAREHOUSE property builder** — validates enum and integer property values
   and constructs type-safe `ALTER WAREHOUSE ... SET` statements.
 - **Lifecycle operations** — `SUSPEND`, `RESUME IF SUSPENDED`, `ABORT ALL QUERIES`,
@@ -64,6 +65,8 @@ Returns an error for unknown property keys or invalid values.
 
 | Function | SQL |
 |----------|-----|
+| `Create(ctx, client, params)` | Executes `BuildCreateWarehouseSQL` (`CREATE [OR REPLACE] [INTERACTIVE] WAREHOUSE …`) |
+| `Drop(ctx, client, name)` | `DROP WAREHOUSE <name>` |
 | `AlterProperty(ctx, client, name, property, value)` | Executes `BuildAlterWarehousePropertySQL` result |
 | `Suspend(ctx, client, name)` | `ALTER WAREHOUSE <name> SUSPEND` |
 | `Resume(ctx, client, name)` | `ALTER WAREHOUSE <name> RESUME IF SUSPENDED` |

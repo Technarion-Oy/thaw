@@ -9,6 +9,7 @@ import {
   PauseCircleOutlined, PlayCircleOutlined, StopOutlined, FontSizeOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
+import { PickerRow } from "../shared/PropertyRows";
 import ObjectParametersModal from "../common/ObjectParametersModal";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
@@ -20,6 +21,7 @@ import {
   AlterWarehouseAbortAllQueries,
   AlterWarehouseRename,
   AlterWarehouse,
+  ListResourceMonitors,
 } from "../../../bindings/thaw/internal/app/accountservice";
 import TagsRow from "../shared/TagsRow";
 import { useObjectTags } from "../shared/useObjectTags";
@@ -89,6 +91,7 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
   // Action busy state
   const [suspending, setSuspending] = useState(false);
   const [resuming,   setResuming]   = useState(false);
+  const [rmBusy,     setRmBusy]     = useState(false);
 
   const load = useCallback(async (wh: string) => {
     setRows(null);
@@ -396,12 +399,34 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
           <div style={SECTION_HEAD}>Resource & Timeouts</div>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <tbody>
-              <EditRow search={search} label="Resource Monitor"
-                value={get("resource_monitor")}
-                type="text"
-                hint="Name of resource monitor, or empty to clear"
-                onSave={async (v) => setProp("resourceMonitor", v, "Resource Monitor")}
-              />
+              {(!search || "resource monitor".includes(search.toLowerCase())) && (
+                <PickerRow
+                  label="Resource Monitor"
+                  value={get("resource_monitor").toLowerCase() === "null" ? "" : get("resource_monitor")}
+                  load={() => ListResourceMonitors().then((ms) => (ms ?? []).map((m) => m.name))}
+                  busy={rmBusy}
+                  onSet={async (v) => {
+                    setRmBusy(true);
+                    try {
+                      await setProp("resourceMonitor", v, "Resource Monitor");
+                    } catch (e) {
+                      message.error(friendlyError(e));
+                    } finally {
+                      setRmBusy(false);
+                    }
+                  }}
+                  onUnset={async () => {
+                    setRmBusy(true);
+                    try {
+                      await setProp("resourceMonitor", "", "Resource Monitor");
+                    } catch (e) {
+                      message.error(friendlyError(e));
+                    } finally {
+                      setRmBusy(false);
+                    }
+                  }}
+                />
+              )}
               <EditRow search={search} label="Max Concurrency Level"
                 value={getParam("MAX_CONCURRENCY_LEVEL")}
                 type="number"
