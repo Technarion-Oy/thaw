@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package failovergroup
+
+import (
+	"strings"
+	"testing"
+
+	"thaw/internal/snowflake"
+	"thaw/internal/sqlgrammar"
+)
+
+func assertValidSQL(t *testing.T, sql string) {
+	t.Helper()
+	v := sqlgrammar.New(sql)
+	if !v.ParseTopLevel() {
+		t.Fatalf("generated SQL failed sqlgrammar validation:\n%s", sql)
+	}
+}
+
+func TestBuildCreateSQL_PrimaryAndReplica(t *testing.T) {
+	sql, err := BuildCreateSQL(CreateParams{
+		Name:                    "dr_fg",
+		IfNotExists:             true,
+		ObjectTypes:             []string{"DATABASES", "ROLES", "ACCOUNT PARAMETERS", "INTEGRATIONS", "EXTERNAL VOLUMES", "SHARES"},
+		AllowedDatabases:        []string{"PROD_DB", "ANALYTICS"},
+		AllowedExternalVolumes:  []string{"EV_PROD"},
+		AllowedShares:           []string{"SHARE_1"},
+		AllowedIntegrationTypes: []string{"SECURITY INTEGRATIONS", "EXTERNAL ACCESS INTEGRATIONS"},
+		AllowedAccounts:         []string{"MYORG.DR_ACCT", "MYORG.BACKUP_ACCT"},
+		IgnoreEditionCheck:      true,
+		ReplicationSchedule:     "10 MINUTE",
+		OptimizedRefresh:        "TRUE",
+		ErrorIntegration:        "ERR_NOTIF_INT",
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	for _, want := range []string{
+		"CREATE FAILOVER GROUP IF NOT EXISTS dr_fg",
+		"OBJECT_TYPES = DATABASES, ROLES, ACCOUNT PARAMETERS, INTEGRATIONS, EXTERNAL VOLUMES, SHARES",
+		"ALLOWED_DATABASES = PROD_DB, ANALYTICS",
+		"ALLOWED_EXTERNAL_VOLUMES = EV_PROD",
+		"ALLOWED_SHARES = SHARE_1",
+		"ALLOWED_INTEGRATION_TYPES = SECURITY INTEGRATIONS, EXTERNAL ACCESS INTEGRATIONS",
+		"ALLOWED_ACCOUNTS = MYORG.DR_ACCT, MYORG.BACKUP_ACCT",
+		"IGNORE EDITION CHECK",
+		"REPLICATION_SCHEDULE = '10 MINUTE'",
+		"OPTIMIZED_REFRESH = TRUE",
+		"ERROR_INTEGRATION = ERR_NOTIF_INT",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("expected %q in SQL:\n%s", want, sql)
+		}
+	}
+	assertValidSQL(t, sql)
+
+	repSQL, err := BuildCreateSQL(CreateParams{
+		Name:        "dr_fg_replica",
+		IfNotExists: true,
+		AsReplica:   true,
+		ReplicaOf:   "MYORG.PROD_ACCT.DR_FG",
+	})
+	if err != nil {
+		t.Fatalf("unexpected replica err: %v", err)
+	}
+	if repSQL != "CREATE FAILOVER GROUP IF NOT EXISTS dr_fg_replica\n  AS REPLICA OF MYORG.PROD_ACCT.DR_FG" {
+		t.Errorf("unexpected replica SQL: %q", repSQL)
+	}
+	assertValidSQL(t, repSQL)
+
+	// Error cases
+	if _, err := BuildCreateSQL(CreateParams{}); err == nil {
+		t.Error("expected error for missing name")
+	}
+	if _, err := BuildCreateSQL(CreateParams{Name: "fg", AsReplica: true, ReplicaOf: "org.onlytwo"}); err == nil {
+		t.Error("expected error for 2-part replica source")
+	}
+	if _, err := BuildCreateSQL(CreateParams{Name: "fg", AllowedAccounts: []string{"org.a"}}); err == nil {
+		t.Error("expected error for missing object types")
+	}
+	if _, err := BuildCreateSQL(CreateParams{Name: "fg", ObjectTypes: []string{"BOGUS"}, AllowedAccounts: []string{"org.a"}}); err == nil {
+		t.Error("expected error for invalid object type")
+	}
+	if _, err := BuildCreateSQL(CreateParams{Name: "fg", ObjectTypes: []string{"DATABASES"}}); err == nil {
+		t.Error("expected error for missing allowed accounts")
+	}
+	if _, err := BuildCreateSQL(CreateParams{Name: "fg", ObjectTypes: []string{"DATABASES"}, AllowedAccounts: []string{"org.a"}, OptimizedRefresh: "MAYBE"}); err == nil {
+		t.Error("expected error for invalid optimized refresh")
+	}
+}
+
+func TestBuildAlterAndLifecycleSQL(t *testing.T) {
+	setSQL, err := BuildAlterSetObjectsSQL(AlterSetParams{
+		Name:                          "DR_FG",
+		UpdateObjectTypes:             true,
+		ObjectTypes:                   []string{"DATABASES", "INTEGRATIONS", "RESOURCE MONITORS"},
+		UpdateAllowedDatabases:        true,
+		AllowedDatabases:              []string{"DB1", "DB2"},
+		UpdateAllowedExternalVolumes:  true,
+		AllowedExternalVolumes:        []string{"ALL"},
+		UpdateAllowedIntegrationTypes: true,
+		AllowedIntegrationTypes:       []string{"STORAGE INTEGRATIONS"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	assertValidSQL(t, setSQL)
+
+	if _, err := BuildAlterSetObjectsSQL(AlterSetParams{Name: "DR_FG"}); err == nil {
+		t.Error("expected error when no fields selected")
+	}
+
+	cases := []struct {
+		name string
+		fn   func() (string, error)
+		want string
+	}{
+		{"add accounts", func() (string, error) {
+			return BuildAlterListMemberSQL("DR_FG", "ADD", "ALLOWED_ACCOUNTS", []string{"ORG.A1", "ORG.A2"}, true)
+		}, `ALTER FAILOVER GROUP "DR_FG" ADD ORG.A1, ORG.A2 TO ALLOWED_ACCOUNTS IGNORE EDITION CHECK`},
+		{"remove db", func() (string, error) {
+			return BuildAlterListMemberSQL("DR_FG", "REMOVE", "ALLOWED_DATABASES", []string{"DB1"}, false)
+		}, `ALTER FAILOVER GROUP "DR_FG" REMOVE DB1 FROM ALLOWED_DATABASES`},
+		{"set schedule", func() (string, error) { return BuildAlterScheduleSQL("DR_FG", "USING CRON 0 2 * * * UTC") },
+			`ALTER FAILOVER GROUP "DR_FG" SET REPLICATION_SCHEDULE = 'USING CRON 0 2 * * * UTC'`},
+		{"unset schedule", func() (string, error) { return BuildAlterScheduleSQL("DR_FG", "") },
+			`ALTER FAILOVER GROUP "DR_FG" UNSET REPLICATION_SCHEDULE`},
+		{"set opt refresh", func() (string, error) { return BuildAlterOptimizedRefreshSQL("DR_FG", "FALSE") },
+			`ALTER FAILOVER GROUP "DR_FG" SET OPTIMIZED_REFRESH = FALSE`},
+		{"unset opt refresh", func() (string, error) { return BuildAlterOptimizedRefreshSQL("DR_FG", "") },
+			`ALTER FAILOVER GROUP "DR_FG" UNSET OPTIMIZED_REFRESH`},
+		{"set err int", func() (string, error) { return BuildAlterErrorIntegrationSQL("DR_FG", "NOTIF_1") },
+			`ALTER FAILOVER GROUP "DR_FG" SET ERROR_INTEGRATION = NOTIF_1`},
+		{"unset err int", func() (string, error) { return BuildAlterErrorIntegrationSQL("DR_FG", "") },
+			`ALTER FAILOVER GROUP "DR_FG" UNSET ERROR_INTEGRATION`},
+		{"set comment", func() (string, error) { return BuildAlterCommentSQL("DR_FG", "prod dr") },
+			`ALTER FAILOVER GROUP "DR_FG" SET COMMENT = 'prod dr'`},
+		{"unset comment", func() (string, error) { return BuildAlterCommentSQL("DR_FG", "") },
+			`ALTER FAILOVER GROUP "DR_FG" UNSET COMMENT`},
+		{"rename", func() (string, error) { return BuildRenameSQL("DR_FG", "DR_FG_2", false) },
+			`ALTER FAILOVER GROUP "DR_FG" RENAME TO DR_FG_2`},
+		{"refresh", func() (string, error) { return BuildRefreshSQL("DR_FG") },
+			`ALTER FAILOVER GROUP "DR_FG" REFRESH`},
+		{"promote", func() (string, error) { return BuildPromotePrimarySQL("DR_FG") },
+			`ALTER FAILOVER GROUP "DR_FG" PRIMARY`},
+		{"suspend", func() (string, error) { return BuildSuspendSQL("DR_FG", false) },
+			`ALTER FAILOVER GROUP "DR_FG" SUSPEND`},
+		{"suspend immediate", func() (string, error) { return BuildSuspendSQL("DR_FG", true) },
+			`ALTER FAILOVER GROUP "DR_FG" SUSPEND IMMEDIATE`},
+		{"resume", func() (string, error) { return BuildResumeSQL("DR_FG") },
+			`ALTER FAILOVER GROUP "DR_FG" RESUME`},
+		{"drop", func() (string, error) { return BuildDropSQL("DR_FG") },
+			`DROP FAILOVER GROUP "DR_FG"`},
+		{"show dbs", func() (string, error) { return BuildShowDatabasesSQL("DR_FG") },
+			`SHOW DATABASES IN FAILOVER GROUP "DR_FG"`},
+		{"show shares", func() (string, error) { return BuildShowSharesSQL("DR_FG") },
+			`SHOW SHARES IN FAILOVER GROUP "DR_FG"`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.fn()
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+			assertValidSQL(t, got)
+		})
+	}
+}
+
+func TestParseShowAndNameList(t *testing.T) {
+	if rows := ParseShowResult(nil); rows == nil || len(rows) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", rows)
+	}
+	rows := ParseShowResult(&snowflake.QueryResult{
+		Columns: []string{
+			"region_group", "snowflake_region", "created_on", "account_name", "name",
+			"type", "comment", "is_primary", "primary", "object_types",
+			"allowed_integration_types", "allowed_accounts", "organization_name",
+			"account_locator", "replication_schedule", "secondary_state",
+			"next_scheduled_refresh", "owner", "is_listing_auto_fulfillment_group",
+			"error_integration", "is_optimized_refresh_enabled",
+		},
+		Rows: [][]any{{
+			"PUBLIC", "AWS_US_WEST_2", "2026-01-01", "PROD", "DR_FG",
+			"FAILOVER", "primary dr", true, "MYORG.PROD.DR_FG",
+			"[DATABASES, ROLES, ACCOUNT PARAMETERS]",
+			"[SECURITY INTEGRATIONS, STORAGE INTEGRATIONS]",
+			"[MYORG.DR1, MYORG.DR2]", "MYORG", "XY12345",
+			"10 MINUTE", "STARTED", "2026-01-02", "ACCOUNTADMIN", false,
+			"ERR_INT", true,
+		}},
+	})
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+	r := rows[0]
+	if r.Name != "DR_FG" || !r.IsPrimary || !r.IsOptimizedRefreshEnabled || r.ErrorIntegration != "ERR_INT" {
+		t.Fatalf("unexpected parsed row: %+v", r)
+	}
+	if len(r.ObjectTypes) != 3 || r.ObjectTypes[2] != "ACCOUNT PARAMETERS" {
+		t.Errorf("unexpected object types: %+v", r.ObjectTypes)
+	}
+	if len(r.AllowedIntegrationTypes) != 2 || r.AllowedIntegrationTypes[0] != "SECURITY INTEGRATIONS" {
+		t.Errorf("unexpected integration types: %+v", r.AllowedIntegrationTypes)
+	}
+	if len(r.AllowedAccounts) != 2 || r.AllowedAccounts[1] != "MYORG.DR2" {
+		t.Errorf("unexpected allowed accounts: %+v", r.AllowedAccounts)
+	}
+
+	names := ParseNameListResult(&snowflake.QueryResult{
+		Columns: []string{"name"},
+		Rows:    [][]any{{"DB1"}, {"DB2"}},
+	})
+	if len(names) != 2 || names[1] != "DB2" {
+		t.Fatalf("unexpected names: %+v", names)
+	}
+}

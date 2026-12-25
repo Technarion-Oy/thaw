@@ -2,8 +2,12 @@
 // @thaw-domain: Object Browser & Administration
 
 import type * as externalvolume from "../../../bindings/thaw/internal/externalvolume/models";
+import type * as failovergroup from "../../../bindings/thaw/internal/failovergroup/models";
+import type * as managedaccount from "../../../bindings/thaw/internal/managedaccount/models";
 import type * as networkpolicy from "../../../bindings/thaw/internal/networkpolicy/models";
+import type * as replicationgroup from "../../../bindings/thaw/internal/replicationgroup/models";
 import type * as resourcemonitor from "../../../bindings/thaw/internal/resourcemonitor/models";
+import type * as sfconnection from "../../../bindings/thaw/internal/sfconnection/models";
 import { needsQuoting } from "../shared/ObjectNameCaseControl";
 
 // ── Identifier casing ─────────────────────────────────────────────────────────
@@ -215,4 +219,92 @@ export function formatNetworkPolicyCounts(r: networkpolicy.NetworkPolicyRow): st
   if (ar || br) parts.push(`rules: +${ar}/-${br}`);
   if (ai || bi) parts.push(`IPs: +${ai}/-${bi}`);
   return parts.join(" · ") || "no rules/IPs";
+}
+
+// ── Phase 2: Replication, Failover, Connections & Managed Accounts ────────────
+
+export const REPLICATION_OBJECT_TYPES = [
+  "ACCOUNT PARAMETERS",
+  "DATABASES",
+  "EXTERNAL VOLUMES",
+  "INTEGRATIONS",
+  "LISTINGS",
+  "NETWORK POLICIES",
+  "REPLICATION GROUPS",
+  "RESOURCE MONITORS",
+  "ROLES",
+  "SHARES",
+  "USERS",
+  "WAREHOUSES",
+] as const;
+
+export const REPLICATION_INTEGRATION_TYPES = [
+  "API INTEGRATIONS",
+  "EXTERNAL ACCESS INTEGRATIONS",
+  "NOTIFICATION INTEGRATIONS",
+  "SECURITY INTEGRATIONS",
+  "STORAGE INTEGRATIONS",
+] as const;
+
+export function groupRowKey(
+  r: Pick<failovergroup.FailoverGroupRow, "organizationName" | "accountName" | "name">,
+): string {
+  return `${r.organizationName || ""}.${r.accountName || ""}.${r.name}`;
+}
+
+export function formatGroupSubtitle(
+  r: Pick<
+    failovergroup.FailoverGroupRow | replicationgroup.ReplicationGroupRow,
+    "isPrimary" | "accountName" | "replicationSchedule" | "secondaryState" | "objectTypes"
+  >,
+): string {
+  const parts: string[] = [r.isPrimary ? "PRIMARY" : "SECONDARY"];
+  if (r.accountName) parts.push(r.accountName);
+  const objCount = (r.objectTypes ?? []).length;
+  if (objCount > 0) parts.push(`${objCount} type${objCount === 1 ? "" : "s"}`);
+  if (r.replicationSchedule) parts.push(r.replicationSchedule);
+  else if (!r.isPrimary && r.secondaryState) parts.push(r.secondaryState);
+  return parts.join(" · ");
+}
+
+export function connectionRowKey(
+  r: Pick<sfconnection.ConnectionRow, "organizationName" | "accountName" | "name">,
+): string {
+  return `${r.organizationName || ""}.${r.accountName || ""}.${r.name}`;
+}
+
+export function formatConnectionSubtitle(
+  r: Pick<sfconnection.ConnectionRow, "isPrimary" | "accountName" | "snowflakeRegion" | "failoverAllowedToAccounts">,
+): string {
+  const parts: string[] = [r.isPrimary ? "PRIMARY" : "SECONDARY"];
+  if (r.accountName) parts.push(r.accountName);
+  if (r.snowflakeRegion) parts.push(r.snowflakeRegion);
+  const fa = (r.failoverAllowedToAccounts ?? []).length;
+  if (r.isPrimary && fa > 0) parts.push(`${fa} failover target${fa === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+export function formatManagedAccountSubtitle(
+  r: Pick<managedaccount.ManagedAccountRow, "cloud" | "region" | "accountLocator">,
+): string {
+  const parts: string[] = [];
+  if (r.cloud && r.region) parts.push(`${r.cloud} · ${r.region}`);
+  else if (r.region) parts.push(r.region);
+  else if (r.cloud) parts.push(r.cloud);
+  if (r.accountLocator) parts.push(r.accountLocator);
+  return parts.join(" · ") || "READER";
+}
+
+/**
+ * Returns a copy of Managed Account CreateParams with the admin password
+ * replaced by a fixed placeholder so live SQL preview never displays a typed
+ * password in cleartext below the masked input.
+ */
+export function maskManagedAccountPreviewParams(
+  p: managedaccount.CreateParams,
+): managedaccount.CreateParams {
+  return {
+    ...p,
+    adminPassword: p.adminPassword ? "********" : "",
+  };
 }

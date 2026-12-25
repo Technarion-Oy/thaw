@@ -49,6 +49,10 @@ import IntegrationsPanel from "./IntegrationsPanel";
 import ExternalVolumesPanel from "./ExternalVolumesPanel";
 import ResourceMonitorsPanel from "./ResourceMonitorsPanel";
 import NetworkPoliciesPanel from "./NetworkPoliciesPanel";
+import FailoverGroupsPanel from "./FailoverGroupsPanel";
+import ReplicationGroupsPanel from "./ReplicationGroupsPanel";
+import ConnectionsPanel from "./ConnectionsPanel";
+import ManagedAccountsPanel from "./ManagedAccountsPanel";
 
 const { Text } = Typography;
 const CLR_SECONDARY = "var(--text-muted)";
@@ -397,6 +401,10 @@ export default function AccountPanel() {
             {loaded && featureFlags.integrationsManagement && <ExternalVolumesPanel />}
             {loaded && featureFlags.warehouseManagement && <ResourceMonitorsPanel />}
             {loaded && featureFlags.userRoleManagement && <NetworkPoliciesPanel />}
+            {loaded && <FailoverGroupsPanel />}
+            {loaded && <ReplicationGroupsPanel />}
+            {loaded && <ConnectionsPanel />}
+            {loaded && <ManagedAccountsPanel />}
           </div>
         )}
       </>

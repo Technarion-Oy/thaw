@@ -15,9 +15,15 @@ import {
   buildNotifyUsersAlterPayload,
   buildScheduleAlterPayload,
   buildTriggersAlterPayload,
+  connectionRowKey,
   emptyStorageLocation,
+  formatConnectionSubtitle,
+  formatGroupSubtitle,
+  formatManagedAccountSubtitle,
   formatNetworkPolicyCounts,
+  groupRowKey,
   isS3Family,
+  maskManagedAccountPreviewParams,
   parseNotifyUsersCell,
   removeLocationAt,
   removeTriggerAt,
@@ -217,5 +223,82 @@ describe("formatNetworkPolicyCounts", () => {
         entriesInBlockedIpList: "0",
       }),
     ).toBe("no rules/IPs");
+  });
+});
+
+
+describe("Phase 2 replication, connection, and managed account helpers", () => {
+  it("builds unique row keys across org/account/name", () => {
+    expect(groupRowKey({ organizationName: "ORG", accountName: "PROD", name: "FG1" })).toBe("ORG.PROD.FG1");
+    expect(connectionRowKey({ organizationName: "ORG", accountName: "DR", name: "C1" })).toBe("ORG.DR.C1");
+  });
+
+  it("formats failover/replication group subtitles", () => {
+    expect(
+      formatGroupSubtitle({
+        isPrimary: true,
+        accountName: "PROD",
+        objectTypes: ["DATABASES", "ROLES"],
+        replicationSchedule: "10 MINUTE",
+        secondaryState: "",
+      }),
+    ).toBe("PRIMARY · PROD · 2 types · 10 MINUTE");
+
+    expect(
+      formatGroupSubtitle({
+        isPrimary: false,
+        accountName: "DR",
+        objectTypes: ["DATABASES"],
+        replicationSchedule: "",
+        secondaryState: "SUSPENDED",
+      }),
+    ).toBe("SECONDARY · DR · 1 type · SUSPENDED");
+  });
+
+  it("formats connection subtitles", () => {
+    expect(
+      formatConnectionSubtitle({
+        isPrimary: true,
+        accountName: "PROD",
+        snowflakeRegion: "AWS_US_WEST_2",
+        failoverAllowedToAccounts: ["ORG.DR1", "ORG.DR2"],
+      }),
+    ).toBe("PRIMARY · PROD · AWS_US_WEST_2 · 2 failover targets");
+
+    expect(
+      formatConnectionSubtitle({
+        isPrimary: false,
+        accountName: "DR1",
+        snowflakeRegion: "AWS_US_EAST_1",
+        failoverAllowedToAccounts: [],
+      }),
+    ).toBe("SECONDARY · DR1 · AWS_US_EAST_1");
+  });
+
+  it("formats managed account subtitles and masks admin password in preview", () => {
+    expect(
+      formatManagedAccountSubtitle({ cloud: "AWS", region: "US_WEST_2", accountLocator: "XY123" }),
+    ).toBe("AWS · US_WEST_2 · XY123");
+    expect(
+      formatManagedAccountSubtitle({ cloud: "", region: "", accountLocator: "" }),
+    ).toBe("READER");
+
+    const masked = maskManagedAccountPreviewParams({
+      name: "reader_1",
+      caseSensitive: false,
+      adminName: "admin",
+      adminPassword: "super-secret-password",
+      comment: "partner",
+    });
+    expect(masked.adminPassword).toBe("********");
+    expect(
+      maskManagedAccountPreviewParams({
+        name: "reader_1",
+        caseSensitive: false,
+        adminName: "admin",
+        adminPassword: "",
+        comment: "",
+      }).adminPassword,
+    ).toBe("");
   });
 });

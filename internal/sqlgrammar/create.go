@@ -2734,6 +2734,46 @@ func (v *Validator) ParseCreateFailoverGroup() bool {
 			},
 		)
 	}
+	objectTypeItem := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("ACCOUNT", "PARAMETERS") },
+			func() bool { return v.phrase("EXTERNAL", "VOLUMES") },
+			func() bool { return v.phrase("NETWORK", "POLICIES") },
+			func() bool { return v.phrase("REPLICATION", "GROUPS") },
+			func() bool { return v.phrase("RESOURCE", "MONITORS") },
+			v.parseIdentPath,
+		)
+	}
+	objectTypeList := func() bool {
+		return v.Sequence(
+			objectTypeItem,
+			func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, objectTypeItem)
+				})
+			},
+		)
+	}
+	integrationTypeItem := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("EXTERNAL", "ACCESS", "INTEGRATIONS") },
+			func() bool { return v.phrase("API", "INTEGRATIONS") },
+			func() bool { return v.phrase("NOTIFICATION", "INTEGRATIONS") },
+			func() bool { return v.phrase("SECURITY", "INTEGRATIONS") },
+			func() bool { return v.phrase("STORAGE", "INTEGRATIONS") },
+			v.parseIdentPath,
+		)
+	}
+	integrationTypeList := func() bool {
+		return v.Sequence(
+			integrationTypeItem,
+			func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, integrationTypeItem)
+				})
+			},
+		)
+	}
 	return v.Sequence(
 		func() bool { return v.MatchKeyword("CREATE") },
 		func() bool { return v.MatchWord("FAILOVER") },
@@ -2755,11 +2795,11 @@ func (v *Validator) ParseCreateFailoverGroup() bool {
 				func() bool {
 					return v.ZeroOrMore(func() bool {
 						return v.Choice(
-							v.option("OBJECT_TYPES", identList),
+							v.option("OBJECT_TYPES", objectTypeList),
 							v.option("ALLOWED_DATABASES", identList),
 							v.option("ALLOWED_EXTERNAL_VOLUMES", identList),
 							v.option("ALLOWED_SHARES", identList),
-							v.option("ALLOWED_INTEGRATION_TYPES", identList),
+							v.option("ALLOWED_INTEGRATION_TYPES", integrationTypeList),
 							v.option("ALLOWED_ACCOUNTS", identList),
 							func() bool { return v.phrase("IGNORE", "EDITION", "CHECK") },
 							v.option("REPLICATION_SCHEDULE", v.parseString),
@@ -5888,13 +5928,53 @@ func (v *Validator) ParseCreateReplicationGroup() bool {
 			},
 		)
 	}
+	objectTypeItem := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("ACCOUNT", "PARAMETERS") },
+			func() bool { return v.phrase("EXTERNAL", "VOLUMES") },
+			func() bool { return v.phrase("NETWORK", "POLICIES") },
+			func() bool { return v.phrase("REPLICATION", "GROUPS") },
+			func() bool { return v.phrase("RESOURCE", "MONITORS") },
+			v.parseIdentPath,
+		)
+	}
+	objectTypeList := func() bool {
+		return v.Sequence(
+			objectTypeItem,
+			func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, objectTypeItem)
+				})
+			},
+		)
+	}
+	integrationTypeItem := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("EXTERNAL", "ACCESS", "INTEGRATIONS") },
+			func() bool { return v.phrase("API", "INTEGRATIONS") },
+			func() bool { return v.phrase("NOTIFICATION", "INTEGRATIONS") },
+			func() bool { return v.phrase("SECURITY", "INTEGRATIONS") },
+			func() bool { return v.phrase("STORAGE", "INTEGRATIONS") },
+			v.parseIdentPath,
+		)
+	}
+	integrationTypeList := func() bool {
+		return v.Sequence(
+			integrationTypeItem,
+			func() bool {
+				return v.ZeroOrMore(func() bool {
+					return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, integrationTypeItem)
+				})
+			},
+		)
+	}
 	prop := func() bool {
 		return v.Choice(
-			v.option("OBJECT_TYPES", identList),
+			v.option("OBJECT_TYPES", objectTypeList),
 			v.option("ALLOWED_DATABASES", identList),
 			v.option("ALLOWED_EXTERNAL_VOLUMES", identList),
 			v.option("ALLOWED_SHARES", identList),
-			v.option("ALLOWED_INTEGRATION_TYPES", identList),
+			v.option("ALLOWED_INTEGRATION_TYPES", integrationTypeList),
 			v.option("ALLOWED_ACCOUNTS", identList),
 			v.option("REPLICATION_SCHEDULE", v.parseString),
 			v.option("ERROR_INTEGRATION", v.parseIdentPath),

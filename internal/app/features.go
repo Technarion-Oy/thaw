@@ -25,6 +25,7 @@ const (
 	FeatureStages        = "Stages"         // stage file browser / PUT / GET
 	FeatureBackup        = "Backup"         // backup sets, policies, restore
 	FeatureIntegrations  = "Integrations"   // integrations, secrets, external volumes
+	FeatureReplication   = "Replication"    // failover groups, replication groups, connections, managed accounts
 	FeatureUsersRoles    = "Users & Roles"  // user administration
 	FeatureTags          = "Tags"           // object tagging
 	FeatureDbtProjects   = "dbt Projects"   // dbt project objects

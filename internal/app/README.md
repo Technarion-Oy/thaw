@@ -59,10 +59,11 @@ Wails-bound services registered with the runtime:
   account DDL export (`ddl:progress`, `CancelExport`), cross-schema dependency
   analysis, pure SQL CREATE/ALTER/column DDL builders, and SQL string-formatting
   helpers.
-- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `backup.go`) —
+- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `failovergroup.go`, `replicationgroup.go`, `sfconnection.go`, `managedaccount.go`, `backup.go`) —
   account-level administration: users, key-pair generation, roles, warehouses,
-  integrations, external volumes, resource monitors, network policies, and backup
-  policies/sets.
+  integrations, external volumes, resource monitors, network policies, failover
+  groups, replication groups, Client Redirect connections, managed reader
+  accounts, and backup policies/sets.
 - `PolicyService` (`tag.go`, `maskingpolicy.go`, `rowaccesspolicy.go`,
   `aggregationpolicy.go`, `projectionpolicy.go`, `joinpolicy.go`, `privacypolicy.go`,
   `storagelifecyclepolicy.go`, `passwordpolicy.go`, `sessionpolicy.go`,
@@ -113,6 +114,10 @@ nil-check → delegate → return.
 | `externalvolume.go` | External volume IPC: `ListExternalVolumesDetailed` (`SHOW EXTERNAL VOLUMES`), `DescribeExternalVolume` (`DESCRIBE EXTERNAL VOLUME`), `BuildCreateExternalVolumeSQL`, `CreateExternalVolume`, `AlterExternalVolumeProperty`, `AddExternalVolumeStorageLocation`, `RemoveExternalVolumeStorageLocation`, `VerifyExternalVolume` (`SYSTEM$VERIFY_EXTERNAL_VOLUME`), `DropExternalVolume`, and `UndropExternalVolume`. Delegates to `internal/externalvolume`. |
 | `resourcemonitor.go` | Resource monitor IPC: `ListResourceMonitors` (`SHOW RESOURCE MONITORS`), `BuildCreateResourceMonitorSQL`, `CreateResourceMonitor`, `AlterResourceMonitor`, and `DropResourceMonitor`. Delegates to `internal/resourcemonitor`. |
 | `networkpolicy.go` | Network policy IPC: `ListNetworkPolicies` (`SHOW NETWORK POLICIES`), `ListAccountNetworkRules` (`SHOW NETWORK RULES IN ACCOUNT`), `DescribeNetworkPolicy`, `BuildCreateNetworkPolicySQL`, `CreateNetworkPolicy`, `AlterNetworkPolicyList`, `AlterNetworkPolicyComment`, `RenameNetworkPolicy`, `AlterNetworkPolicy` (free-form `ALTER NETWORK POLICY <name> <clause>` for `useObjectTags`), and `DropNetworkPolicy`. Delegates to `internal/networkpolicy`. |
+| `failovergroup.go` | Failover group IPC: `ListFailoverGroups` (`SHOW FAILOVER GROUPS`), `ListFailoverGroupObjects` (`SHOW DATABASES/SHARES IN FAILOVER GROUP`), `BuildCreateFailoverGroupSQL`, `CreateFailoverGroup`, `AlterFailoverGroupObjects`, `AlterFailoverGroupMembers`, `AlterFailoverGroupSchedule`, `AlterFailoverGroupOptimizedRefresh`, `AlterFailoverGroupErrorIntegration`, `AlterFailoverGroupComment`, `RenameFailoverGroup`, `RefreshFailoverGroup`, `PromoteFailoverGroupPrimary`, `SuspendFailoverGroup`, `ResumeFailoverGroup`, and `DropFailoverGroup`. Delegates to `internal/failovergroup`. |
+| `replicationgroup.go` | Replication group IPC: `ListReplicationGroups` (`SHOW REPLICATION GROUPS`, filtered to `REPLICATION` type), `ListReplicationGroupObjects` (`SHOW DATABASES/SHARES IN REPLICATION GROUP`), `BuildCreateReplicationGroupSQL`, `CreateReplicationGroup`, `AlterReplicationGroupObjects`, `AlterReplicationGroupMembers`, `AlterReplicationGroupSchedule`, `AlterReplicationGroupErrorIntegration`, `AlterReplicationGroupComment`, `RenameReplicationGroup`, `RefreshReplicationGroup`, `SuspendReplicationGroup`, `ResumeReplicationGroup`, and `DropReplicationGroup`. Delegates to `internal/replicationgroup`. |
+| `sfconnection.go` | Client Redirect connection IPC: `ListSnowflakeConnections` (`SHOW CONNECTIONS`), `BuildCreateSnowflakeConnectionSQL`, `CreateSnowflakeConnection`, `EnableSnowflakeConnectionFailover`, `DisableSnowflakeConnectionFailover`, `PromoteSnowflakeConnectionPrimary`, `AlterSnowflakeConnectionComment`, and `DropSnowflakeConnection`. Delegates to `internal/sfconnection`. |
+| `managedaccount.go` | Managed (reader) account IPC: `ListManagedAccounts` (`SHOW MANAGED ACCOUNTS`), `BuildCreateManagedAccountSQL`, `CreateManagedAccount`, and `DropManagedAccount`. Delegates to `internal/managedaccount`. |
 | `table.go` | Table settings queries and column DDL builders; delegates to `internal/table` and `internal/column`. Also `AlterTable` (free-form `ALTER TABLE <fqn> <clause>`) — backs the object-level Tags section of the base-table Properties modal, alongside the field-specific `AlterTableProperty` writes. |
 | `backup.go` | Backup set/policy CRUD; delegates to `internal/backup`. |
 | `builders.go` | Miscellaneous SQL-builder IPC methods (key-pair generation via `internal/keypair`, query-history builder via `internal/queryhistory`, etc.). Also the CREATE-only object builders that have no dedicated `<domain>.go` ALTER companion, e.g. `BuildCreateNotebookSql` → `internal/notebook` (the schema-menu Create Notebook form). |
