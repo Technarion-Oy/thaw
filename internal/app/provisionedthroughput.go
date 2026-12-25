@@ -22,11 +22,12 @@ func (s *AccountService) BuildCreateProvisionedThroughputSQL(params provisionedt
 	return provisionedthroughput.BuildCreateSQL(params)
 }
 
-// CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
-func (s *AccountService) CreateProvisionedThroughput(params provisionedthroughput.CreateParams) error {
+// CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT
+// and returns the rendered Snowflake SQL identifier of the created object.
+func (s *AccountService) CreateProvisionedThroughput(params provisionedthroughput.CreateParams) (string, error) {
 	client := s.app.currentClient()
 	if client == nil {
-		return apperrors.ErrNotConnected
+		return "", apperrors.ErrNotConnected
 	}
 	return provisionedthroughput.Create(s.app.fctx(FeatureAccountAdmin), client, params)
 }

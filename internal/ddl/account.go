@@ -22,16 +22,16 @@ import (
 
 // AccountExportResult reports the outcome of exporting account-level objects.
 type AccountExportResult struct {
-	Roles                 int      `json:"roles"`
-	Warehouses            int      `json:"warehouses"`
-	Users                 int      `json:"users"`
-	ResourceMonitors      int      `json:"resourceMonitors"`
-	NetworkPolicies       int      `json:"networkPolicies"`
-	ExternalVolumes       int      `json:"externalVolumes"`
-	Integrations          int      `json:"integrations"`
-	FailoverGroups        int      `json:"failoverGroups"`
-	ReplicationGroups     int      `json:"replicationGroups"`
-	Connections           int      `json:"connections"`
+	Roles               int      `json:"roles"`
+	Warehouses          int      `json:"warehouses"`
+	Users               int      `json:"users"`
+	ResourceMonitors    int      `json:"resourceMonitors"`
+	NetworkPolicies     int      `json:"networkPolicies"`
+	ExternalVolumes     int      `json:"externalVolumes"`
+	Integrations        int      `json:"integrations"`
+	FailoverGroups      int      `json:"failoverGroups"`
+	ReplicationGroups   int      `json:"replicationGroups"`
+	Connections         int      `json:"connections"`
 	ApplicationPackages int      `json:"applicationPackages"`
 	PostgresInstances   int      `json:"postgresInstances"`
 	Errors              []string `json:"errors,omitempty"`

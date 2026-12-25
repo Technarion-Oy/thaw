@@ -90,6 +90,52 @@ func TestBuildProvisionedThroughputSQL(t *testing.T) {
 	assertValidSQL(t, dropSQL)
 }
 
+func TestRenderCreateNameRoundTripsToDescribeAndDrop(t *testing.T) {
+	cases := []struct {
+		name          string
+		input         string
+		caseSensitive bool
+		wantRef       string
+	}{
+		{"bare lowercase folds", "cortex_prod", false, "cortex_prod"},
+		{"case-sensitive preserves exact case", "myPtu", true, `"myPtu"`},
+		{"hyphenated bare name gets quoted", "my-ptu", false, `"my-ptu"`},
+		{"reserved keyword gets quoted", "select", false, `"select"`},
+		{"dotted name parsed as qualified path ignoring CaseSensitive", "a.b", true, "a.b"},
+		{"explicitly quoted literal dot stays single identifier", `"a.b"`, false, `"a.b"`},
+		{"3-part qualified with quoted leaf", `ai_db.cortex."My PTU"`, false, `ai_db.cortex."My PTU"`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ref, err := renderCreateName(tc.input, tc.caseSensitive)
+			if err != nil {
+				t.Fatalf("renderCreateName(%q, %v) err: %v", tc.input, tc.caseSensitive, err)
+			}
+			if ref != tc.wantRef {
+				t.Fatalf("renderCreateName(%q, %v) = %q, want %q", tc.input, tc.caseSensitive, ref, tc.wantRef)
+			}
+			descSQL, err := BuildDescribeSQL(ref)
+			if err != nil {
+				t.Fatalf("BuildDescribeSQL(%q) err: %v", ref, err)
+			}
+			if descSQL != "DESCRIBE PROVISIONED THROUGHPUT "+tc.wantRef {
+				t.Errorf("BuildDescribeSQL(%q) = %q, want suffix %q", ref, descSQL, tc.wantRef)
+			}
+			assertValidSQL(t, descSQL)
+
+			dropSQL, err := BuildDropSQL(ref)
+			if err != nil {
+				t.Fatalf("BuildDropSQL(%q) err: %v", ref, err)
+			}
+			if dropSQL != "DROP PROVISIONED THROUGHPUT "+tc.wantRef {
+				t.Errorf("BuildDropSQL(%q) = %q, want suffix %q", ref, dropSQL, tc.wantRef)
+			}
+			assertValidSQL(t, dropSQL)
+		})
+	}
+}
+
 func TestBuildProvisionedThroughputSQL_Errors(t *testing.T) {
 	if _, err := BuildDescribeSQL(""); err == nil {
 		t.Fatal("expected error for empty describe name")

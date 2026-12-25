@@ -644,9 +644,10 @@ export function CreatePostgresInstance(params: postgresinstance$0.CreateParams):
 }
 
 /**
- * CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
+ * CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT
+ * and returns the rendered Snowflake SQL identifier of the created object.
  */
-export function CreateProvisionedThroughput(params: provisionedthroughput$0.CreateParams): $CancellablePromise<void> {
+export function CreateProvisionedThroughput(params: provisionedthroughput$0.CreateParams): $CancellablePromise<string> {
     return $Call.ByID(295192719, params);
 }
 

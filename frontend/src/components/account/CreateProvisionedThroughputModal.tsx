@@ -56,9 +56,10 @@ export default function CreateProvisionedThroughputModal({ initial, onClose, onS
   );
 
   const runCreate = () => submit(async () => {
-    await CreateProvisionedThroughput(params);
-    message.success(`Provisioned throughput "${params.name}" ${orReplace ? "saved" : "created"}.`);
-    onSuccess(params.name);
+    const renderedName = await CreateProvisionedThroughput(params);
+    const targetName = renderedName || params.name;
+    message.success(`Provisioned throughput ${targetName} ${orReplace ? "saved" : "created"}.`);
+    onSuccess(targetName);
     onClose();
   });
 

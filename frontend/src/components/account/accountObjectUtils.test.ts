@@ -543,7 +543,20 @@ describe("Phase 3 formatters & account export summary", () => {
       termEnd: "2026-07-01",
     });
     expect(extractProvisionedThroughputDefaults("db.sch.ptu_1", pairs).caseSensitive).toBe(false);
-    expect(extractProvisionedThroughputDefaults("my_ptu", pairs).caseSensitive).toBe(true);
+    // Lowercase typed name resolved under Snowflake case-folding: Replace must
+    // keep caseSensitive=false so it replaces CORTEX_PROD instead of creating a
+    // second billed reservation named "cortex_prod".
+    expect(extractProvisionedThroughputDefaults("cortex_prod", pairs)).toMatchObject({
+      name: "cortex_prod",
+      orReplace: true,
+      caseSensitive: false,
+    });
+    // Explicitly quoted case-sensitive reference stays quoted as-is.
+    expect(extractProvisionedThroughputDefaults('"myPtu"', pairs)).toMatchObject({
+      name: '"myPtu"',
+      orReplace: true,
+      caseSensitive: false,
+    });
   });
 
   it("maps every account policy kind to a human label", () => {

@@ -184,9 +184,9 @@ export default function AccountPoliciesPanel() {
               style={{ marginBottom: 6, fontSize: 11, padding: "4px 8px" }}
             />
           )}
-          {!loading && !error && loaded && rows.length === 0 && warnings.length === 0 && !notice && (
+          {!loading && !error && loaded && rows.length === 0 && warnings.length === 0 && (
             <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 4px" }}>
-              No account-level policies attached.
+              {notice ? "No account-level policies found in Account Usage." : "No account-level policies attached."}
             </Text>
           )}
           {!loading && !error && rows.map((r, idx) => (

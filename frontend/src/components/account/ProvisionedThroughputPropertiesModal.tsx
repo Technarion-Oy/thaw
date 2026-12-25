@@ -16,16 +16,20 @@ import CreateProvisionedThroughputModal from "./CreateProvisionedThroughputModal
 
 interface Props {
   name: string;
+  onDescribed?: () => void;
+  onReplaced?: (renderedName: string) => void;
   onClose: (changed: boolean) => void;
 }
 
-export default function ProvisionedThroughputPropertiesModal({ name, onClose }: Props) {
+export default function ProvisionedThroughputPropertiesModal({ name, onDescribed, onReplaced, onClose }: Props) {
   const { message } = AntApp.useApp();
   const [rows, setRows] = useState<snowflake.PropertyPair[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [replaceOpen, setReplaceOpen] = useState(false);
   const changed = useRef(false);
+  const onDescribedRef = useRef(onDescribed);
+  onDescribedRef.current = onDescribed;
 
   const load = useCallback(async () => {
     setRows(null);
@@ -33,6 +37,7 @@ export default function ProvisionedThroughputPropertiesModal({ name, onClose }: 
     try {
       const described = await DescribeProvisionedThroughput(name);
       setRows(described ?? []);
+      onDescribedRef.current?.();
     } catch (e) {
       setError(friendlyError(e));
       setRows([]);
@@ -106,9 +111,10 @@ export default function ProvisionedThroughputPropertiesModal({ name, onClose }: 
         <CreateProvisionedThroughputModal
           initial={extractProvisionedThroughputDefaults(name, rows ?? [])}
           onClose={() => setReplaceOpen(false)}
-          onSuccess={() => {
+          onSuccess={(renderedName) => {
             changed.current = true;
             setReplaceOpen(false);
+            onReplaced?.(renderedName);
             load();
           }}
         />

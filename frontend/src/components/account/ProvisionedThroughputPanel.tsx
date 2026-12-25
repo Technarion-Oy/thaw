@@ -59,7 +59,6 @@ export default function ProvisionedThroughputPanel() {
     const trimmed = rawName.trim();
     if (!trimmed) return;
     setCtxMenu(null);
-    rememberName(trimmed);
     setInspectName(trimmed);
   };
 
@@ -228,6 +227,8 @@ export default function ProvisionedThroughputPanel() {
       {inspectName && (
         <ProvisionedThroughputPropertiesModal
           name={inspectName}
+          onDescribed={() => rememberName(inspectName)}
+          onReplaced={(renderedName) => rememberName(renderedName)}
           onClose={() => setInspectName(null)}
         />
       )}

@@ -23,23 +23,32 @@ type CreateParams struct {
 	TermEnd       string `json:"termEnd"`   // YYYY-MM-DD
 }
 
-// BuildCreateSQL builds CREATE [OR REPLACE] PROVISIONED THROUGHPUT <name> ...
-// Accepts a bare identifier (quoting with CaseSensitive / NeedsQuoting) or a
-// 1-to-3 part qualified reference (e.g. DB.SCHEMA.NAME or "MyDB"."MyPTU").
-func BuildCreateSQL(p CreateParams) (string, error) {
-	name := strings.TrimSpace(p.Name)
+// renderCreateName renders a CreateParams target name as a Snowflake SQL
+// identifier. Any input containing "." or starting with `"` is parsed as a
+// 1-to-3 part qualified reference via snowflake.RenderQualifiedName
+// (CaseSensitive is ignored; to create a single identifier containing a literal
+// dot, wrap it explicitly in double quotes, e.g. `"a.b"`). Otherwise it is
+// rendered as a single identifier via snowflake.QuoteOrBare.
+func renderCreateName(raw string, caseSensitive bool) (string, error) {
+	name := strings.TrimSpace(raw)
 	if name == "" {
 		return "", fmt.Errorf("provisioned throughput name is required")
 	}
-	var renderedName string
 	if strings.Contains(name, ".") || strings.HasPrefix(name, `"`) {
-		var err error
-		renderedName, err = snowflake.RenderQualifiedName("provisioned throughput name", name, 3)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		renderedName = snowflake.QuoteOrBare(name, p.CaseSensitive)
+		return snowflake.RenderQualifiedName("provisioned throughput name", name, 3)
+	}
+	return snowflake.QuoteOrBare(name, caseSensitive), nil
+}
+
+// BuildCreateSQL builds CREATE [OR REPLACE] PROVISIONED THROUGHPUT <name> ...
+// Accepts a bare identifier (quoting with CaseSensitive / NeedsQuoting) or a
+// 1-to-3 part qualified/quoted reference (e.g. DB.SCHEMA.NAME or `"a.b"`).
+// When the input contains "." or starts with `"`, it is parsed as a qualified
+// SQL reference and CaseSensitive is ignored.
+func BuildCreateSQL(p CreateParams) (string, error) {
+	renderedName, err := renderCreateName(p.Name, p.CaseSensitive)
+	if err != nil {
+		return "", err
 	}
 	cp := strings.TrimSpace(p.CloudProvider)
 	if cp == "" {
@@ -150,13 +159,23 @@ func Describe(ctx context.Context, client *snowflake.Client, name string) ([]sno
 	return ParseDescribeResult(res), nil
 }
 
-// Create builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
-func Create(ctx context.Context, client *snowflake.Client, p CreateParams) error {
+// Create builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT,
+// returning the rendered Snowflake SQL identifier (e.g. `cortex_prod`,
+// `"myPtu"`, or `db.sch."My PTU"`) so callers can safely target the exact same
+// object in subsequent DESCRIBE / REPLACE / DROP calls.
+func Create(ctx context.Context, client *snowflake.Client, p CreateParams) (string, error) {
+	renderedName, err := renderCreateName(p.Name, p.CaseSensitive)
+	if err != nil {
+		return "", err
+	}
 	sql, err := BuildCreateSQL(p)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return client.ExecDDL(ctx, sql)
+	if err := client.ExecDDL(ctx, sql); err != nil {
+		return "", err
+	}
+	return renderedName, nil
 }
 
 // Drop runs DROP PROVISIONED THROUGHPUT <name>.

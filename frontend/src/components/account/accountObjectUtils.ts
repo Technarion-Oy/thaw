@@ -593,11 +593,15 @@ export function extractProvisionedThroughputDefaults(
       map.set(k, p.value.trim());
     }
   }
-  const hasDotOrQuote = name.includes(".") || name.trim().startsWith('"');
+  // `name` is already the Snowflake SQL reference that DESCRIBE succeeded with:
+  // bare unquoted identifiers (e.g. `cortex_prod`) resolve via case-folding,
+  // while case-sensitive or special names are already quoted (e.g. `"myPtu"`).
+  // Keep `caseSensitive: false` so replacing a lowercase typed name targets the
+  // folded object rather than creating a second quoted reservation.
   return {
-    name,
+    name: name.trim(),
     orReplace: true,
-    caseSensitive: !hasDotOrQuote && isCaseSensitiveIdent(name),
+    caseSensitive: false,
     cloudProvider: (map.get("cloud_provider") || map.get("cloud_service_provider") || "aws").toLowerCase(),
     model: map.get("model") || map.get("model_name") || "",
     ptus: map.get("ptus") || map.get("ptu_count") || "",
