@@ -31,6 +31,50 @@ export function resolvedIdentName(raw: string, caseSensitive: boolean): string {
   return caseSensitive || needsQuoting(trimmed) ? trimmed : trimmed.toUpperCase();
 }
 
+/**
+ * Returns true when an existing canonical Snowflake identifier from SHOW output
+ * must be double-quoted to target the exact same object in CREATE OR REPLACE /
+ * RENAME / FORK (any identifier that needs quoting or contains lowercase chars).
+ */
+export function isCaseSensitiveIdent(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  return needsQuoting(trimmed) || trimmed !== trimmed.toUpperCase();
+}
+
+/**
+ * Quotes a 1-to-3 part Snowflake identifier coming from SHOW output so mixed-case
+ * or punctuated names survive RenderQualifiedName without folding to uppercase.
+ * Single-part names (the common case for packages/outbound shares) are wrapped
+ * with double-quotes directly; dotted names (such as account-qualified inbound
+ * shares) quote each segment.
+ */
+export function quoteQualifiedIdent(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const quotePart = (p: string) => `"${p.replace(/"/g, '""')}"`;
+  if (!trimmed.includes(".")) {
+    return quotePart(trimmed);
+  }
+  return trimmed
+    .split(".")
+    .map((seg) => {
+      const s = seg.trim();
+      if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+        return s;
+      }
+      return quotePart(s);
+    })
+    .join(".");
+}
+
+export const POSTGRES_APPLY_PROPERTIES = new Set([
+  "computeFamily",
+  "storageSizeGb",
+  "postgresVersion",
+  "postgresSettings",
+]);
+
 // ── External Volume storage-location helpers ──────────────────────────────────
 
 export function emptyStorageLocation(index = 1): externalvolume.StorageLocation {

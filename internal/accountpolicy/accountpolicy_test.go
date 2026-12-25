@@ -3,6 +3,8 @@
 package accountpolicy
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"thaw/internal/snowflake"
@@ -132,4 +134,71 @@ func TestParsePolicyReferencesAndParam(t *testing.T) {
 	if np := ParseNetworkPolicyParamResult(paramRes); np != "CORP_NP" {
 		t.Fatalf("got %q, want CORP_NP", np)
 	}
+}
+
+func TestMergeAttachedResults(t *testing.T) {
+	paramOK := &snowflake.QueryResult{
+		Columns: []string{"key", "value"},
+		Rows:    [][]interface{}{{"NETWORK_POLICY", "CORP_NP"}},
+	}
+	refOK := &snowflake.QueryResult{
+		Columns: []string{"POLICY_DB", "POLICY_SCHEMA", "POLICY_NAME", "POLICY_KIND", "POLICY_STATUS"},
+		Rows: [][]interface{}{
+			{"", "", "CORP_NP", "NETWORK_POLICY", "ACTIVE"},
+			{"GOV", "SEC", "PWD_POL", "PASSWORD_POLICY", "ACTIVE"},
+		},
+	}
+
+	t.Run("merges both sources and deduplicates NETWORK", func(t *testing.T) {
+		res, err := MergeAttachedResults(paramOK, nil, "MYDB", nil, refOK, nil)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Fatalf("expected no warnings, got %v", res.Warnings)
+		}
+		if len(res.Policies) != 2 || res.Policies[0].Kind != "NETWORK" || res.Policies[1].Kind != "PASSWORD" {
+			t.Fatalf("unexpected policies: %+v", res.Policies)
+		}
+	})
+
+	t.Run("surfaces warning when POLICY_REFERENCES fails even if NETWORK_POLICY succeeds", func(t *testing.T) {
+		res, err := MergeAttachedResults(paramOK, nil, "MYDB", nil, nil, errors.New("insufficient privileges"))
+		if err != nil {
+			t.Fatalf("expected partial success, got err: %v", err)
+		}
+		if len(res.Policies) != 1 || res.Policies[0].PolicyName != "CORP_NP" {
+			t.Fatalf("expected network policy preserved: %+v", res.Policies)
+		}
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "POLICY_REFERENCES") {
+			t.Fatalf("expected POLICY_REFERENCES warning, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("surfaces warning when no accessible host database", func(t *testing.T) {
+		res, err := MergeAttachedResults(&snowflake.QueryResult{}, nil, "", errors.New("no accessible database"), nil, nil)
+		if err != nil {
+			t.Fatalf("expected partial success, got err: %v", err)
+		}
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "host database") {
+			t.Fatalf("expected host database warning, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("surfaces warning when NETWORK_POLICY probe fails but POLICY_REFERENCES succeeds", func(t *testing.T) {
+		res, err := MergeAttachedResults(nil, errors.New("denied"), "MYDB", nil, refOK, nil)
+		if err != nil {
+			t.Fatalf("expected partial success, got err: %v", err)
+		}
+		if len(res.Policies) != 2 || len(res.Warnings) != 1 {
+			t.Fatalf("unexpected partial result: %+v", res)
+		}
+	})
+
+	t.Run("returns error when both probes fail", func(t *testing.T) {
+		_, err := MergeAttachedResults(nil, errors.New("param denied"), "MYDB", nil, nil, errors.New("ref denied"))
+		if err == nil {
+			t.Fatal("expected error when both probes fail")
+		}
+	})
 }

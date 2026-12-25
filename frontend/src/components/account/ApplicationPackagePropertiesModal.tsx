@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Alert, Button, Input, Modal, Space, Spin, Tag, message } from "antd";
+import { Alert, App as AntApp, Button, Input, Modal, Space, Spin, Tag } from "antd";
 import { CopyOutlined, InboxOutlined, SearchOutlined, TagsOutlined } from "@ant-design/icons";
 import {
   AlterApplicationPackage,
@@ -22,6 +22,7 @@ interface Props {
 }
 
 export default function ApplicationPackagePropertiesModal({ initialRow, onClose }: Props) {
+  const { modal, message } = AntApp.useApp();
   const name = initialRow.name;
   const [rows, setRows] = useState<snowflake.PropertyPair[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -49,14 +50,31 @@ export default function ApplicationPackagePropertiesModal({ initialRow, onClose 
     alter: (clause) => AlterApplicationPackage(name, clause),
   });
 
-  const get = (key: string) =>
-    rows?.find((r) => r.key.toLowerCase() === key.toLowerCase())?.value ?? "";
+  const get = (key: string, fallback = "") => {
+    const found = rows?.find((r) => r.key.toLowerCase() === key.toLowerCase());
+    return found ? found.value : fallback;
+  };
 
   const saveProp = async (prop: string, val: string) => {
     await AlterApplicationPackageProperty(name, prop, val);
     changed.current = true;
     message.success("Application package updated");
     await load();
+  };
+
+  const confirmEnableOneWay = (prop: "multipleInstances" | "enableReleaseChannels", sqlName: string) => {
+    modal.confirm({
+      title: `Enable ${sqlName} on "${name}"?`,
+      content: `Snowflake only allows setting ${sqlName} = TRUE; once enabled, it cannot be disabled.`,
+      okText: "Enable (TRUE)",
+      onOk: async () => {
+        try {
+          await saveProp(prop, "TRUE");
+        } catch (e) {
+          message.error(friendlyError(e));
+        }
+      },
+    });
   };
 
   const copyAll = () => {
@@ -123,7 +141,7 @@ export default function ApplicationPackagePropertiesModal({ initialRow, onClose 
               <EditRow
                 search={search}
                 label="Comment"
-                value={get("comment") || initialRow.comment}
+                value={get("comment", initialRow.comment)}
                 type="text"
                 hint="Clear to unset"
                 onSave={(v) => saveProp("comment", v)}
@@ -131,7 +149,7 @@ export default function ApplicationPackagePropertiesModal({ initialRow, onClose 
               <EditRow
                 search={search}
                 label="DISTRIBUTION"
-                value={get("distribution") || initialRow.distribution}
+                value={get("distribution", initialRow.distribution)}
                 type="select"
                 options={[
                   { value: "INTERNAL", label: "INTERNAL" },
@@ -142,7 +160,7 @@ export default function ApplicationPackagePropertiesModal({ initialRow, onClose 
               <EditRow
                 search={search}
                 label="DATA_RETENTION_TIME_IN_DAYS"
-                value={get("data_retention_time_in_days") || initialRow.retentionTime}
+                value={get("data_retention_time_in_days", initialRow.retentionTime)}
                 type="number"
                 hint="Clear to unset"
                 onSave={(v) => saveProp("dataRetentionTimeInDays", v)}
@@ -163,19 +181,29 @@ export default function ApplicationPackagePropertiesModal({ initialRow, onClose 
                 hint="Clear to unset"
                 onSave={(v) => saveProp("defaultDdlCollation", v)}
               />
-              <EditRow
+              <InfoRow
                 search={search}
                 label="MULTIPLE_INSTANCES"
                 value={get("multiple_instances") || "FALSE"}
-                type="boolean"
-                onSave={(v) => saveProp("multipleInstances", v)}
+                extra={
+                  get("multiple_instances").toUpperCase() !== "TRUE" ? (
+                    <Button size="small" onClick={() => confirmEnableOneWay("multipleInstances", "MULTIPLE_INSTANCES")}>
+                      Enable (one-way)…
+                    </Button>
+                  ) : undefined
+                }
               />
-              <EditRow
+              <InfoRow
                 search={search}
                 label="ENABLE_RELEASE_CHANNELS"
                 value={get("enable_release_channels") || "FALSE"}
-                type="boolean"
-                onSave={(v) => saveProp("enableReleaseChannels", v)}
+                extra={
+                  get("enable_release_channels").toUpperCase() !== "TRUE" ? (
+                    <Button size="small" onClick={() => confirmEnableOneWay("enableReleaseChannels", "ENABLE_RELEASE_CHANNELS")}>
+                      Enable (one-way)…
+                    </Button>
+                  ) : undefined
+                }
               />
               <EditRow
                 search={search}

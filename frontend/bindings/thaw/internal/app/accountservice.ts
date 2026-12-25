@@ -1012,9 +1012,10 @@ export function ListAccountNetworkRules(): $CancellablePromise<networkpolicy$0.A
 /**
  * ListAccountPolicies returns all policies currently attached at the account
  * level (combining SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT with
- * INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT').
+ * INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT'),
+ * along with any non-fatal probe warnings.
  */
-export function ListAccountPolicies(): $CancellablePromise<accountpolicy$0.AttachedPolicy[] | null> {
+export function ListAccountPolicies(): $CancellablePromise<accountpolicy$0.ListResult> {
     return $Call.ByID(2702271446);
 }
 

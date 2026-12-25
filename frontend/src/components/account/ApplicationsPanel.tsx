@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef } from "react";
-import { App as AntApp, Button, Checkbox, Dropdown, Spin, Tag, Typography, message } from "antd";
+import { Alert, App as AntApp, Button, Checkbox, Dropdown, Spin, Tag, Typography } from "antd";
 import {
   AppstoreOutlined,
   CaretDownFilled,
@@ -24,6 +24,7 @@ import type * as nativeapp from "../../../bindings/thaw/internal/nativeapp/model
 import { friendlyError } from "../common/PropertyRows";
 import AccountCtxMenuItem from "./AccountCtxMenuItem";
 import { formatApplicationSubtitle, formatApplicationPackageSubtitle } from "./accountObjectUtils";
+import { quoteIdent } from "./userPropertyUtils";
 import CreateApplicationModal from "./CreateApplicationModal";
 import ApplicationPropertiesModal from "./ApplicationPropertiesModal";
 import CreateApplicationPackageModal from "./CreateApplicationPackageModal";
@@ -40,12 +41,13 @@ interface CtxMenu {
 }
 
 export default function ApplicationsPanel() {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
 
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [partialWarning, setPartialWarning] = useState<string | null>(null);
   const [apps, setApps] = useState<nativeapp.ApplicationRow[]>([]);
   const [packages, setPackages] = useState<nativeapp.ApplicationPackageRow[]>([]);
 
@@ -70,6 +72,7 @@ export default function ApplicationsPanel() {
   const load = async () => {
     setLoading(true);
     setError(null);
+    setPartialWarning(null);
     const [appsRes, pkgsRes] = await Promise.allSettled([
       ListApplications(),
       ListApplicationPackages(),
@@ -77,7 +80,11 @@ export default function ApplicationsPanel() {
     setApps(appsRes.status === "fulfilled" ? (appsRes.value ?? []) : []);
     setPackages(pkgsRes.status === "fulfilled" ? (pkgsRes.value ?? []) : []);
     if (appsRes.status === "rejected" && pkgsRes.status === "rejected") {
-      setError(friendlyError(appsRes.reason));
+      setError(`Applications: ${friendlyError(appsRes.reason)} · Packages: ${friendlyError(pkgsRes.reason)}`);
+    } else if (appsRes.status === "rejected") {
+      setPartialWarning(`Could not load applications: ${friendlyError(appsRes.reason)}`);
+    } else if (pkgsRes.status === "rejected") {
+      setPartialWarning(`Could not load application packages: ${friendlyError(pkgsRes.reason)}`);
     }
     setLoaded(true);
     setLoading(false);
@@ -205,7 +212,10 @@ export default function ApplicationsPanel() {
           {!loading && error && (
             <Text style={{ fontSize: 11, color: "#f85149", display: "block", padding: "2px 4px" }}>{error}</Text>
           )}
-          {!loading && !error && loaded && totalCount === 0 && (
+          {!loading && !error && partialWarning && (
+            <Alert type="warning" showIcon message={partialWarning} style={{ marginBottom: 6, fontSize: 11, padding: "4px 8px" }} />
+          )}
+          {!loading && !error && loaded && totalCount === 0 && !partialWarning && (
             <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 4px" }}>
               No applications or packages found.
             </Text>
@@ -345,7 +355,7 @@ export default function ApplicationsPanel() {
                 icon={<CloudUploadOutlined style={{ fontSize: 12 }} />}
                 label="Install Application from Package…"
                 onClick={() => {
-                  const pkgName = ctxMenu.pkgRow!.name;
+                  const pkgName = quoteIdent(ctxMenu.pkgRow!.name);
                   setCtxMenu(null);
                   setCreateAppInitialPkg(pkgName);
                   setCreateAppOpen(true);

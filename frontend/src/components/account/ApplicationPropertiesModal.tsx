@@ -13,7 +13,6 @@ import {
   Space,
   Spin,
   Tag,
-  message,
 } from "antd";
 import {
   AppstoreOutlined,
@@ -56,7 +55,7 @@ interface Props {
 }
 
 export default function ApplicationPropertiesModal({ initialRow, onClose }: Props) {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
   const quotedIgnoreCase = useQuotedIdentifiers();
 
   const [name, setName] = useState(initialRow.name);
@@ -121,8 +120,10 @@ export default function ApplicationPropertiesModal({ initialRow, onClose }: Prop
     alter: (clause) => AlterApplication(name, clause),
   });
 
-  const get = (key: string) =>
-    rows?.find((r) => r.key.toLowerCase() === key.toLowerCase())?.value ?? "";
+  const get = (key: string, fallback = "") => {
+    const found = rows?.find((r) => r.key.toLowerCase() === key.toLowerCase());
+    return found ? found.value : fallback;
+  };
 
   const saveProp = async (prop: string, val: string) => {
     await AlterApplicationProperty(name, prop, val);
@@ -356,7 +357,7 @@ export default function ApplicationPropertiesModal({ initialRow, onClose }: Prop
               <EditRow
                 search={search}
                 label="Comment"
-                value={get("comment") || initialRow.comment}
+                value={get("comment", initialRow.comment)}
                 type="text"
                 hint="Clear to unset"
                 onSave={(v) => saveProp("comment", v)}

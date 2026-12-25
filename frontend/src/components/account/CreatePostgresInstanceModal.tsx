@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useMemo } from "react";
-import { App as AntApp, Form, Input, Segmented, Select, message } from "antd";
+import { App as AntApp, Form, Input, Segmented, Select } from "antd";
 import { DatabaseOutlined } from "@ant-design/icons";
 import {
   BuildCreatePostgresInstanceSQL,
@@ -31,7 +31,7 @@ const COMPUTE_FAMILIES = [
 ];
 
 export default function CreatePostgresInstanceModal({ existingInstances, onClose, onSuccess }: Props) {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
   const [form] = Form.useForm();
   const quotedIgnoreCase = useQuotedIdentifiers();
   const { creating, error, setError, submit } = useCreateSubmit();
@@ -149,7 +149,19 @@ export default function CreatePostgresInstanceModal({ existingInstances, onClose
         <Form.Item label="Creation Mode">
           <Segmented
             value={mode}
-            onChange={(v) => setMode(v as "new" | "fork")}
+            onChange={(v) => {
+              const next = v as "new" | "fork";
+              setMode(next);
+              if (next === "fork") {
+                setComputeFamily("");
+                setStorageSizeGb("");
+                setHighAvailability("");
+              } else {
+                if (!computeFamily) setComputeFamily("STANDARD_M");
+                if (!storageSizeGb) setStorageSizeGb("100");
+                if (!highAvailability) setHighAvailability("FALSE");
+              }
+            }}
             options={[
               { label: "New Instance", value: "new" },
               { label: "Fork Existing Instance", value: "fork" },
@@ -214,18 +226,26 @@ export default function CreatePostgresInstanceModal({ existingInstances, onClose
           <Form.Item label="COMPUTE_FAMILY" required={mode === "new"}>
             <Select
               showSearch
-              value={computeFamily}
-              onChange={setComputeFamily}
+              allowClear={mode === "fork"}
+              value={computeFamily || undefined}
+              onChange={(v) => setComputeFamily(v ?? "")}
+              placeholder={mode === "fork" ? "Inherit from source" : "STANDARD_M"}
               options={COMPUTE_FAMILIES.map((f) => ({ value: f, label: f }))}
             />
           </Form.Item>
           <Form.Item label="STORAGE_SIZE_GB" required={mode === "new"}>
-            <Input value={storageSizeGb} onChange={(e) => setStorageSizeGb(e.target.value)} placeholder="100" />
+            <Input
+              value={storageSizeGb}
+              onChange={(e) => setStorageSizeGb(e.target.value)}
+              placeholder={mode === "fork" ? "Inherit" : "100"}
+            />
           </Form.Item>
           <Form.Item label="HIGH_AVAILABILITY">
             <Select
-              value={highAvailability}
-              onChange={setHighAvailability}
+              allowClear={mode === "fork"}
+              value={highAvailability || undefined}
+              onChange={(v) => setHighAvailability(v ?? "")}
+              placeholder={mode === "fork" ? "Inherit" : "FALSE"}
               options={[
                 { value: "FALSE", label: "FALSE" },
                 { value: "TRUE", label: "TRUE" },

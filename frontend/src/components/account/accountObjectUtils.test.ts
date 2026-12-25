@@ -34,10 +34,12 @@ import {
   formatPostgresInstanceSubtitle,
   formatProvisionedThroughputSubtitle,
   groupRowKey,
+  isCaseSensitiveIdent,
   isS3Family,
   maskManagedAccountPreviewParams,
   objectsPreloadWarnings,
   parseNotifyUsersCell,
+  quoteQualifiedIdent,
   removeLocationAt,
   removeTriggerAt,
   replicationGroupActions,
@@ -562,5 +564,17 @@ describe("Phase 3 formatters & account export summary", () => {
     })).toBe(
       "3 roles, 1 warehouse, 2 users, 1 resource monitor, 2 network policies, 1 external volume, 1 failover group, 1 connection, 1 Postgres instance, 1 provisioned throughput exported.",
     );
+  });
+
+  it("detects case-sensitive identifiers and quotes qualified SHOW names", () => {
+    expect(isCaseSensitiveIdent("MY_PT")).toBe(false);
+    expect(isCaseSensitiveIdent("my_pt")).toBe(true);
+    expect(isCaseSensitiveIdent("MyPt")).toBe(true);
+    expect(isCaseSensitiveIdent("my-pt")).toBe(true);
+
+    expect(quoteQualifiedIdent("myPkg")).toBe('"myPkg"');
+    expect(quoteQualifiedIdent("my-pkg")).toBe('"my-pkg"');
+    expect(quoteQualifiedIdent("ORG.ACCT.MyShare")).toBe('"ORG"."ACCT"."MyShare"');
+    expect(quoteQualifiedIdent('ORG.ACCT."MyShare"')).toBe('"ORG"."ACCT"."MyShare"');
   });
 });

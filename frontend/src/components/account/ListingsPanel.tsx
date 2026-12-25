@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef } from "react";
-import { App as AntApp, Button, Segmented, Select, Spin, Tag, Typography, message } from "antd";
+import { App as AntApp, Button, Segmented, Select, Spin, Tag, Typography } from "antd";
 import {
   CaretDownFilled,
   CaretRightFilled,
@@ -40,7 +40,7 @@ interface CtxMenu {
 }
 
 export default function ListingsPanel() {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
 
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState<ViewMode>("mine");
@@ -50,6 +50,8 @@ export default function ListingsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [myListings, setMyListings] = useState<listing.ListingRow[]>([]);
   const [availListings, setAvailListings] = useState<listing.AvailableListingRow[]>([]);
+
+  const loadReqIdRef = useRef(0);
 
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
   const ctxRef = useRef<HTMLDivElement>(null);
@@ -71,21 +73,27 @@ export default function ListingsPanel() {
   }, [ctxMenu]);
 
   const load = async (targetMode: ViewMode = mode, targetFilter: string = availFilter) => {
+    const reqId = ++loadReqIdRef.current;
     setLoading(true);
     setError(null);
     try {
       if (targetMode === "mine") {
         const data = await ListListings();
+        if (reqId !== loadReqIdRef.current) return;
         setMyListings(data ?? []);
       } else {
         const data = await ListAvailableListings(targetFilter, 200);
+        if (reqId !== loadReqIdRef.current) return;
         setAvailListings(data ?? []);
       }
       setLoaded(true);
     } catch (e) {
+      if (reqId !== loadReqIdRef.current) return;
       setError(friendlyError(e));
     } finally {
-      setLoading(false);
+      if (reqId === loadReqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -95,15 +103,30 @@ export default function ListingsPanel() {
     if (next && !loaded && !loading) load();
   };
 
-  const handleAction = async (name: string, action: "PUBLISH" | "UNPUBLISH" | "REVIEW") => {
+  const handleAction = (name: string, action: "PUBLISH" | "UNPUBLISH" | "REVIEW") => {
     setCtxMenu(null);
-    try {
-      await AlterListingAction(name, action);
-      message.success(`Listing "${name}": ${action} submitted`);
-      await load("mine");
-    } catch (e) {
-      message.error(friendlyError(e));
+    const run = async () => {
+      try {
+        await AlterListingAction(name, action);
+        message.success(`Listing "${name}": ${action} submitted`);
+        await load("mine");
+      } catch (e) {
+        message.error(friendlyError(e));
+      }
+    };
+    if (action === "PUBLISH" || action === "UNPUBLISH") {
+      modal.confirm({
+        title: `${action === "PUBLISH" ? "Publish" : "Unpublish"} listing "${name}"?`,
+        content: action === "PUBLISH"
+          ? "Publishing makes the listing live for target consumers."
+          : "Unpublishing hides the listing from new consumers.",
+        okText: action === "PUBLISH" ? "Publish" : "Unpublish",
+        okButtonProps: action === "UNPUBLISH" ? { danger: true } : undefined,
+        onOk: run,
+      });
+      return;
     }
+    run();
   };
 
   const handleDrop = (name: string) => {

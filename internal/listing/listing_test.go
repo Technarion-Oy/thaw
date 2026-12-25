@@ -49,7 +49,7 @@ func TestBuildListingSQL(t *testing.T) {
 	createStage, err := BuildCreateSQL(CreateParams{
 		Name:          "pkg_listing",
 		TargetType:    "APPLICATION_PACKAGE",
-		TargetName:    "my_app_pkg",
+		TargetName:    `"MyPkg"`,
 		SourceMode:    "STAGE",
 		StageLocation: "@db.sch.stg/manifest.yml",
 		Publish:       "TRUE",
@@ -57,7 +57,22 @@ func TestBuildListingSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
+	if !strings.Contains(createStage, `APPLICATION PACKAGE "MyPkg"`) {
+		t.Errorf("expected quoted package name, got:\n%s", createStage)
+	}
 	assertValidSQL(t, createStage)
+
+	createQualShare, err := BuildCreateSQL(CreateParams{
+		Name:         "qual_share_listing",
+		TargetType:   "SHARE",
+		TargetName:   `MYORG.ACCT."MyShare"`,
+		SourceMode:   "YAML",
+		ManifestYAML: "title: Shared",
+	})
+	if err != nil {
+		t.Fatalf("qualified share err: %v", err)
+	}
+	assertValidSQL(t, createQualShare)
 
 	sqls := []struct {
 		fn func() (string, error)

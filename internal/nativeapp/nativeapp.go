@@ -182,6 +182,9 @@ func BuildCreateApplicationSQL(p CreateApplicationParams) (string, error) {
 	}
 
 	if v := strings.TrimSpace(p.DebugMode); v != "" {
+		if sourceType != "APPLICATION_PACKAGE" || (usingMode != "VERSION" && usingMode != "STAGE_PATH") {
+			return "", fmt.Errorf("DEBUG_MODE is only supported when creating from an APPLICATION PACKAGE using VERSION or a stage path")
+		}
 		bv, err := snowflake.ValidateEnumValue("DEBUG_MODE", v, validBools...)
 		if err != nil {
 			return "", err
@@ -411,17 +414,17 @@ func BuildCreatePackageSQL(p CreatePackageParams) (string, error) {
 		b.WriteString(d)
 	}
 	if v := strings.TrimSpace(p.MultipleInstances); v != "" {
-		bv, err := snowflake.ValidateEnumValue("MULTIPLE_INSTANCES", v, validBools...)
+		bv, err := snowflake.ValidateEnumValue("MULTIPLE_INSTANCES", v, "TRUE")
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("MULTIPLE_INSTANCES can only be set to TRUE (cannot be disabled once enabled)")
 		}
 		b.WriteString("\n  MULTIPLE_INSTANCES = ")
 		b.WriteString(bv)
 	}
 	if v := strings.TrimSpace(p.EnableReleaseChannels); v != "" {
-		bv, err := snowflake.ValidateEnumValue("ENABLE_RELEASE_CHANNELS", v, validBools...)
+		bv, err := snowflake.ValidateEnumValue("ENABLE_RELEASE_CHANNELS", v, "TRUE")
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("ENABLE_RELEASE_CHANNELS can only be set to TRUE (cannot be disabled once enabled)")
 		}
 		b.WriteString("\n  ENABLE_RELEASE_CHANNELS = ")
 		b.WriteString(bv)
@@ -489,15 +492,15 @@ func BuildAlterPackagePropertySQL(name, property, value string) (string, error) 
 		}
 		return fmt.Sprintf("ALTER APPLICATION PACKAGE %s SET DEFAULT_DDL_COLLATION = %s", qName, snowflake.QuoteTextLit(val)), nil
 	case "multipleInstances":
-		bv, err := snowflake.ValidateEnumValue("MULTIPLE_INSTANCES", val, validBools...)
+		bv, err := snowflake.ValidateEnumValue("MULTIPLE_INSTANCES", val, "TRUE")
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("MULTIPLE_INSTANCES can only be set to TRUE (cannot be disabled once enabled)")
 		}
 		return fmt.Sprintf("ALTER APPLICATION PACKAGE %s SET MULTIPLE_INSTANCES = %s", qName, bv), nil
 	case "enableReleaseChannels":
-		bv, err := snowflake.ValidateEnumValue("ENABLE_RELEASE_CHANNELS", val, validBools...)
+		bv, err := snowflake.ValidateEnumValue("ENABLE_RELEASE_CHANNELS", val, "TRUE")
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("ENABLE_RELEASE_CHANNELS can only be set to TRUE (cannot be disabled once enabled)")
 		}
 		return fmt.Sprintf("ALTER APPLICATION PACKAGE %s SET ENABLE_RELEASE_CHANNELS = %s", qName, bv), nil
 	case "listingAutoRefresh":

@@ -216,14 +216,15 @@ func ReconstructApplicationPackageDDL(r nativeapp.ApplicationPackageRow) (string
 }
 
 // ReconstructPostgresInstanceDDL builds a CREATE POSTGRES INSTANCE statement
-// from SHOW POSTGRES INSTANCES metadata (authentication authority defaults to
-// POSTGRES when not reported by SHOW).
+// from SHOW POSTGRES INSTANCES metadata. Because SHOW POSTGRES INSTANCES does
+// not expose AUTHENTICATION_AUTHORITY, the exported file carries a note calling
+// out the POSTGRES default.
 func ReconstructPostgresInstanceDDL(r postgresinstance.PostgresInstanceRow) (string, error) {
 	ha := "FALSE"
 	if r.HighAvailability {
 		ha = "TRUE"
 	}
-	return postgresinstance.BuildCreateSQL(postgresinstance.CreateParams{
+	sql, err := postgresinstance.BuildCreateSQL(postgresinstance.CreateParams{
 		Name:                    r.Name,
 		CaseSensitive:           snowflake.NeedsQuoting(r.Name),
 		ComputeFamily:           r.ComputeFamily,
@@ -233,6 +234,135 @@ func ReconstructPostgresInstanceDDL(r postgresinstance.PostgresInstanceRow) (str
 		HighAvailability:        ha,
 		Comment:                 r.Comment,
 	})
+	if err != nil {
+		return "", err
+	}
+	return "-- Note: AUTHENTICATION_AUTHORITY is not reported by SHOW POSTGRES INSTANCES and defaults to POSTGRES below.\n" + sql, nil
+}
+
+func hasObjectType(types []string, target string) bool {
+	for _, t := range types {
+		if strings.EqualFold(strings.TrimSpace(t), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAccountIdentity(id snowflake.AccountIdentity) bool {
+	return strings.TrimSpace(id.AccountName) != "" || strings.TrimSpace(id.AccountLocator) != ""
+}
+
+// exportFailoverGroupRows reconstructs and writes SQL files for local failover
+// groups. Extracted for unit testing of local filtering and ListObjects error
+// handling without a live Snowflake connection.
+func exportFailoverGroupRows(
+	outputDir string,
+	rows []failovergroup.FailoverGroupRow,
+	listObjects func(name string) (failovergroup.ObjectsResult, error),
+) (exported int, errs []string) {
+	for _, fg := range rows {
+		if !fg.IsLocal {
+			continue
+		}
+		var objs failovergroup.ObjectsResult
+		if fg.IsPrimary {
+			var err error
+			objs, err = listObjects(fg.Name)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("failover group %s objects: %v", fg.Name, err))
+				continue
+			}
+			var missing []string
+			if hasObjectType(fg.ObjectTypes, "DATABASES") && objs.DatabasesError != "" {
+				missing = append(missing, "databases: "+objs.DatabasesError)
+			}
+			if hasObjectType(fg.ObjectTypes, "SHARES") && objs.SharesError != "" {
+				missing = append(missing, "shares: "+objs.SharesError)
+			}
+			if len(missing) > 0 {
+				errs = append(errs, fmt.Sprintf("failover group %s: incomplete object list (%s)", fg.Name, strings.Join(missing, "; ")))
+				continue
+			}
+		}
+		src, err := ReconstructFailoverGroupDDL(fg, objs)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("failover group %s: %v", fg.Name, err))
+			continue
+		}
+		if writeErr := writeAccountSQL(outputDir, "failover_groups", fg.Name, src); writeErr != nil {
+			errs = append(errs, fmt.Sprintf("write failover group %s: %v", fg.Name, writeErr))
+			continue
+		}
+		exported++
+	}
+	return exported, errs
+}
+
+// exportReplicationGroupRows reconstructs and writes SQL files for local
+// replication groups. Extracted for unit testing without a live connection.
+func exportReplicationGroupRows(
+	outputDir string,
+	rows []replicationgroup.ReplicationGroupRow,
+	listObjects func(name string) (replicationgroup.ObjectsResult, error),
+) (exported int, errs []string) {
+	for _, rg := range rows {
+		if !rg.IsLocal {
+			continue
+		}
+		var objs replicationgroup.ObjectsResult
+		if rg.IsPrimary {
+			var err error
+			objs, err = listObjects(rg.Name)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("replication group %s objects: %v", rg.Name, err))
+				continue
+			}
+			var missing []string
+			if hasObjectType(rg.ObjectTypes, "DATABASES") && objs.DatabasesError != "" {
+				missing = append(missing, "databases: "+objs.DatabasesError)
+			}
+			if hasObjectType(rg.ObjectTypes, "SHARES") && objs.SharesError != "" {
+				missing = append(missing, "shares: "+objs.SharesError)
+			}
+			if len(missing) > 0 {
+				errs = append(errs, fmt.Sprintf("replication group %s: incomplete object list (%s)", rg.Name, strings.Join(missing, "; ")))
+				continue
+			}
+		}
+		src, err := ReconstructReplicationGroupDDL(rg, objs)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("replication group %s: %v", rg.Name, err))
+			continue
+		}
+		if writeErr := writeAccountSQL(outputDir, "replication_groups", rg.Name, src); writeErr != nil {
+			errs = append(errs, fmt.Sprintf("write replication group %s: %v", rg.Name, writeErr))
+			continue
+		}
+		exported++
+	}
+	return exported, errs
+}
+
+// exportConnectionRows reconstructs and writes SQL files for local Client
+// Redirect connections. Extracted for unit testing without a live connection.
+func exportConnectionRows(outputDir string, rows []sfconnection.ConnectionRow) (exported int, errs []string) {
+	for _, conn := range rows {
+		if !conn.IsLocal {
+			continue
+		}
+		src, err := ReconstructConnectionDDL(conn)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("connection %s: %v", conn.Name, err))
+			continue
+		}
+		if writeErr := writeAccountSQL(outputDir, "connections", conn.Name, src); writeErr != nil {
+			errs = append(errs, fmt.Sprintf("write connection %s: %v", conn.Name, writeErr))
+			continue
+		}
+		exported++
+	}
+	return exported, errs
 }
 
 // ReconstructProvisionedThroughputDDL builds a CREATE PROVISIONED THROUGHPUT
@@ -395,80 +525,49 @@ func ExportAccountObjects(ctx context.Context, client *snowflake.Client, outputD
 		}
 	}
 
-	// ── Failover Groups (local account only) ─────────────────────────────────
-	if fgs, err := failovergroup.List(ctx, client); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("list failover groups: %v", err))
-	} else {
-		for _, fg := range fgs {
-			if !fg.IsLocal {
-				continue
-			}
-			src, err := client.GetObjectDDL(ctx, "", "", "FAILOVER GROUP", fg.Name, "")
-			if err != nil {
-				var objs failovergroup.ObjectsResult
-				if fg.IsPrimary {
-					objs, _ = failovergroup.ListObjects(ctx, client, fg.Name)
-				}
-				src, err = ReconstructFailoverGroupDDL(fg, objs)
-				if err != nil {
-					result.Errors = append(result.Errors, fmt.Sprintf("failover group %s: %v", fg.Name, err))
-					continue
-				}
-			}
-			if writeErr := writeAccountSQL(outputDir, "failover_groups", fg.Name, src); writeErr != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("write failover group %s: %v", fg.Name, writeErr))
-				continue
-			}
-			result.FailoverGroups++
+	// ── Org-wide local-filtered objects (Failover Groups, Replication Groups, Connections) ──
+	// Resolve the connected account identity explicitly so we never silently
+	// skip all org-wide rows when CURRENT_ACCOUNT_NAME/LOCATOR cannot be queried.
+	acctID, acctIDErr := client.CurrentAccountIdentity(ctx)
+	if acctIDErr != nil || !hasAccountIdentity(acctID) {
+		if acctIDErr != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("resolve account identity (skipping failover groups, replication groups, connections): %v", acctIDErr))
+		} else {
+			result.Errors = append(result.Errors, "resolve account identity returned empty identity (skipping failover groups, replication groups, connections)")
 		}
-	}
-
-	// ── Replication Groups (local account only) ──────────────────────────────
-	if rgs, err := replicationgroup.List(ctx, client); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("list replication groups: %v", err))
 	} else {
-		for _, rg := range rgs {
-			if !rg.IsLocal {
-				continue
-			}
-			src, err := client.GetObjectDDL(ctx, "", "", "REPLICATION GROUP", rg.Name, "")
-			if err != nil {
-				var objs replicationgroup.ObjectsResult
-				if rg.IsPrimary {
-					objs, _ = replicationgroup.ListObjects(ctx, client, rg.Name)
-				}
-				src, err = ReconstructReplicationGroupDDL(rg, objs)
-				if err != nil {
-					result.Errors = append(result.Errors, fmt.Sprintf("replication group %s: %v", rg.Name, err))
-					continue
-				}
-			}
-			if writeErr := writeAccountSQL(outputDir, "replication_groups", rg.Name, src); writeErr != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("write replication group %s: %v", rg.Name, writeErr))
-				continue
-			}
-			result.ReplicationGroups++
+		// ── Failover Groups (local account only; reconstructed directly) ─────
+		if fgs, err := failovergroup.List(ctx, client); err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("list failover groups: %v", err))
+		} else {
+			fgs = failovergroup.MarkLocalRows(fgs, acctID)
+			n, errs := exportFailoverGroupRows(outputDir, fgs, func(name string) (failovergroup.ObjectsResult, error) {
+				return failovergroup.ListObjects(ctx, client, name)
+			})
+			result.FailoverGroups += n
+			result.Errors = append(result.Errors, errs...)
 		}
-	}
 
-	// ── Connections (local account only) ─────────────────────────────────────
-	if conns, err := sfconnection.List(ctx, client); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("list connections: %v", err))
-	} else {
-		for _, conn := range conns {
-			if !conn.IsLocal {
-				continue
-			}
-			src, err := ReconstructConnectionDDL(conn)
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("connection %s: %v", conn.Name, err))
-				continue
-			}
-			if writeErr := writeAccountSQL(outputDir, "connections", conn.Name, src); writeErr != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("write connection %s: %v", conn.Name, writeErr))
-				continue
-			}
-			result.Connections++
+		// ── Replication Groups (local account only; reconstructed directly) ──
+		if rgs, err := replicationgroup.List(ctx, client); err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("list replication groups: %v", err))
+		} else {
+			rgs = replicationgroup.MarkLocalRows(rgs, acctID)
+			n, errs := exportReplicationGroupRows(outputDir, rgs, func(name string) (replicationgroup.ObjectsResult, error) {
+				return replicationgroup.ListObjects(ctx, client, name)
+			})
+			result.ReplicationGroups += n
+			result.Errors = append(result.Errors, errs...)
+		}
+
+		// ── Connections (local account only) ─────────────────────────────────
+		if conns, err := sfconnection.List(ctx, client); err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("list connections: %v", err))
+		} else {
+			conns = sfconnection.MarkLocalRows(conns, acctID)
+			n, errs := exportConnectionRows(outputDir, conns)
+			result.Connections += n
+			result.Errors = append(result.Errors, errs...)
 		}
 	}
 

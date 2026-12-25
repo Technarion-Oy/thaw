@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useMemo } from "react";
-import { Checkbox, Form, Input, Segmented, Select, message } from "antd";
+import { App as AntApp, Checkbox, Form, Input, Segmented, Select } from "antd";
 import { ShopOutlined } from "@ant-design/icons";
 import {
   BuildCreateListingSQL,
@@ -16,6 +16,8 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import SqlPreview from "../shared/SqlPreview";
 import { useCreateSubmit, useQuotedIdentifiers, useSqlPreview } from "../shared/createModalHooks";
 import { useMcpFormSync } from "../shared/useMcpFormSync";
+import { quoteQualifiedIdent } from "./accountObjectUtils";
+import { quoteIdent } from "./userPropertyUtils";
 
 interface Props {
   onClose: () => void;
@@ -29,6 +31,7 @@ listing_terms:
   type: "STANDARD"`;
 
 export default function CreateListingModal({ onClose, onSuccess }: Props) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const quotedIgnoreCase = useQuotedIdentifiers();
   const { creating, error, setError, submit } = useCreateSubmit();
@@ -53,10 +56,10 @@ export default function CreateListingModal({ onClose, onSuccess }: Props) {
   useEffect(() => {
     let active = true;
     ListShares()
-      .then((rows) => { if (active) setShareOptions((rows ?? []).map((s) => ({ value: s, label: s }))); })
+      .then((rows) => { if (active) setShareOptions((rows ?? []).map((s) => ({ value: quoteQualifiedIdent(s), label: s }))); })
       .catch(() => {});
     ListApplicationPackages()
-      .then((rows) => { if (active) setPkgOptions((rows ?? []).map((p) => ({ value: p.name, label: p.name }))); })
+      .then((rows) => { if (active) setPkgOptions((rows ?? []).map((p) => ({ value: quoteIdent(p.name), label: p.name }))); })
       .catch(() => {});
     return () => { active = false; };
   }, []);

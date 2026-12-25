@@ -10,15 +10,16 @@ import (
 
 // ListAccountPolicies returns all policies currently attached at the account
 // level (combining SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT with
-// INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT').
-func (s *AccountService) ListAccountPolicies() ([]accountpolicy.AttachedPolicy, error) {
+// INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT'),
+// along with any non-fatal probe warnings.
+func (s *AccountService) ListAccountPolicies() (accountpolicy.ListResult, error) {
 	client := s.app.currentClient()
 	if client == nil {
-		return nil, apperrors.ErrNotConnected
+		return accountpolicy.ListResult{}, apperrors.ErrNotConnected
 	}
 	ctx := s.app.fctx(FeatureAccountAdmin)
-	hostDB, _ := accountLevelFuncDatabase(ctx, client)
-	return accountpolicy.ListAttached(ctx, client, hostDB)
+	hostDB, hostDBErr := accountLevelFuncDatabase(ctx, client)
+	return accountpolicy.ListAttached(ctx, client, hostDB, hostDBErr)
 }
 
 // BuildSetAccountPolicySQL returns ALTER ACCOUNT SET ... POLICY SQL for live preview.

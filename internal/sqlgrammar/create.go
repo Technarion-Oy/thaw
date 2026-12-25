@@ -5625,18 +5625,34 @@ func (v *Validator) ParseCreatePostgresInstance() bool {
 		return v.Sequence(
 			func() bool { return v.MatchWord("FORK") },
 			v.parseIdentPath,
-			func() bool {
-				return v.Optional(func() bool {
-					return v.Sequence(
-						v.wordsValue("AT", "BEFORE"),
-						func() bool { return v.Match(sqltok.LParen) },
-						func() bool {
-							return v.Choice(v.arrowOption("TIMESTAMP"), v.arrowOption("OFFSET"))
-						},
-						func() bool { return v.Match(sqltok.RParen) },
-					)
-				})
-			},
+		// AT / BEFORE ( TIMESTAMP => '<ts>' [ :: <type> ] | OFFSET => <num> )
+		func() bool {
+			return v.Optional(func() bool {
+				return v.Sequence(
+					v.wordsValue("AT", "BEFORE"),
+					func() bool { return v.Match(sqltok.LParen) },
+					func() bool {
+						return v.Choice(
+							func() bool {
+								return v.Sequence(
+									v.arrowOption("TIMESTAMP"),
+									func() bool {
+										return v.Optional(func() bool {
+											return v.Sequence(
+												func() bool { return v.MatchOp("::") },
+												v.parseIdentPath,
+											)
+										})
+									},
+								)
+							},
+							v.arrowOption("OFFSET"),
+						)
+					},
+					func() bool { return v.Match(sqltok.RParen) },
+				)
+			})
+		},
 		)
 	}
 	return v.Sequence(

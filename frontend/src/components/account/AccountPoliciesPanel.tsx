@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef } from "react";
-import { App as AntApp, Button, Spin, Tag, Typography, message } from "antd";
+import { Alert, App as AntApp, Button, Select, Spin, Tag, Typography } from "antd";
 import {
   CaretDownFilled,
   CaretRightFilled,
@@ -31,12 +31,13 @@ interface CtxMenu {
 }
 
 export default function AccountPoliciesPanel() {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
 
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [rows, setRows] = useState<accountpolicy.AttachedPolicy[]>([]);
 
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
@@ -57,9 +58,11 @@ export default function AccountPoliciesPanel() {
   const load = async () => {
     setLoading(true);
     setError(null);
+    setWarnings([]);
     try {
       const data = await ListAccountPolicies();
-      setRows(data ?? []);
+      setRows(data?.policies ?? []);
+      setWarnings(data?.warnings ?? []);
       setLoaded(true);
     } catch (e) {
       setError(friendlyError(e));
@@ -77,14 +80,34 @@ export default function AccountPoliciesPanel() {
   const handleUnset = (row: accountpolicy.AttachedPolicy) => {
     setCtxMenu(null);
     const kindLabel = accountPolicyKindLabel(row.kind);
+    const supportsScope = row.kind === "AUTHENTICATION" || row.kind === "SESSION";
+    let selectedScope = "";
+
     modal.confirm({
       title: `Detach ${kindLabel} policy "${row.policyName}" from account?`,
-      content: `Runs ALTER ACCOUNT UNSET for the ${kindLabel.toLowerCase()} policy.`,
+      content: supportsScope ? (
+        <div>
+          <div style={{ marginBottom: 8, fontSize: 12 }}>
+            Snowflake&apos;s POLICY_REFERENCES view does not report whether this policy is attached account-wide or to a specific user scope. Select the scope to unset:
+          </div>
+          <Select
+            size="small"
+            defaultValue=""
+            onChange={(v) => { selectedScope = v; }}
+            style={{ width: "100%" }}
+            options={[
+              { value: "", label: "Account default (no user scope)" },
+              { value: "PERSON", label: "FOR ALL PERSON USERS" },
+              { value: "SERVICE", label: "FOR ALL SERVICE USERS" },
+            ]}
+          />
+        </div>
+      ) : `Runs ALTER ACCOUNT UNSET for the ${kindLabel.toLowerCase()} policy.`,
       okText: "Detach",
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          await UnsetAccountPolicy({ kind: row.kind, userScope: "" });
+          await UnsetAccountPolicy({ kind: row.kind, userScope: supportsScope ? selectedScope : "" });
           message.success(`${kindLabel} policy detached from account`);
           await load();
         } catch (e) {
@@ -142,14 +165,22 @@ export default function AccountPoliciesPanel() {
           {!loading && error && (
             <Text style={{ fontSize: 11, color: "#f85149", display: "block", padding: "2px 4px" }}>{error}</Text>
           )}
-          {!loading && !error && loaded && rows.length === 0 && (
+          {!loading && !error && warnings.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              message={warnings.join(" ")}
+              style={{ marginBottom: 6, fontSize: 11, padding: "4px 8px" }}
+            />
+          )}
+          {!loading && !error && loaded && rows.length === 0 && warnings.length === 0 && (
             <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 4px" }}>
               No account-level policies attached.
             </Text>
           )}
-          {!loading && !error && rows.map((r) => (
+          {!loading && !error && rows.map((r, idx) => (
             <div
-              key={`${r.kind}:${r.policyName}:${r.scope}`}
+              key={`${r.kind}:${r.policyName}:${r.scope}:${idx}`}
               style={{ display: "flex", flexDirection: "column", padding: "4px 6px", borderRadius: 4, cursor: "pointer", fontSize: 12, color: "var(--text)" }}
               onContextMenu={(e) => {
                 e.preventDefault();

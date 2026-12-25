@@ -3,6 +3,7 @@
 
 export type {
     AttachedPolicy,
+    ListResult,
     SetPolicyParams,
     UnsetPolicyParams
 } from "./models.js";

@@ -165,7 +165,7 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 		if tn == "" {
 			return "", fmt.Errorf("share name is required")
 		}
-		ref, err := snowflake.RenderQualifiedName("share name", tn, 1)
+		ref, err := snowflake.RenderQualifiedName("share name", tn, 3)
 		if err != nil {
 			return "", err
 		}

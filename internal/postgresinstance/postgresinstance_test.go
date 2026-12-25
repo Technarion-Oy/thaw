@@ -54,7 +54,7 @@ func TestBuildCreateSQL(t *testing.T) {
 
 	forkSQL, err := BuildCreateSQL(CreateParams{
 		Name:             "pg_dev",
-		ForkSource:       "pg_prod",
+		ForkSource:       "MyPgProd",
 		ForkTimeMode:     "BEFORE_OFFSET",
 		ForkTimeValue:    "-300",
 		ComputeFamily:    "STANDARD_S",
@@ -63,7 +63,33 @@ func TestBuildCreateSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fork err: %v", err)
 	}
+	if !strings.Contains(forkSQL, `FORK "MyPgProd"`) {
+		t.Errorf("expected quoted FORK source, got:\n%s", forkSQL)
+	}
 	assertValidSQL(t, forkSQL)
+
+	forkTsSQL, err := BuildCreateSQL(CreateParams{
+		Name:          "pg_pit",
+		ForkSource:    "pg_prod",
+		ForkTimeMode:  "AT_TIMESTAMP",
+		ForkTimeValue: "2026-06-01 00:00:00 +0000",
+	})
+	if err != nil {
+		t.Fatalf("fork timestamp err: %v", err)
+	}
+	if !strings.Contains(forkTsSQL, "AT (TIMESTAMP => '2026-06-01 00:00:00 +0000'::TIMESTAMP_TZ)") {
+		t.Errorf("expected ::TIMESTAMP_TZ cast, got:\n%s", forkTsSQL)
+	}
+	assertValidSQL(t, forkTsSQL)
+
+	if _, err := BuildCreateSQL(CreateParams{
+		Name:          "pg_bad",
+		ForkSource:    "pg_prod",
+		ForkTimeMode:  "BEFORE_OFFSET",
+		ForkTimeValue: "300",
+	}); err == nil {
+		t.Fatal("expected error for positive OFFSET")
+	}
 }
 
 func TestBuildAlterAndLifecycleSQL(t *testing.T) {
@@ -90,6 +116,17 @@ func TestBuildAlterAndLifecycleSQL(t *testing.T) {
 			t.Fatalf("alter %+v err: %v", p, err)
 		}
 		assertValidSQL(t, sql)
+	}
+
+	if _, err := BuildAlterPropertySQL(AlterPropertyParams{
+		Name: "PG1", Property: "comment", Value: "nope", ApplyMode: "IMMEDIATELY",
+	}); err == nil {
+		t.Fatal("expected error when APPLY IMMEDIATELY is used on comment")
+	}
+	if _, err := BuildAlterPropertySQL(AlterPropertyParams{
+		Name: "PG1", Property: "networkPolicy", Value: "NP1", ApplyMode: "IMMEDIATELY",
+	}); err == nil {
+		t.Fatal("expected error when APPLY IMMEDIATELY is used on networkPolicy")
 	}
 
 	lifecycle := []func() (string, error){
@@ -119,5 +156,25 @@ func TestParseShowResult(t *testing.T) {
 	rows := ParseShowResult(res)
 	if len(rows) != 1 || rows[0].Name != "PG_PROD" || !rows[0].HighAvailability || rows[0].Host != "pg.snowflake.app" {
 		t.Fatalf("unexpected rows: %+v", rows)
+	}
+}
+
+func TestFormatCommandOutput(t *testing.T) {
+	res := &snowflake.QueryResult{
+		Columns: []string{"status", "host", "access_roles", "default_database"},
+		Rows: [][]interface{}{
+			{"Postgres instance created.", "pg.snowflake.app", `{"snowflake_admin":"secret1","application":"secret2"}`, "postgres"},
+		},
+	}
+	got := FormatCommandOutput(res)
+	for _, want := range []string{
+		"status: Postgres instance created.",
+		"host: pg.snowflake.app",
+		`access_roles: {"snowflake_admin":"secret1","application":"secret2"}`,
+		"default_database: postgres",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in formatted output:\n%s", want, got)
+		}
 	}
 }

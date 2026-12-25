@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useMemo } from "react";
-import { Checkbox, Form, Input, Segmented, Select, message } from "antd";
+import { App as AntApp, Checkbox, Form, Input, Segmented, Select } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
 import {
   BuildSetAccountPolicySQL,
@@ -34,6 +34,7 @@ interface Props {
 }
 
 export default function AttachAccountPolicyModal({ initialMode = "set", onClose, onSuccess }: Props) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const { creating, error, setError, submit } = useCreateSubmit();
 

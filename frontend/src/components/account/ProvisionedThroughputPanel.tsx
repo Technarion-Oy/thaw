@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef } from "react";
-import { App as AntApp, Button, Spin, Tag, Typography, message } from "antd";
+import { App as AntApp, Button, Spin, Tag, Typography } from "antd";
 import {
   CaretDownFilled,
   CaretRightFilled,
@@ -33,7 +33,7 @@ interface CtxMenu {
 }
 
 export default function ProvisionedThroughputPanel() {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
 
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);

@@ -19,6 +19,14 @@ type AttachedPolicy struct {
 	Scope      string `json:"scope"`      // "" | "FOR ALL PERSON USERS" | "FOR ALL SERVICE USERS" | "FOR ALL APPLICATIONS"
 }
 
+// ListResult holds the account-level policies returned by ListAttached along
+// with any non-fatal warnings when one of the underlying metadata probes
+// (NETWORK_POLICY account parameter or INFORMATION_SCHEMA.POLICY_REFERENCES)
+// failed or could not be run.
+type ListResult struct {
+	Policies []AttachedPolicy `json:"policies"`
+	Warnings []string         `json:"warnings"`
+}
 // SetPolicyParams holds parameters for ALTER ACCOUNT SET ... POLICY.
 type SetPolicyParams struct {
 	Kind       string `json:"kind"`       // NETWORK | AUTHENTICATION | SESSION | PASSWORD | PACKAGES | FEATURE | MAINTENANCE
@@ -239,31 +247,76 @@ func ParseNetworkPolicyParamResult(res *snowflake.QueryResult) string {
 
 // ── Live execution helpers ───────────────────────────────────────────────────
 
+// MergeAttachedResults combines the results/errors of the two account-policy
+// probes (SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT and
+// INFORMATION_SCHEMA.POLICY_REFERENCES). Partial failures are surfaced as
+// Warnings alongside whatever policies were retrieved so missing privileges or
+// an absent host database never masquerade as "no policies attached".
+func MergeAttachedResults(
+	paramRes *snowflake.QueryResult,
+	paramErr error,
+	hostDB string,
+	hostDBErr error,
+	refRes *snowflake.QueryResult,
+	refErr error,
+) (ListResult, error) {
+	out := ListResult{
+		Policies: make([]AttachedPolicy, 0, 8),
+		Warnings: make([]string, 0, 2),
+	}
+	seenNetwork := false
+
+	if paramErr != nil {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("Could not read account NETWORK_POLICY parameter: %v", paramErr))
+	} else if np := ParseNetworkPolicyParamResult(paramRes); np != "" {
+		seenNetwork = true
+		out.Policies = append(out.Policies, AttachedPolicy{
+			Kind:       "NETWORK",
+			PolicyName: np,
+			PolicyFQN:  snowflake.QuoteIdent(np),
+			Status:     "ACTIVE",
+		})
+	}
+
+	var refFailure error
+	switch {
+	case hostDB == "":
+		if hostDBErr != nil {
+			refFailure = hostDBErr
+			out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES (no accessible host database): %v", hostDBErr))
+		} else {
+			refFailure = fmt.Errorf("no accessible database to host INFORMATION_SCHEMA.POLICY_REFERENCES")
+			out.Warnings = append(out.Warnings, "Could not query account POLICY_REFERENCES: no accessible database.")
+		}
+	case refErr != nil:
+		refFailure = refErr
+		out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES: %v", refErr))
+	default:
+		for _, p := range ParsePolicyReferencesResult(refRes) {
+			if p.Kind == "NETWORK" && seenNetwork {
+				continue
+			}
+			out.Policies = append(out.Policies, p)
+		}
+	}
+
+	if paramErr != nil && refFailure != nil {
+		return out, fmt.Errorf("failed to inspect account policies: %w; %v", paramErr, refFailure)
+	}
+	return out, nil
+}
+
 // ListAttached collects account-level policy attachments by combining:
 //   - SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT (authoritative for NETWORK_POLICY)
 //   - TABLE(<hostDB>.INFORMATION_SCHEMA.POLICY_REFERENCES(REF_ENTITY_NAME => CURRENT_ACCOUNT_NAME(), REF_ENTITY_DOMAIN => 'ACCOUNT'))
 //
-// Each source is best-effort when hostDB is empty or privileges differ, returning
-// the merged list and surfacing an error only if all probes fail.
-func ListAttached(ctx context.Context, client *snowflake.Client, hostDB string) ([]AttachedPolicy, error) {
-	out := make([]AttachedPolicy, 0, 8)
-	seenNetwork := false
+// Partial probe failures are returned in ListResult.Warnings rather than being
+// silently hidden.
+func ListAttached(ctx context.Context, client *snowflake.Client, hostDB string, hostDBErr error) (ListResult, error) {
+	paramRes, paramErr := client.QuerySingle(ctx, "SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT")
 
-	var paramErr, refErr error
-	if paramRes, err := client.QuerySingle(ctx, "SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT"); err == nil {
-		if np := ParseNetworkPolicyParamResult(paramRes); np != "" {
-			seenNetwork = true
-			out = append(out, AttachedPolicy{
-				Kind:       "NETWORK",
-				PolicyName: np,
-				PolicyFQN:  snowflake.QuoteIdent(np),
-				Status:     "ACTIVE",
-			})
-		}
-	} else {
-		paramErr = err
-	}
-
+	var refRes *snowflake.QueryResult
+	var refErr error
 	if hostDB != "" {
 		sql := fmt.Sprintf(
 			"SELECT POLICY_DB, POLICY_SCHEMA, POLICY_NAME, POLICY_KIND, POLICY_STATUS "+
@@ -271,22 +324,10 @@ func ListAttached(ctx context.Context, client *snowflake.Client, hostDB string) 
 				"ORDER BY POLICY_KIND, POLICY_NAME",
 			snowflake.QuoteIdent(hostDB),
 		)
-		if refRes, err := client.QuerySingle(ctx, sql); err == nil {
-			for _, p := range ParsePolicyReferencesResult(refRes) {
-				if p.Kind == "NETWORK" && seenNetwork {
-					continue
-				}
-				out = append(out, p)
-			}
-		} else {
-			refErr = err
-		}
+		refRes, refErr = client.QuerySingle(ctx, sql)
 	}
 
-	if len(out) == 0 && paramErr != nil && (hostDB == "" || refErr != nil) {
-		return nil, paramErr
-	}
-	return out, nil
+	return MergeAttachedResults(paramRes, paramErr, hostDB, hostDBErr, refRes, refErr)
 }
 
 // Set attaches a policy at the account level.

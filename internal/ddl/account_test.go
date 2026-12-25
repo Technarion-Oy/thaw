@@ -3,6 +3,7 @@
 package ddl
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"thaw/internal/replicationgroup"
 	"thaw/internal/resourcemonitor"
 	"thaw/internal/sfconnection"
+	"thaw/internal/snowflake"
 	"thaw/internal/sqlgrammar"
 )
 
@@ -200,4 +202,115 @@ func TestWriteAccountSQL(t *testing.T) {
 	if string(b) != "CREATE RESOURCE MONITOR RM_1;\n" {
 		t.Fatalf("unexpected file content: %q", string(b))
 	}
+}
+
+func TestExportOrgWideLocalFilteringAndErrors(t *testing.T) {
+	t.Run("failover groups record ListObjects and partial DatabasesError without writing incomplete files", func(t *testing.T) {
+		dir := t.TempDir()
+		id := snowflake.AccountIdentity{OrganizationName: "MYORG", AccountName: "PROD"}
+		rows := failovergroup.MarkLocalRows([]failovergroup.FailoverGroupRow{
+			{
+				OrganizationName: "MYORG",
+				AccountName:      "REMOTE",
+				Name:             "FG_REMOTE",
+				IsPrimary:        true,
+				ObjectTypes:      []string{"ROLES"},
+				AllowedAccounts:  []string{"MYORG.DR"},
+			},
+			{
+				OrganizationName: "MYORG",
+				AccountName:      "PROD",
+				Name:             "FG_OK",
+				IsPrimary:        true,
+				ObjectTypes:      []string{"DATABASES"},
+				AllowedAccounts:  []string{"MYORG.DR"},
+			},
+			{
+				OrganizationName: "MYORG",
+				AccountName:      "PROD",
+				Name:             "FG_PARTIAL_ERR",
+				IsPrimary:        true,
+				ObjectTypes:      []string{"DATABASES"},
+				AllowedAccounts:  []string{"MYORG.DR"},
+			},
+			{
+				OrganizationName: "MYORG",
+				AccountName:      "PROD",
+				Name:             "FG_LIST_ERR",
+				IsPrimary:        true,
+				ObjectTypes:      []string{"ROLES"},
+				AllowedAccounts:  []string{"MYORG.DR"},
+			},
+		}, id)
+
+		exported, errs := exportFailoverGroupRows(dir, rows, func(name string) (failovergroup.ObjectsResult, error) {
+			switch name {
+			case "FG_OK":
+				return failovergroup.ObjectsResult{Databases: []string{"DB1"}}, nil
+			case "FG_PARTIAL_ERR":
+				return failovergroup.ObjectsResult{DatabasesError: "insufficient privileges"}, nil
+			default:
+				return failovergroup.ObjectsResult{}, errors.New("boom")
+			}
+		})
+
+		if exported != 1 {
+			t.Fatalf("expected 1 exported failover group, got %d (errs=%v)", exported, errs)
+		}
+		if len(errs) != 2 {
+			t.Fatalf("expected 2 errors, got %v", errs)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "_account", "failover_groups", "FG_OK.sql")); err != nil {
+			t.Fatalf("expected FG_OK.sql to exist: %v", err)
+		}
+		for _, absent := range []string{"FG_REMOTE.sql", "FG_PARTIAL_ERR.sql", "FG_LIST_ERR.sql"} {
+			if _, err := os.Stat(filepath.Join(dir, "_account", "failover_groups", absent)); !os.IsNotExist(err) {
+				t.Fatalf("expected %s NOT to be written", absent)
+			}
+		}
+	})
+
+	t.Run("replication groups record incomplete shares error", func(t *testing.T) {
+		dir := t.TempDir()
+		rows := []replicationgroup.ReplicationGroupRow{
+			{
+				Name:            "RG_BAD",
+				IsLocal:         true,
+				IsPrimary:       true,
+				ObjectTypes:     []string{"SHARES"},
+				AllowedAccounts: []string{"MYORG.DR"},
+			},
+		}
+		exported, errs := exportReplicationGroupRows(dir, rows, func(string) (replicationgroup.ObjectsResult, error) {
+			return replicationgroup.ObjectsResult{SharesError: "denied"}, nil
+		})
+		if exported != 0 || len(errs) != 1 || !strings.Contains(errs[0], "incomplete object list") {
+			t.Fatalf("expected 0 exported + incomplete error, got exported=%d errs=%v", exported, errs)
+		}
+	})
+
+	t.Run("connections skip remote rows and export local rows", func(t *testing.T) {
+		dir := t.TempDir()
+		id := snowflake.AccountIdentity{OrganizationName: "MYORG", AccountName: "PROD"}
+		rows := sfconnection.MarkLocalRows([]sfconnection.ConnectionRow{
+			{OrganizationName: "MYORG", AccountName: "REMOTE", Name: "C1", IsPrimary: true},
+			{OrganizationName: "MYORG", AccountName: "PROD", Name: "C2", IsPrimary: true},
+		}, id)
+		exported, errs := exportConnectionRows(dir, rows)
+		if exported != 1 || len(errs) != 0 {
+			t.Fatalf("got exported=%d errs=%v", exported, errs)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "_account", "connections", "C2.sql")); err != nil {
+			t.Fatalf("expected C2.sql: %v", err)
+		}
+	})
+
+	t.Run("hasAccountIdentity rejects empty identity", func(t *testing.T) {
+		if hasAccountIdentity(snowflake.AccountIdentity{}) {
+			t.Fatal("expected empty identity to return false")
+		}
+		if !hasAccountIdentity(snowflake.AccountIdentity{AccountName: "PROD"}) {
+			t.Fatal("expected populated AccountName to return true")
+		}
+	})
 }

@@ -91,12 +91,8 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 	b.WriteString(snowflake.QuoteOrBare(name, p.CaseSensitive))
 
 	if isFork {
-		src, err := snowflake.RenderQualifiedName("source instance", p.ForkSource, 1)
-		if err != nil {
-			return "", err
-		}
 		b.WriteString("\n  FORK ")
-		b.WriteString(src)
+		b.WriteString(snowflake.QuoteIdent(strings.TrimSpace(p.ForkSource)))
 		if mode := strings.ToUpper(strings.TrimSpace(p.ForkTimeMode)); mode != "" {
 			val := strings.TrimSpace(p.ForkTimeValue)
 			if val == "" {
@@ -106,21 +102,27 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 			case "AT_TIMESTAMP":
 				b.WriteString("\n  AT (TIMESTAMP => ")
 				b.WriteString(snowflake.QuoteTextLit(val))
-				b.WriteString(")")
+				b.WriteString("::TIMESTAMP_TZ)")
 			case "BEFORE_TIMESTAMP":
 				b.WriteString("\n  BEFORE (TIMESTAMP => ")
 				b.WriteString(snowflake.QuoteTextLit(val))
-				b.WriteString(")")
+				b.WriteString("::TIMESTAMP_TZ)")
 			case "AT_OFFSET":
 				n, err := validateSignedInt("OFFSET", val)
 				if err != nil {
 					return "", err
+				}
+				if n > 0 {
+					return "", fmt.Errorf("OFFSET must be <= 0 (seconds in the past), got %d", n)
 				}
 				b.WriteString(fmt.Sprintf("\n  AT (OFFSET => %d)", n))
 			case "BEFORE_OFFSET":
 				n, err := validateSignedInt("OFFSET", val)
 				if err != nil {
 					return "", err
+				}
+				if n > 0 {
+					return "", fmt.Errorf("OFFSET must be <= 0 (seconds in the past), got %d", n)
 				}
 				b.WriteString(fmt.Sprintf("\n  BEFORE (OFFSET => %d)", n))
 			default:
@@ -192,10 +194,24 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 	return b.String(), nil
 }
 
-func appendApplyClause(sql, applyMode, applyOnTime string) (string, error) {
-	switch strings.ToUpper(strings.TrimSpace(applyMode)) {
-	case "":
+func propertySupportsApply(property string) bool {
+	switch property {
+	case "computeFamily", "storageSizeGb", "postgresVersion", "postgresSettings":
+		return true
+	default:
+		return false
+	}
+}
+
+func appendApplyClause(sql, property, applyMode, applyOnTime string) (string, error) {
+	mode := strings.ToUpper(strings.TrimSpace(applyMode))
+	if mode == "" {
 		return sql, nil
+	}
+	if !propertySupportsApply(property) {
+		return "", fmt.Errorf("APPLY %s is only supported for COMPUTE_FAMILY, STORAGE_SIZE_GB, POSTGRES_VERSION, and POSTGRES_SETTINGS", mode)
+	}
+	switch mode {
 	case "IMMEDIATELY":
 		return sql + " APPLY IMMEDIATELY", nil
 	case "ON":
@@ -282,7 +298,7 @@ func BuildAlterPropertySQL(p AlterPropertyParams) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported Postgres instance property %q", p.Property)
 	}
-	return appendApplyClause(sql, p.ApplyMode, p.ApplyOnTime)
+	return appendApplyClause(sql, p.Property, p.ApplyMode, p.ApplyOnTime)
 }
 
 // BuildRenameSQL builds ALTER POSTGRES INSTANCE <name> RENAME TO <newName>.
@@ -428,8 +444,40 @@ func Describe(ctx context.Context, client *snowflake.Client, name string) ([]sno
 	return ParseDescribeResult(res), nil
 }
 
-// Create builds and executes CREATE POSTGRES INSTANCE and returns the status
-// message (which may contain initial connection credentials).
+// FormatCommandOutput formats every column and row returned by a Postgres
+// DDL command (such as CREATE POSTGRES INSTANCE, which returns status, host,
+// access_roles, and default_database, or RESET ACCESS, which returns password)
+// as labeled lines so single-use credentials are never truncated or dropped.
+func FormatCommandOutput(res *snowflake.QueryResult) string {
+	if res == nil || len(res.Rows) == 0 {
+		return ""
+	}
+	var blocks []string
+	for _, row := range res.Rows {
+		var lines []string
+		for i, col := range res.Columns {
+			val := snowflake.Cell(row, i)
+			if val == "" {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s: %s", col, val))
+		}
+		if len(lines) == 0 {
+			for i := range row {
+				if val := snowflake.Cell(row, i); val != "" {
+					lines = append(lines, val)
+				}
+			}
+		}
+		if len(lines) > 0 {
+			blocks = append(blocks, strings.Join(lines, "\n"))
+		}
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// Create builds and executes CREATE POSTGRES INSTANCE and returns all columns
+// of Snowflake's response (including host, access_roles, and default_database).
 func Create(ctx context.Context, client *snowflake.Client, p CreateParams) (string, error) {
 	sql, err := BuildCreateSQL(p)
 	if err != nil {
@@ -439,10 +487,7 @@ func Create(ctx context.Context, client *snowflake.Client, p CreateParams) (stri
 	if err != nil {
 		return "", err
 	}
-	if res != nil && len(res.Rows) > 0 && len(res.Rows[0]) > 0 {
-		return snowflake.Cell(res.Rows[0], 0), nil
-	}
-	return "", nil
+	return FormatCommandOutput(res), nil
 }
 
 // AlterProperty applies a single SET/UNSET property change.
@@ -482,7 +527,7 @@ func Resume(ctx context.Context, client *snowflake.Client, name string) error {
 }
 
 // ResetAccess runs ALTER POSTGRES INSTANCE <name> RESET ACCESS FOR '<role>' and
-// returns Snowflake's response message (carrying the newly generated secret/status).
+// returns Snowflake's formatted response (carrying the newly generated password).
 func ResetAccess(ctx context.Context, client *snowflake.Client, name, role string) (string, error) {
 	sql, err := BuildResetAccessSQL(name, role)
 	if err != nil {
@@ -492,10 +537,7 @@ func ResetAccess(ctx context.Context, client *snowflake.Client, name, role strin
 	if err != nil {
 		return "", err
 	}
-	if res != nil && len(res.Rows) > 0 && len(res.Rows[0]) > 0 {
-		return snowflake.Cell(res.Rows[0], 0), nil
-	}
-	return "", nil
+	return FormatCommandOutput(res), nil
 }
 
 // Drop drops a Postgres instance.

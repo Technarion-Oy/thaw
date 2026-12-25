@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useMemo } from "react";
-import { Checkbox, Form, Input, Select, message } from "antd";
+import { App as AntApp, Checkbox, Form, Input, Select } from "antd";
 import { DashboardOutlined } from "@ant-design/icons";
 import {
   BuildCreateProvisionedThroughputSQL,
@@ -22,6 +22,7 @@ interface Props {
 }
 
 export default function CreateProvisionedThroughputModal({ initial, onClose, onSuccess }: Props) {
+  const { modal, message } = AntApp.useApp();
   const [form] = Form.useForm();
   const quotedIgnoreCase = useQuotedIdentifiers();
   const { creating, error, setError, submit } = useCreateSubmit();
@@ -54,12 +55,26 @@ export default function CreateProvisionedThroughputModal({ initial, onClose, onS
     { blankOnError: true, debounceMs: 120 },
   );
 
-  const handleSubmit = () => submit(async () => {
+  const runCreate = () => submit(async () => {
     await CreateProvisionedThroughput(params);
     message.success(`Provisioned throughput "${params.name}" ${orReplace ? "saved" : "created"}.`);
     onSuccess();
     onClose();
   });
+
+  const handleSubmit = () => {
+    if (orReplace) {
+      modal.confirm({
+        title: `Replace provisioned throughput "${params.name}"?`,
+        content: "CREATE OR REPLACE PROVISIONED THROUGHPUT replaces the existing reservation specification and may affect billing/capacity terms.",
+        okText: "Replace",
+        okButtonProps: { danger: true },
+        onOk: runCreate,
+      });
+      return;
+    }
+    runCreate();
+  };
 
   return (
     <CreateModalShell

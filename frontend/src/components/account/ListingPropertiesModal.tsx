@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Alert,
+  App as AntApp,
   Button,
   Input,
   Modal,
@@ -11,7 +12,6 @@ import {
   Space,
   Spin,
   Tag,
-  message,
 } from "antd";
 import {
   CheckCircleOutlined,
@@ -48,16 +48,19 @@ interface Props {
 }
 
 export default function ListingPropertiesModal({ target, onClose }: Props) {
+  const { modal, message } = AntApp.useApp();
   const isMine = target.kind === "mine";
   const quotedIgnoreCase = useQuotedIdentifiers();
 
   const [name, setName] = useState(isMine ? target.row.name : target.row.globalName);
+  const [commentVal, setCommentVal] = useState(isMine ? target.row.comment : "");
   const [revision, setRevision] = useState<"DRAFT" | "PUBLISHED">("DRAFT");
   const [detail, setDetail] = useState<listing.ListingDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const changed = useRef(false);
+  const loadReqIdRef = useRef(0);
 
   // Manifest editor
   const [manifestDraft, setManifestDraft] = useState("");
@@ -72,35 +75,63 @@ export default function ListingPropertiesModal({ target, onClose }: Props) {
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const load = useCallback(async (targetName: string, rev: "DRAFT" | "PUBLISHED") => {
-    setDetail(null);
+  const load = useCallback(async (targetName: string, rev: "DRAFT" | "PUBLISHED", preserveDraft = false) => {
+    const reqId = ++loadReqIdRef.current;
+    if (!preserveDraft) {
+      setDetail(null);
+    }
     setLoadError(null);
     try {
       const d = isMine
         ? await DescribeListing(targetName, rev)
         : await DescribeAvailableListing(targetName);
+      if (reqId !== loadReqIdRef.current) return;
       setDetail(d);
-      setManifestDraft(d.manifestYaml ?? "");
+      if (!preserveDraft) {
+        setManifestDraft(d.manifestYaml ?? "");
+      }
+      if (isMine) {
+        const descComment = (d.properties ?? []).find((p) => p.key.toLowerCase() === "comment");
+        if (descComment) {
+          setCommentVal(descComment.value);
+        }
+      }
     } catch (e) {
+      if (reqId !== loadReqIdRef.current) return;
       setLoadError(friendlyError(e));
     }
   }, [isMine]);
 
-  useEffect(() => { load(name, revision); }, [name, revision, load]);
+  useEffect(() => { load(name, revision, false); }, [name, revision, load]);
 
-  const handleLifecycle = async (action: "PUBLISH" | "UNPUBLISH" | "REVIEW") => {
-    setBusyAction(action);
-    setActionErr(null);
-    try {
-      await AlterListingAction(name, action);
-      changed.current = true;
-      message.success(`Listing "${name}": ${action} submitted`);
-      await load(name, revision);
-    } catch (e) {
-      setActionErr(friendlyError(e));
-    } finally {
-      setBusyAction(null);
+  const handleLifecycle = (action: "PUBLISH" | "UNPUBLISH" | "REVIEW") => {
+    const run = async () => {
+      setBusyAction(action);
+      setActionErr(null);
+      try {
+        await AlterListingAction(name, action);
+        changed.current = true;
+        message.success(`Listing "${name}": ${action} submitted`);
+        await load(name, revision, true);
+      } catch (e) {
+        setActionErr(friendlyError(e));
+      } finally {
+        setBusyAction(null);
+      }
+    };
+    if (action === "PUBLISH" || action === "UNPUBLISH") {
+      modal.confirm({
+        title: `${action === "PUBLISH" ? "Publish" : "Unpublish"} listing "${name}"?`,
+        content: action === "PUBLISH"
+          ? "Publishing makes the listing live for target consumers."
+          : "Unpublishing hides the listing from new consumers.",
+        okText: action === "PUBLISH" ? "Publish" : "Unpublish",
+        okButtonProps: action === "UNPUBLISH" ? { danger: true } : undefined,
+        onOk: run,
+      });
+      return;
     }
+    run();
   };
 
   const handleSaveManifest = async () => {
@@ -116,7 +147,7 @@ export default function ListingPropertiesModal({ target, onClose }: Props) {
       });
       changed.current = true;
       message.success("Listing manifest updated");
-      await load(name, revision);
+      await load(name, revision, false);
     } catch (e) {
       setActionErr(friendlyError(e));
     } finally {
@@ -297,13 +328,14 @@ export default function ListingPropertiesModal({ target, onClose }: Props) {
                 <EditRow
                   search={search}
                   label="Comment"
-                  value={target.row.comment}
+                  value={commentVal}
                   type="text"
                   onSave={async (v) => {
                     await AlterListingComment(name, v);
+                    setCommentVal(v);
                     changed.current = true;
                     message.success("Listing comment updated");
-                    await load(name, revision);
+                    await load(name, revision, true);
                   }}
                 />
               )}

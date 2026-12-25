@@ -32,6 +32,17 @@ export interface AttachedPolicy {
 }
 
 /**
+ * ListResult holds the account-level policies returned by ListAttached along
+ * with any non-fatal warnings when one of the underlying metadata probes
+ * (NETWORK_POLICY account parameter or INFORMATION_SCHEMA.POLICY_REFERENCES)
+ * failed or could not be run.
+ */
+export interface ListResult {
+    "policies": AttachedPolicy[] | null;
+    "warnings": string[] | null;
+}
+
+/**
  * SetPolicyParams holds parameters for ALTER ACCOUNT SET ... POLICY.
  */
 export interface SetPolicyParams {

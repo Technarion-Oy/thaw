@@ -13,7 +13,6 @@ import {
   Spin,
   Tag,
   Typography,
-  message,
 } from "antd";
 import {
   CheckOutlined,
@@ -46,7 +45,7 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import TagsRow from "../shared/TagsRow";
 import { useQuotedIdentifiers } from "../shared/createModalHooks";
 import { useObjectTags } from "../shared/useObjectTags";
-import { resolvedIdentName } from "./accountObjectUtils";
+import { POSTGRES_APPLY_PROPERTIES, resolvedIdentName } from "./accountObjectUtils";
 
 const { Text } = Typography;
 
@@ -62,7 +61,7 @@ const COMPUTE_FAMILIES = [
 ];
 
 export default function PostgresInstancePropertiesModal({ initialRow, onClose }: Props) {
-  const { modal } = AntApp.useApp();
+  const { modal, message } = AntApp.useApp();
   const quotedIgnoreCase = useQuotedIdentifiers();
 
   const [name, setName] = useState(initialRow.name);
@@ -116,16 +115,19 @@ export default function PostgresInstancePropertiesModal({ initialRow, onClose }:
     alter: (clause) => AlterPostgresInstance(name, clause),
   });
 
-  const get = (key: string) =>
-    rows?.find((r) => r.key.toLowerCase() === key.toLowerCase())?.value ?? "";
+  const get = (key: string, fallback = "") => {
+    const found = rows?.find((r) => r.key.toLowerCase() === key.toLowerCase());
+    return found ? found.value : fallback;
+  };
 
   const saveProp = async (property: string, value: string) => {
+    const useApply = POSTGRES_APPLY_PROPERTIES.has(property);
     await AlterPostgresInstanceProperty({
       name,
       property,
       value,
-      applyMode,
-      applyOnTime: applyOnTime.trim(),
+      applyMode: useApply ? applyMode : "",
+      applyOnTime: useApply ? applyOnTime.trim() : "",
     });
     changed.current = true;
     message.success("Postgres instance updated");
@@ -376,9 +378,10 @@ export default function PostgresInstancePropertiesModal({ initialRow, onClose }:
               size="small"
               value={applyMode}
               onChange={(v) => setApplyMode(v)}
-              style={{ width: 170 }}
+              style={{ width: 220 }}
+              title="Applies to COMPUTE_FAMILY, STORAGE_SIZE_GB, POSTGRES_VERSION, and POSTGRES_SETTINGS"
               options={[
-                { value: "", label: "Apply: Default" },
+                { value: "", label: "Maintenance Apply: Default" },
                 { value: "IMMEDIATELY", label: "APPLY IMMEDIATELY" },
                 { value: "ON", label: "APPLY ON timestamp" },
               ]}
@@ -479,7 +482,7 @@ export default function PostgresInstancePropertiesModal({ initialRow, onClose }:
               <EditRow
                 search={search}
                 label="Comment"
-                value={get("comment") || initialRow.comment}
+                value={get("comment", initialRow.comment)}
                 type="text"
                 hint="Clear to unset"
                 onSave={(v) => saveProp("comment", v)}

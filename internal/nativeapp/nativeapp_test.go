@@ -116,6 +116,24 @@ func TestBuildCreateApplicationSQL_Errors(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected error for BACKGROUND_INSTALL with APPLICATION_PACKAGE")
 	}
+	if _, err := BuildCreateApplicationSQL(CreateApplicationParams{
+		Name: "a", SourceType: "LISTING", SourceName: "L1", DebugMode: "TRUE",
+	}); err == nil {
+		t.Fatal("expected error for DEBUG_MODE with LISTING")
+	}
+	if _, err := BuildCreateApplicationSQL(CreateApplicationParams{
+		Name: "a", SourceType: "APPLICATION_PACKAGE", SourceName: "P1", UsingMode: "RELEASE_CHANNEL", ReleaseChannel: "DEFAULT", DebugMode: "TRUE",
+	}); err == nil {
+		t.Fatal("expected error for DEBUG_MODE with RELEASE_CHANNEL")
+	}
+	if _, err := BuildCreatePackageSQL(CreatePackageParams{
+		Name: "p", MultipleInstances: "FALSE",
+	}); err == nil {
+		t.Fatal("expected error for MULTIPLE_INSTANCES = FALSE")
+	}
+	if _, err := BuildAlterPackagePropertySQL("P", "enableReleaseChannels", "FALSE"); err == nil {
+		t.Fatal("expected error for ENABLE_RELEASE_CHANNELS = FALSE")
+	}
 }
 
 func TestBuildAlterUpgradePolicyDropApplicationSQL(t *testing.T) {

@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useMemo } from "react";
-import { Checkbox, Form, Input, Segmented, Select, message } from "antd";
+import { App as AntApp, Checkbox, Form, Input, Segmented, Select } from "antd";
 import { AppstoreOutlined } from "@ant-design/icons";
 import {
   BuildCreateApplicationSQL,
@@ -17,7 +17,7 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import SqlPreview from "../shared/SqlPreview";
 import { useCreateSubmit, useQuotedIdentifiers, useSqlPreview } from "../shared/createModalHooks";
 import { useMcpFormSync } from "../shared/useMcpFormSync";
-import { nameOptionsFromShow } from "./userPropertyUtils";
+import { nameOptionsFromShow, quoteIdent } from "./userPropertyUtils";
 
 interface Props {
   initialPackageName?: string;
@@ -32,6 +32,7 @@ export default function CreateApplicationModal({
   onClose,
   onSuccess,
 }: Props) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const quotedIgnoreCase = useQuotedIdentifiers();
   const { creating, error, setError, submit } = useCreateSubmit();
@@ -65,7 +66,7 @@ export default function CreateApplicationModal({
     ListApplicationPackages()
       .then((rows) => {
         if (!active) return;
-        setPkgOptions((rows ?? []).map((p) => ({ value: p.name, label: p.name })));
+        setPkgOptions((rows ?? []).map((p) => ({ value: quoteIdent(p.name), label: p.name })));
       })
       .catch(() => {});
     ListAvailableListings("ALL", 200)
@@ -73,9 +74,9 @@ export default function CreateApplicationModal({
         if (!active) return;
         setListingOptions(
           (rows ?? [])
-            .filter((r) => r.isApplication || !r.globalName ? true : true)
+            .filter((r) => r.isApplication)
             .map((r) => ({
-              value: r.globalName,
+              value: quoteIdent(r.globalName),
               label: r.title ? `${r.title} (${r.globalName})` : r.globalName,
             })),
         );
@@ -92,6 +93,9 @@ export default function CreateApplicationModal({
     return () => { active = false; };
   }, []);
 
+  const supportsDebugMode =
+    sourceType === "APPLICATION_PACKAGE" && (usingMode === "VERSION" || usingMode === "STAGE_PATH");
+
   const params: nativeapp.CreateApplicationParams = useMemo(() => ({
     name: name.trim(),
     orReplace,
@@ -103,14 +107,14 @@ export default function CreateApplicationModal({
     version: usingMode === "VERSION" ? version.trim() : "",
     patch: usingMode === "VERSION" ? patch.trim() : "",
     stagePath: usingMode === "STAGE_PATH" ? stagePath.trim() : "",
-    debugMode,
+    debugMode: supportsDebugMode ? debugMode : "",
     backgroundInstall: sourceType === "LISTING" ? backgroundInstall : "",
     authorizeTelemetryEventSharing: authorizeTelemetry,
     featurePolicy: featurePolicy.trim(),
     comment: comment.trim(),
   }), [
     name, orReplace, caseSensitive, sourceType, sourceName, usingMode,
-    releaseChannel, version, patch, stagePath, debugMode,
+    releaseChannel, version, patch, stagePath, supportsDebugMode, debugMode,
     backgroundInstall, authorizeTelemetry, featurePolicy, comment,
   ]);
 
@@ -252,19 +256,21 @@ export default function CreateApplicationModal({
           </Form.Item>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <Form.Item label="DEBUG_MODE (optional)">
-            <Select
-              allowClear
-              value={debugMode || undefined}
-              onChange={(v) => setDebugMode(v ?? "")}
-              placeholder="Snowflake default"
-              options={[
-                { value: "TRUE", label: "TRUE" },
-                { value: "FALSE", label: "FALSE" },
-              ]}
-            />
-          </Form.Item>
+        <div style={{ display: "grid", gridTemplateColumns: supportsDebugMode ? "1fr 1fr" : "1fr", gap: 12 }}>
+          {supportsDebugMode && (
+            <Form.Item label="DEBUG_MODE (optional)">
+              <Select
+                allowClear
+                value={debugMode || undefined}
+                onChange={(v) => setDebugMode(v ?? "")}
+                placeholder="Snowflake default"
+                options={[
+                  { value: "TRUE", label: "TRUE" },
+                  { value: "FALSE", label: "FALSE" },
+                ]}
+              />
+            </Form.Item>
+          )}
           <Form.Item label="AUTHORIZE_TELEMETRY_EVENT_SHARING">
             <Select
               allowClear

@@ -2,13 +2,14 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Button, Input, Modal, Space, Spin, Tag, message } from "antd";
+import { App as AntApp, Button, Input, Modal, Space, Spin, Tag } from "antd";
 import { CopyOutlined, DashboardOutlined, EditOutlined, SearchOutlined } from "@ant-design/icons";
 import { DescribeProvisionedThroughput } from "../../../bindings/thaw/internal/app/accountservice";
 import type * as provisionedthroughput from "../../../bindings/thaw/internal/provisionedthroughput/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { InfoRow, SECTION_HEAD } from "../common/PropertyRows";
+import { isCaseSensitiveIdent } from "./accountObjectUtils";
 import CreateProvisionedThroughputModal from "./CreateProvisionedThroughputModal";
 
 interface Props {
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export default function ProvisionedThroughputPropertiesModal({ initialRow, onClose }: Props) {
+  const { message } = AntApp.useApp();
   const name = initialRow.name;
   const [rows, setRows] = useState<snowflake.PropertyPair[] | null>(null);
   const [search, setSearch] = useState("");
@@ -102,6 +104,7 @@ export default function ProvisionedThroughputPropertiesModal({ initialRow, onClo
           initial={{
             name: initialRow.name,
             orReplace: true,
+            caseSensitive: isCaseSensitiveIdent(initialRow.name),
             cloudProvider: initialRow.cloudProvider || "aws",
             model: initialRow.model,
             ptus: initialRow.ptus,

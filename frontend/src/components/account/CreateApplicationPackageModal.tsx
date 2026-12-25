@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useMemo } from "react";
-import { Checkbox, Form, Input, Select, message } from "antd";
+import { App as AntApp, Checkbox, Form, Input, Select } from "antd";
 import { InboxOutlined } from "@ant-design/icons";
 import {
   BuildCreateApplicationPackageSQL,
@@ -21,6 +21,7 @@ interface Props {
 }
 
 export default function CreateApplicationPackageModal({ onClose, onSuccess }: Props) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const quotedIgnoreCase = useQuotedIdentifiers();
   const { creating, error, setError, submit } = useCreateSubmit();
@@ -135,15 +136,25 @@ export default function CreateApplicationPackageModal({ onClose, onSuccess }: Pr
           </Form.Item>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-          <Form.Item label="MULTIPLE_INSTANCES">
-            <Select allowClear value={multipleInstances || undefined} onChange={(v) => setMultipleInstances(v ?? "")} options={boolOptions} placeholder="Default" />
-          </Form.Item>
-          <Form.Item label="ENABLE_RELEASE_CHANNELS">
-            <Select allowClear value={enableReleaseChannels || undefined} onChange={(v) => setEnableReleaseChannels(v ?? "")} options={boolOptions} placeholder="Default" />
-          </Form.Item>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, alignItems: "end" }}>
           <Form.Item label="LISTING_AUTO_REFRESH">
             <Select allowClear value={listingAutoRefresh || undefined} onChange={(v) => setListingAutoRefresh(v ?? "")} options={boolOptions} placeholder="Default" />
+          </Form.Item>
+          <Form.Item tooltip="One-way setting: once enabled (TRUE), MULTIPLE_INSTANCES cannot be disabled.">
+            <Checkbox
+              checked={multipleInstances === "TRUE"}
+              onChange={(e) => setMultipleInstances(e.target.checked ? "TRUE" : "")}
+            >
+              MULTIPLE_INSTANCES = TRUE
+            </Checkbox>
+          </Form.Item>
+          <Form.Item tooltip="One-way setting: once enabled (TRUE), release channels cannot be disabled.">
+            <Checkbox
+              checked={enableReleaseChannels === "TRUE"}
+              onChange={(e) => setEnableReleaseChannels(e.target.checked ? "TRUE" : "")}
+            >
+              ENABLE_RELEASE_CHANNELS = TRUE
+            </Checkbox>
           </Form.Item>
         </div>
 
