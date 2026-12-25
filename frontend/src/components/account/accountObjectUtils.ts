@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// @thaw-domain: Object Browser & Administration
+
+import type * as externalvolume from "../../../bindings/thaw/internal/externalvolume/models";
+import type * as networkpolicy from "../../../bindings/thaw/internal/networkpolicy/models";
+import type * as resourcemonitor from "../../../bindings/thaw/internal/resourcemonitor/models";
+import { needsQuoting } from "../shared/ObjectNameCaseControl";
+
+// ── Identifier casing ─────────────────────────────────────────────────────────
+
+/**
+ * Returns the canonical Snowflake identifier name stored after a CREATE or
+ * RENAME operation using `QuoteOrBare(raw, caseSensitive)`:
+ * - When `caseSensitive` is true OR `raw` requires double-quoting (spaces,
+ *   punctuation, leading digit, reserved keyword), Snowflake preserves exact
+ *   case.
+ * - Otherwise Snowflake folds the bare identifier to uppercase.
+ */
+export function resolvedIdentName(raw: string, caseSensitive: boolean): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  return caseSensitive || needsQuoting(trimmed) ? trimmed : trimmed.toUpperCase();
+}
+
+// ── External Volume storage-location helpers ──────────────────────────────────
+
+export function emptyStorageLocation(index = 1): externalvolume.StorageLocation {
+  return {
+    name: `loc_${index}`,
+    storageProvider: "S3",
+    storageBaseUrl: "",
+    storageAwsRoleArn: "",
+    storageAwsAccessPointArn: "",
+    storageAwsExternalId: "",
+    azureTenantId: "",
+    storageEndpoint: "",
+    awsKeyId: "",
+    awsSecretKey: "",
+    encryptionType: "",
+    kmsKeyId: "",
+    usePrivatelinkEndpoint: false,
+  };
+}
+
+export function isS3Family(provider: string): boolean {
+  return provider === "S3" || provider === "S3GOV" || provider === "S3CHINA";
+}
+
+export function baseUrlPlaceholder(provider: string): string {
+  switch (provider) {
+    case "S3":       return "s3://my-bucket/iceberg/";
+    case "S3GOV":    return "s3gov://my-bucket/iceberg/";
+    case "S3CHINA":  return "s3china://my-bucket/iceberg/";
+    case "S3COMPAT": return "s3compat://my-bucket/iceberg/";
+    case "GCS":      return "gcs://my-bucket/iceberg/";
+    case "AZURE":    return "azure://myaccount.blob.core.windows.net/mycontainer/";
+    default:         return "s3://my-bucket/path/";
+  }
+}
+
+export function switchLocationProvider(
+  loc: externalvolume.StorageLocation,
+  provider: string,
+): externalvolume.StorageLocation {
+  return {
+    ...loc,
+    storageProvider: provider,
+    encryptionType: "",
+    kmsKeyId: "",
+  };
+}
+
+export function addLocation(
+  locations: externalvolume.StorageLocation[],
+): externalvolume.StorageLocation[] {
+  return [...locations, emptyStorageLocation(locations.length + 1)];
+}
+
+export function updateLocationAt(
+  locations: externalvolume.StorageLocation[],
+  index: number,
+  next: externalvolume.StorageLocation,
+): externalvolume.StorageLocation[] {
+  return locations.map((l, i) => (i === index ? next : l));
+}
+
+export function removeLocationAt(
+  locations: externalvolume.StorageLocation[],
+  index: number,
+): externalvolume.StorageLocation[] {
+  if (locations.length <= 1) return locations;
+  return locations.filter((_, i) => i !== index);
+}
+
+// ── Resource Monitor helpers ──────────────────────────────────────────────────
+
+export type StartTimestampMode = "KEEP" | "IMMEDIATELY" | "CUSTOM";
+
+export function parseNotifyUsersCell(raw: string): string[] {
+  if (!raw.trim()) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function addTrigger(triggers: resourcemonitor.Trigger[]): resourcemonitor.Trigger[] {
+  return [...triggers, { threshold: 75, action: "NOTIFY" }];
+}
+
+export function removeTriggerAt(
+  triggers: resourcemonitor.Trigger[],
+  index: number,
+): resourcemonitor.Trigger[] {
+  return triggers.filter((_, i) => i !== index);
+}
+
+export function updateTriggerAt(
+  triggers: resourcemonitor.Trigger[],
+  index: number,
+  patch: Partial<resourcemonitor.Trigger>,
+): resourcemonitor.Trigger[] {
+  return triggers.map((tr, i) => (i === index ? { ...tr, ...patch } : tr));
+}
+
+export function emptyResourceMonitorAlter(name: string): resourcemonitor.AlterParams {
+  return {
+    name,
+    creditQuota: "",
+    frequency: "",
+    startTimestamp: "",
+    endTimestamp: "",
+    updateNotifyUsers: false,
+    notifyUsers: [],
+    updateTriggers: false,
+    triggers: [],
+  };
+}
+
+export interface ScheduleDraft {
+  frequency: string;
+  startMode: StartTimestampMode;
+  startCustom: string;
+  endTimestamp: string;
+}
+
+/**
+ * Builds an ALTER RESOURCE MONITOR payload for schedule changes without
+ * blindly re-sending unchanged START_TIMESTAMP or END_TIMESTAMP values from
+ * SHOW RESOURCE MONITORS.
+ */
+export function buildScheduleAlterPayload(
+  current: Pick<resourcemonitor.ResourceMonitorRow, "name" | "frequency" | "endTime">,
+  draft: ScheduleDraft,
+): resourcemonitor.AlterParams | null {
+  const payload = emptyResourceMonitorAlter(current.name);
+  let dirty = false;
+
+  const freq = draft.frequency.trim().toUpperCase();
+  if (freq && freq !== (current.frequency ?? "").trim().toUpperCase()) {
+    payload.frequency = freq;
+    dirty = true;
+  }
+
+  if (draft.startMode === "IMMEDIATELY") {
+    payload.startTimestamp = "IMMEDIATELY";
+    dirty = true;
+  } else if (draft.startMode === "CUSTOM") {
+    const custom = draft.startCustom.trim();
+    if (custom) {
+      payload.startTimestamp = custom;
+      dirty = true;
+    }
+  }
+
+  const endTrimmed = draft.endTimestamp.trim();
+  if (endTrimmed && endTrimmed !== (current.endTime ?? "").trim()) {
+    payload.endTimestamp = endTrimmed;
+    dirty = true;
+  }
+
+  return dirty ? payload : null;
+}
+
+export function buildNotifyUsersAlterPayload(
+  name: string,
+  notifyUsers: string[],
+): resourcemonitor.AlterParams {
+  return {
+    ...emptyResourceMonitorAlter(name),
+    updateNotifyUsers: true,
+    notifyUsers,
+  };
+}
+
+export function buildTriggersAlterPayload(
+  name: string,
+  triggers: resourcemonitor.Trigger[],
+): resourcemonitor.AlterParams {
+  return {
+    ...emptyResourceMonitorAlter(name),
+    updateTriggers: true,
+    triggers,
+  };
+}
+
+// ── Network Policy helpers ────────────────────────────────────────────────────
+
+export function formatNetworkPolicyCounts(r: networkpolicy.NetworkPolicyRow): string {
+  const parts: string[] = [];
+  const ar = Number(r.entriesInAllowedNetworkRules || 0);
+  const br = Number(r.entriesInBlockedNetworkRules || 0);
+  const ai = Number(r.entriesInAllowedIpList || 0);
+  const bi = Number(r.entriesInBlockedIpList || 0);
+  if (ar || br) parts.push(`rules: +${ar}/-${br}`);
+  if (ai || bi) parts.push(`IPs: +${ai}/-${bi}`);
+  return parts.join(" · ") || "no rules/IPs";
+}

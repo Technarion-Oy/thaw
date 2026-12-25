@@ -15,6 +15,7 @@ import {
   AddUserDelegatedAuth,
   RemoveUserDelegatedAuth,
   ListSecurityIntegrations,
+  ListNetworkPolicies,
   GetUserTagReferences,
   GetUserPolicyReferences,
 } from "../../../bindings/thaw/internal/app/accountservice";
@@ -569,6 +570,8 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
     ListWarehouses().then((w) => [noneOpt, ...(w ?? []).map((x) => ({ value: x, label: x }))]);
   const roleOptions = () =>
     ListRoles().then((r) => [noneOpt, ...(r ?? []).map((x) => ({ value: x, label: x }))]);
+  const networkPolicyOptions = () =>
+    ListNetworkPolicies().then((ps) => [noneOpt, ...(ps ?? []).map((p) => ({ value: p.name, label: p.name }))]);
 
   // SHOW USERS column → value, keys uppercased.
   const m: Record<string, string> = {};
@@ -680,8 +683,8 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
               onSave={save("defaultSecondaryRoles")}
             />
             <EditRow
-              label="Network policy" value={val("NETWORK_POLICY")} type="text" search={search}
-              hint="Policy name — clear to unset"
+              label="Network policy" value={val("NETWORK_POLICY")} type="select" search={search}
+              loadOptions={networkPolicyOptions}
               onSave={save("networkPolicy")}
             />
           </tbody></table>

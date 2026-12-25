@@ -11,6 +11,7 @@ import {
   CreateSecurityIntegration,
   BuildApiIntegrationPreviewSQL,
   ListSecretsInAccount,
+  ListNetworkPolicies,
 } from "../../../bindings/thaw/internal/app/accountservice";
 import { GetCurrentRegion, GetQuotedIdentifiersIgnoreCase } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
@@ -452,7 +453,15 @@ function NotificationForm({ subtype }: { subtype: string }) {
   );
 }
 
-function SecurityForm({ secType }: { secType: string }) {
+function SecurityForm({ secType, networkPolicyOptions }: { secType: string; networkPolicyOptions: { value: string; label: string }[] }) {
+  const networkPolicySelect = (
+    <Select
+      showSearch
+      allowClear
+      options={networkPolicyOptions}
+      placeholder="Select network policy"
+    />
+  );
   return (
     <>
       {secType === "API_AUTHENTICATION" && (
@@ -513,7 +522,7 @@ function SecurityForm({ secType }: { secType: string }) {
             <Select allowClear options={["DISABLE","ENABLE","ENABLE_FOR_PRIVILEGE"].map((v) => ({ value: v, label: v }))} />
           </Form.Item>
           <Form.Item name="networkPolicy" label="Network Policy (optional)">
-            <Input />
+            {networkPolicySelect}
           </Form.Item>
         </>
       )}
@@ -548,7 +557,7 @@ function SecurityForm({ secType }: { secType: string }) {
             <InputNumber min={1} style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="networkPolicy" label="Network Policy (optional)">
-            <Input />
+            {networkPolicySelect}
           </Form.Item>
         </>
       )}
@@ -586,7 +595,7 @@ function SecurityForm({ secType }: { secType: string }) {
             <Input />
           </Form.Item>
           <Form.Item name="networkPolicy" label="Network Policy (optional)">
-            <Input />
+            {networkPolicySelect}
           </Form.Item>
           <Form.Item name="syncPassword" label="Sync Password" valuePropName="checked">
             <Switch size="small" />
@@ -627,6 +636,20 @@ export default function CreateIntegrationModal({ kind, onClose, onSuccess }: Pro
   const [quotedIdentifiersIgnoreCase, setQuotedIdentifiersIgnoreCase] = useState(false);
   const [accountSecrets, setAccountSecrets] = useState<snowflake.AccountSecret[]>([]);
   const [loadingSecrets, setLoadingSecrets] = useState(false);
+  const [networkPolicyOptions, setNetworkPolicyOptions] = useState<{ value: string; label: string }[]>([]);
+
+  useEffect(() => {
+    if (kind !== "SECURITY") return;
+    ListNetworkPolicies()
+      .then((ps) => {
+        setNetworkPolicyOptions(
+          (ps ?? [])
+            .map((p) => ({ value: p.name, label: p.name }))
+            .sort((a, b) => a.value.localeCompare(b.value)),
+        );
+      })
+      .catch(() => {});
+  }, [kind]);
 
   // Provider / subtype state tracked as watched form values
   const provider    = Form.useWatch("provider",    form) as string  | undefined;
@@ -886,7 +909,7 @@ export default function CreateIntegrationModal({ kind, onClose, onSuccess }: Pro
             </>
           )}
           {kind === "NOTIFICATION"     && <NotificationForm subtype={subtype ?? "EMAIL"} />}
-          {kind === "SECURITY"         && <SecurityForm secType={secType ?? "OAUTH_PARTNER"} />}
+          {kind === "SECURITY"         && <SecurityForm secType={secType ?? "OAUTH_PARTNER"} networkPolicyOptions={networkPolicyOptions} />}
 
           {postCreateMsg && (
             <Alert

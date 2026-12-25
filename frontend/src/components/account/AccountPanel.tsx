@@ -3,7 +3,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef, lazy, Suspense } from "react";
-import { Button, Typography, Tree, Spin, Modal, message } from "antd";
+import { App as AntApp, Button, Typography, Tree, Spin, Modal, message } from "antd";
 import {
   TeamOutlined,
   ThunderboltOutlined,
@@ -17,12 +17,18 @@ import {
   HistoryOutlined,
   BarChartOutlined,
   DisconnectOutlined,
+  PlusOutlined,
+  DeleteOutlined,
 } from "@ant-design/icons";
 import type { DataNode } from "antd/es/tree";
 import type { Key } from "react";
-import { GetRoleDDL, GetWarehouseDDL } from "../../../bindings/thaw/internal/app/accountservice";
+import {
+  DropRole,
+  DropWarehouse,
+  GetRoleDDL,
+  GetWarehouseDDL,
+} from "../../../bindings/thaw/internal/app/accountservice";
 import { ExportAccountObjectsDDL } from "../../../bindings/thaw/internal/app/ddlservice";
-import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import { ListRoles, ListWarehouses } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { useGitStore } from "../../store/gitStore";
@@ -30,14 +36,19 @@ import { useDiffStore } from "../../store/diffStore";
 import { useConnectionStore } from "../../store/connectionStore";
 import { useFeatureFlagsStore } from "../../store/featureFlagsStore";
 import { useDeepLinkStore } from "../../store/deepLinkStore";
+import { friendlyError } from "../common/PropertyRows";
 import UserManagementPanel from "./UserManagementPanel";
-import PropertiesModal from "../common/PropertiesModal";
 import WarehousePropertiesModal from "./WarehousePropertiesModal";
+import CreateWarehouseModal from "./CreateWarehouseModal";
+import CreateRoleModal from "./CreateRoleModal";
+import RolePropertiesModal from "./RolePropertiesModal";
 // Lazy — pulls in recharts (+ its d3 deps) only when the metering chart opens.
 const WarehouseMeteringModal = lazy(() => import("./WarehouseMeteringModal"));
 import BackupPoliciesPanel from "../backup/BackupPoliciesPanel";
 import IntegrationsPanel from "./IntegrationsPanel";
-import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
+import ExternalVolumesPanel from "./ExternalVolumesPanel";
+import ResourceMonitorsPanel from "./ResourceMonitorsPanel";
+import NetworkPoliciesPanel from "./NetworkPoliciesPanel";
 
 const { Text } = Typography;
 const CLR_SECONDARY = "var(--text-muted)";
@@ -52,7 +63,7 @@ interface DdlModal {
 interface AccountCtxMenu {
   x: number;
   y: number;
-  kind: "role" | "warehouse";
+  kind: "role" | "warehouse" | "group:roles" | "group:warehouses";
   name: string;
 }
 
@@ -86,6 +97,7 @@ function buildTree(roles: string[], warehouses: string[]): DataNode[] {
 }
 
 export default function AccountPanel() {
+  const { modal } = AntApp.useApp();
   const exportDir = useGitStore((s) => s.exportDir);
   const isConnected = useConnectionStore((s) => s.isConnected);
   const featureFlags = useFeatureFlagsStore((s) => s.flags);
@@ -99,8 +111,10 @@ export default function AccountPanel() {
   const [exporting,  setExporting]  = useState(false);
   const [ddlModal,   setDdlModal]   = useState<DdlModal | null>(null);
   const [ctxMenu,    setCtxMenu]    = useState<AccountCtxMenu | null>(null);
-  const [propsModal,   setPropsModal]   = useState<{ title: string; rows: snowflake.PropertyPair[] | null; error: string | null } | null>(null);
+  const [rolePropsName, setRolePropsName] = useState<string | null>(null);
   const [whPropsName,  setWhPropsName]  = useState<string | null>(null);
+  const [createWhOpen, setCreateWhOpen] = useState(false);
+  const [createRoleOpen, setCreateRoleOpen] = useState(false);
   const [meteringOpen,       setMeteringOpen]       = useState(false);
   const ctxRef = useRef<HTMLDivElement>(null);
 
@@ -140,7 +154,15 @@ export default function AccountPanel() {
   const onRightClick = ({ event, node }: { event: React.MouseEvent; node: DataNode }) => {
     event.preventDefault();
     const key = String(node.key);
-    if (key.startsWith("role:")) {
+    if (key === "group:roles") {
+      if (featureFlags.userRoleManagement) {
+        setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:roles", name: "" });
+      }
+    } else if (key === "group:warehouses") {
+      if (featureFlags.warehouseManagement) {
+        setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:warehouses", name: "" });
+      }
+    } else if (key.startsWith("role:")) {
       setCtxMenu({ x: event.clientX, y: event.clientY, kind: "role", name: key.slice("role:".length) });
     } else if (key.startsWith("warehouse:")) {
       setCtxMenu({ x: event.clientX, y: event.clientY, kind: "warehouse", name: key.slice("warehouse:".length) });
@@ -159,23 +181,42 @@ export default function AccountPanel() {
     el.style.top  = `${top}px`;
   }, [ctxMenu]);
 
-  const openProperties = async (kind: "role" | "warehouse", name: string) => {
+  const openProperties = (kind: "role" | "warehouse", name: string) => {
     setCtxMenu(null);
     if (kind === "warehouse") {
       setWhPropsName(name);
       return;
     }
-    setPropsModal({ title: `Properties: ROLE — ${name}`, rows: null, error: null });
-    try {
-      const rows = await GetObjectProperties("", "", "ROLE", name);
-      setPropsModal((prev) => prev ? { ...prev, rows: rows ?? [] } : null);
-    } catch (e) {
-      setPropsModal((prev) => prev ? { ...prev, rows: [], error: String(e) } : null);
-    }
+    setRolePropsName(name);
+  };
+
+  const handleDropObject = (kind: "role" | "warehouse", name: string) => {
+    setCtxMenu(null);
+    const label = kind === "warehouse" ? "warehouse" : "role";
+    modal.confirm({
+      title: `Drop ${label} "${name}"?`,
+      content: "This action cannot be undone.",
+      okText: "Drop",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          if (kind === "warehouse") {
+            await DropWarehouse(name);
+          } else {
+            await DropRole(name);
+          }
+          message.success(`${label.charAt(0).toUpperCase() + label.slice(1)} "${name}" dropped`);
+          refresh();
+        } catch (e) {
+          message.error(friendlyError(e));
+          throw e;
+        }
+      },
+    });
   };
 
   const selectForComparison = () => {
-    if (!ctxMenu) return;
+    if (!ctxMenu || (ctxMenu.kind !== "role" && ctxMenu.kind !== "warehouse")) return;
     const { kind, name } = ctxMenu;
     setCtxMenu(null);
     selectForComp({
@@ -187,7 +228,7 @@ export default function AccountPanel() {
   };
 
   const compareWithSelected = () => {
-    if (!ctxMenu) return;
+    if (!ctxMenu || (ctxMenu.kind !== "role" && ctxMenu.kind !== "warehouse")) return;
     const { kind, name } = ctxMenu;
     setCtxMenu(null);
     compareWith({
@@ -353,6 +394,9 @@ export default function AccountPanel() {
             {loaded && featureFlags.userRoleManagement && <UserManagementPanel />}
             {loaded && featureFlags.backupPoliciesAndSets && <BackupPoliciesPanel />}
             {loaded && featureFlags.integrationsManagement && <IntegrationsPanel />}
+            {loaded && featureFlags.integrationsManagement && <ExternalVolumesPanel />}
+            {loaded && featureFlags.warehouseManagement && <ResourceMonitorsPanel />}
+            {loaded && featureFlags.userRoleManagement && <NetworkPoliciesPanel />}
           </div>
         )}
       </>
@@ -377,34 +421,70 @@ export default function AccountPanel() {
           onClick={(e) => e.stopPropagation()}
           onMouseLeave={() => setCtxMenu(null)}
         >
-          <div
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-            onClick={() => openProperties(ctxMenu.kind, ctxMenu.name)}
-          >
-            <FileOutlined style={{ fontSize: 12 }} />
-            Properties
-          </div>
-          <div
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-            onClick={selectForComparison}
-          >
-            <DiffOutlined style={{ fontSize: 12 }} />
-            Select for Comparison
-          </div>
-          {pendingDiff !== null && (
+          {ctxMenu.kind === "group:roles" ? (
             <div
               style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
               onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
               onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              onClick={compareWithSelected}
+              onClick={() => { setCtxMenu(null); setCreateRoleOpen(true); }}
             >
-              <DiffOutlined style={{ fontSize: 12, color: "var(--accent)" }} />
-              {`Compare with: ${pendingDiff.label}`}
+              <PlusOutlined style={{ fontSize: 12 }} />
+              Create Role…
             </div>
+          ) : ctxMenu.kind === "group:warehouses" ? (
+            <div
+              style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              onClick={() => { setCtxMenu(null); setCreateWhOpen(true); }}
+            >
+              <PlusOutlined style={{ fontSize: 12 }} />
+              Create Warehouse…
+            </div>
+          ) : (
+            <>
+              <div
+                style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                onClick={() => openProperties(ctxMenu.kind as "role" | "warehouse", ctxMenu.name)}
+              >
+                <FileOutlined style={{ fontSize: 12 }} />
+                Properties
+              </div>
+              <div
+                style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                onClick={selectForComparison}
+              >
+                <DiffOutlined style={{ fontSize: 12 }} />
+                Select for Comparison
+              </div>
+              {pendingDiff !== null && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  onClick={compareWithSelected}
+                >
+                  <DiffOutlined style={{ fontSize: 12, color: "var(--accent)" }} />
+                  {`Compare with: ${pendingDiff.label}`}
+                </div>
+              )}
+              {((ctxMenu.kind === "role" && featureFlags.userRoleManagement) ||
+                (ctxMenu.kind === "warehouse" && featureFlags.warehouseManagement)) && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "#f85149" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  onClick={() => handleDropObject(ctxMenu.kind as "role" | "warehouse", ctxMenu.name)}
+                >
+                  <DeleteOutlined style={{ fontSize: 12 }} />
+                  Drop
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -428,13 +508,31 @@ export default function AccountPanel() {
         />
       )}
 
-      {/* Role properties modal (read-only) */}
-      {propsModal && (
-        <PropertiesModal
-          title={propsModal.title}
-          rows={propsModal.rows}
-          error={propsModal.error}
-          onClose={() => setPropsModal(null)}
+      {/* Create warehouse modal */}
+      {createWhOpen && (
+        <CreateWarehouseModal
+          onClose={() => setCreateWhOpen(false)}
+          onSuccess={refresh}
+        />
+      )}
+
+      {/* Create role modal */}
+      {createRoleOpen && (
+        <CreateRoleModal
+          onClose={() => setCreateRoleOpen(false)}
+          onSuccess={refresh}
+        />
+      )}
+
+      {/* Role properties modal (editable) */}
+      {rolePropsName && (
+        <RolePropertiesModal
+          name={rolePropsName}
+          onClose={() => setRolePropsName(null)}
+          onRename={(newName) => {
+            setRoles((prev) => prev.map((r) => (r === rolePropsName ? newName : r)));
+            setRolePropsName(newName);
+          }}
         />
       )}
 

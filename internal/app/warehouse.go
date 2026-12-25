@@ -28,6 +28,30 @@ func (s *AccountService) GetWarehouseDDL(name string) (string, error) {
 	return client.GetWarehouseDDL(s.app.fctx(FeatureWarehouses), name)
 }
 
+// BuildCreateWarehouseSQL returns the CREATE [INTERACTIVE] WAREHOUSE DDL for
+// live preview without executing it.
+func (s *AccountService) BuildCreateWarehouseSQL(params warehouse.CreateParams) (string, error) {
+	return warehouse.BuildCreateWarehouseSQL(params)
+}
+
+// CreateWarehouse builds and executes CREATE [INTERACTIVE] WAREHOUSE.
+func (s *AccountService) CreateWarehouse(params warehouse.CreateParams) error {
+	client := s.app.currentClient()
+	if client == nil {
+		return apperrors.ErrNotConnected
+	}
+	return warehouse.Create(s.app.fctx(FeatureWarehouses), client, params)
+}
+
+// DropWarehouse drops the named warehouse.
+func (s *AccountService) DropWarehouse(name string) error {
+	client := s.app.currentClient()
+	if client == nil {
+		return apperrors.ErrNotConnected
+	}
+	return warehouse.Drop(s.app.fctx(FeatureWarehouses), client, name)
+}
+
 // AlterWarehouseProperty applies a single SET property to a warehouse.
 // property must be one of: size, warehouseType, autoSuspend, autoResume, comment,
 // maxClusterCount, minClusterCount, scalingPolicy, resourceMonitor,
