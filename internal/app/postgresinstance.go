@@ -98,7 +98,7 @@ func (s *AccountService) AlterPostgresInstance(name, clause string) error {
 		return apperrors.ErrNotConnected
 	}
 	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("Postgres instance name is required")
+		return fmt.Errorf("postgres instance name is required")
 	}
 	return client.ExecDDL(s.app.fctx(FeatureAccountAdmin),
 		"ALTER POSTGRES INSTANCE "+snowflake.QuoteIdent(name)+" "+strings.TrimSpace(clause))

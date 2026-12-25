@@ -82,7 +82,7 @@ var (
 func BuildCreateSQL(p CreateParams) (string, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	isFork := strings.TrimSpace(p.ForkSource) != ""
 
@@ -230,7 +230,7 @@ func appendApplyClause(sql, property, applyMode, applyOnTime string) (string, er
 func BuildAlterPropertySQL(p AlterPropertyParams) (string, error) {
 	n := strings.TrimSpace(p.Name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	qName := snowflake.QuoteIdent(n)
 	val := strings.TrimSpace(p.Value)
@@ -305,7 +305,7 @@ func BuildAlterPropertySQL(p AlterPropertyParams) (string, error) {
 func BuildRenameSQL(name, newName string, caseSensitive bool) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	nn := strings.TrimSpace(newName)
 	if nn == "" {
@@ -319,7 +319,7 @@ func BuildRenameSQL(name, newName string, caseSensitive bool) (string, error) {
 func BuildSuspendSQL(name string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	return fmt.Sprintf("ALTER POSTGRES INSTANCE %s SUSPEND", snowflake.QuoteIdent(n)), nil
 }
@@ -328,7 +328,7 @@ func BuildSuspendSQL(name string) (string, error) {
 func BuildResumeSQL(name string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	return fmt.Sprintf("ALTER POSTGRES INSTANCE %s RESUME", snowflake.QuoteIdent(n)), nil
 }
@@ -337,7 +337,7 @@ func BuildResumeSQL(name string) (string, error) {
 func BuildResetAccessSQL(name, role string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	r := strings.ToLower(strings.TrimSpace(role))
 	matched := ""
@@ -358,7 +358,7 @@ func BuildResetAccessSQL(name, role string) (string, error) {
 func BuildDropSQL(name string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return "", fmt.Errorf("Postgres instance name is required")
+		return "", fmt.Errorf("postgres instance name is required")
 	}
 	return fmt.Sprintf("DROP POSTGRES INSTANCE %s", snowflake.QuoteIdent(n)), nil
 }
@@ -435,7 +435,7 @@ func List(ctx context.Context, client *snowflake.Client) ([]PostgresInstanceRow,
 func Describe(ctx context.Context, client *snowflake.Client, name string) ([]snowflake.PropertyPair, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
-		return nil, fmt.Errorf("Postgres instance name is required")
+		return nil, fmt.Errorf("postgres instance name is required")
 	}
 	res, err := client.Execute(ctx, "DESCRIBE POSTGRES INSTANCE "+snowflake.QuoteIdent(n))
 	if err != nil {
