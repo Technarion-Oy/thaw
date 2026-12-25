@@ -570,14 +570,44 @@ export function formatPostgresInstanceSubtitle(
   return parts.join(" · ") || "POSTGRES";
 }
 
-export function formatProvisionedThroughputSubtitle(
-  r: Pick<provisionedthroughput.ProvisionedThroughputRow, "model" | "ptus" | "cloudProvider">,
+export function extractProvisionedThroughputState(
+  pairs: ReadonlyArray<{ key: string; value: string }>,
 ): string {
-  const parts: string[] = [];
-  if (r.model) parts.push(r.model);
-  if (r.ptus) parts.push(`${r.ptus} PTU`);
-  if (r.cloudProvider) parts.push(r.cloudProvider.toUpperCase());
-  return parts.join(" · ") || "PTU";
+  for (const p of pairs) {
+    const k = p.key.trim().toLowerCase();
+    if ((k === "state" || k === "status") && p.value.trim()) {
+      return p.value.trim();
+    }
+  }
+  return "";
+}
+
+export function extractProvisionedThroughputDefaults(
+  name: string,
+  pairs: ReadonlyArray<{ key: string; value: string }>,
+): Partial<provisionedthroughput.CreateParams> {
+  const map = new Map<string, string>();
+  for (const p of pairs) {
+    const k = p.key.trim().toLowerCase();
+    if (k && !map.has(k)) {
+      map.set(k, p.value.trim());
+    }
+  }
+  // `name` is already the Snowflake SQL reference that DESCRIBE succeeded with:
+  // bare unquoted identifiers (e.g. `cortex_prod`) resolve via case-folding,
+  // while case-sensitive or special names are already quoted (e.g. `"myPtu"`).
+  // Keep `caseSensitive: false` so replacing a lowercase typed name targets the
+  // folded object rather than creating a second quoted reservation.
+  return {
+    name: name.trim(),
+    orReplace: true,
+    caseSensitive: false,
+    cloudProvider: (map.get("cloud_provider") || map.get("cloud_service_provider") || "aws").toLowerCase(),
+    model: map.get("model") || map.get("model_name") || "",
+    ptus: map.get("ptus") || map.get("ptu_count") || "",
+    termStart: map.get("term_start") || map.get("term_start_date") || "",
+    termEnd: map.get("term_end") || map.get("term_end_date") || "",
+  };
 }
 
 export const ACCOUNT_POLICY_KINDS = [
@@ -617,7 +647,6 @@ export function formatAccountExportSummary(res: ddl.AccountExportResult): string
     [res.connections, "connection", "connections"],
     [res.applicationPackages, "application package", "application packages"],
     [res.postgresInstances, "Postgres instance", "Postgres instances"],
-    [res.provisionedThroughput, "provisioned throughput", "provisioned throughput"],
   ];
   const parts = entries
     .filter(([count]) => count > 0)

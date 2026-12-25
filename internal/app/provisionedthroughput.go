@@ -8,15 +8,6 @@ import (
 	"thaw/internal/snowflake"
 )
 
-// ListProvisionedThroughput returns rows from SHOW PROVISIONED THROUGHPUT.
-func (s *AccountService) ListProvisionedThroughput() ([]provisionedthroughput.ProvisionedThroughputRow, error) {
-	client := s.app.currentClient()
-	if client == nil {
-		return nil, apperrors.ErrNotConnected
-	}
-	return provisionedthroughput.List(s.app.fctx(FeatureAccountAdmin), client)
-}
-
 // DescribeProvisionedThroughput returns property/value rows from DESCRIBE PROVISIONED THROUGHPUT.
 func (s *AccountService) DescribeProvisionedThroughput(name string) ([]snowflake.PropertyPair, error) {
 	client := s.app.currentClient()
@@ -31,11 +22,12 @@ func (s *AccountService) BuildCreateProvisionedThroughputSQL(params provisionedt
 	return provisionedthroughput.BuildCreateSQL(params)
 }
 
-// CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
-func (s *AccountService) CreateProvisionedThroughput(params provisionedthroughput.CreateParams) error {
+// CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT
+// and returns the rendered Snowflake SQL identifier of the created object.
+func (s *AccountService) CreateProvisionedThroughput(params provisionedthroughput.CreateParams) (string, error) {
 	client := s.app.currentClient()
 	if client == nil {
-		return apperrors.ErrNotConnected
+		return "", apperrors.ErrNotConnected
 	}
 	return provisionedthroughput.Create(s.app.fctx(FeatureAccountAdmin), client, params)
 }

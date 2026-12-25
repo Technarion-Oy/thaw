@@ -37,6 +37,7 @@ export default function AccountPoliciesPanel() {
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string>("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [rows, setRows] = useState<accountpolicy.AttachedPolicy[]>([]);
 
@@ -58,11 +59,13 @@ export default function AccountPoliciesPanel() {
   const load = async () => {
     setLoading(true);
     setError(null);
+    setNotice("");
     setWarnings([]);
     try {
       const data = await ListAccountPolicies();
       setRows(data?.policies ?? []);
       setWarnings(data?.warnings ?? []);
+      setNotice(data?.notice ?? "");
       setLoaded(true);
     } catch (e) {
       setError(friendlyError(e));
@@ -165,6 +168,14 @@ export default function AccountPoliciesPanel() {
           {!loading && error && (
             <Text style={{ fontSize: 11, color: "#f85149", display: "block", padding: "2px 4px" }}>{error}</Text>
           )}
+          {!loading && !error && notice && (
+            <Alert
+              type="info"
+              showIcon
+              message={notice}
+              style={{ marginBottom: 6, fontSize: 11, padding: "4px 8px" }}
+            />
+          )}
           {!loading && !error && warnings.length > 0 && (
             <Alert
               type="warning"
@@ -175,7 +186,7 @@ export default function AccountPoliciesPanel() {
           )}
           {!loading && !error && loaded && rows.length === 0 && warnings.length === 0 && (
             <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 4px" }}>
-              No account-level policies attached.
+              {notice ? "No account-level policies found in Account Usage." : "No account-level policies attached."}
             </Text>
           )}
           {!loading && !error && rows.map((r, idx) => (

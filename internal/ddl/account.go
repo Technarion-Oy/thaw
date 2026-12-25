@@ -14,7 +14,6 @@ import (
 	"thaw/internal/nativeapp"
 	"thaw/internal/networkpolicy"
 	"thaw/internal/postgresinstance"
-	"thaw/internal/provisionedthroughput"
 	"thaw/internal/replicationgroup"
 	"thaw/internal/resourcemonitor"
 	"thaw/internal/sfconnection"
@@ -23,20 +22,19 @@ import (
 
 // AccountExportResult reports the outcome of exporting account-level objects.
 type AccountExportResult struct {
-	Roles                 int      `json:"roles"`
-	Warehouses            int      `json:"warehouses"`
-	Users                 int      `json:"users"`
-	ResourceMonitors      int      `json:"resourceMonitors"`
-	NetworkPolicies       int      `json:"networkPolicies"`
-	ExternalVolumes       int      `json:"externalVolumes"`
-	Integrations          int      `json:"integrations"`
-	FailoverGroups        int      `json:"failoverGroups"`
-	ReplicationGroups     int      `json:"replicationGroups"`
-	Connections           int      `json:"connections"`
-	ApplicationPackages   int      `json:"applicationPackages"`
-	PostgresInstances     int      `json:"postgresInstances"`
-	ProvisionedThroughput int      `json:"provisionedThroughput"`
-	Errors                []string `json:"errors,omitempty"`
+	Roles               int      `json:"roles"`
+	Warehouses          int      `json:"warehouses"`
+	Users               int      `json:"users"`
+	ResourceMonitors    int      `json:"resourceMonitors"`
+	NetworkPolicies     int      `json:"networkPolicies"`
+	ExternalVolumes     int      `json:"externalVolumes"`
+	Integrations        int      `json:"integrations"`
+	FailoverGroups      int      `json:"failoverGroups"`
+	ReplicationGroups   int      `json:"replicationGroups"`
+	Connections         int      `json:"connections"`
+	ApplicationPackages int      `json:"applicationPackages"`
+	PostgresInstances   int      `json:"postgresInstances"`
+	Errors              []string `json:"errors,omitempty"`
 }
 
 func writeAccountSQL(outputDir, subdir, name, src string) error {
@@ -365,20 +363,6 @@ func exportConnectionRows(outputDir string, rows []sfconnection.ConnectionRow) (
 	return exported, errs
 }
 
-// ReconstructProvisionedThroughputDDL builds a CREATE PROVISIONED THROUGHPUT
-// statement from SHOW PROVISIONED THROUGHPUT metadata.
-func ReconstructProvisionedThroughputDDL(r provisionedthroughput.ProvisionedThroughputRow) (string, error) {
-	return provisionedthroughput.BuildCreateSQL(provisionedthroughput.CreateParams{
-		Name:          r.Name,
-		CaseSensitive: snowflake.NeedsQuoting(r.Name),
-		CloudProvider: r.CloudProvider,
-		Model:         r.Model,
-		PTUs:          r.PTUs,
-		TermStart:     r.TermStart,
-		TermEnd:       r.TermEnd,
-	})
-}
-
 // ExportAccountObjects exports all accessible account-level objects as SQL
 // files under <outputDir>/_account/<kind>/.
 func ExportAccountObjects(ctx context.Context, client *snowflake.Client, outputDir string) (AccountExportResult, error) {
@@ -604,24 +588,6 @@ func ExportAccountObjects(ctx context.Context, client *snowflake.Client, outputD
 				continue
 			}
 			result.PostgresInstances++
-		}
-	}
-
-	// ── Provisioned Throughput ───────────────────────────────────────────────
-	if ptus, err := provisionedthroughput.List(ctx, client); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("list provisioned throughput: %v", err))
-	} else {
-		for _, ptu := range ptus {
-			src, err := ReconstructProvisionedThroughputDDL(ptu)
-			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("provisioned throughput %s: %v", ptu.Name, err))
-				continue
-			}
-			if writeErr := writeAccountSQL(outputDir, "provisioned_throughput", ptu.Name, src); writeErr != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("write provisioned throughput %s: %v", ptu.Name, writeErr))
-				continue
-			}
-			result.ProvisionedThroughput++
 		}
 	}
 

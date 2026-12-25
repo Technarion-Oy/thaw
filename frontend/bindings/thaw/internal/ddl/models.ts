@@ -17,7 +17,6 @@ export interface AccountExportResult {
     "connections": number;
     "applicationPackages": number;
     "postgresInstances": number;
-    "provisionedThroughput": number;
     "errors"?: string[] | null;
 }
 

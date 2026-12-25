@@ -136,6 +136,28 @@ func TestParsePolicyReferencesAndParam(t *testing.T) {
 	}
 }
 
+func TestPolicyReferenceQueriesValidSQL(t *testing.T) {
+	assertValidSQL(t, BuildInfoSchemaPolicyReferencesSQL("MY_DB"))
+	assertValidSQL(t, BuildInfoSchemaPolicyReferencesSQL(`My "DB"`))
+	assertValidSQL(t, AccountUsagePolicyReferencesSQL)
+}
+
+func TestShouldFallbackToAccountUsage(t *testing.T) {
+	if !shouldFallbackToAccountUsage("", nil) {
+		t.Error("expected fallback when hostDB is empty")
+	}
+	authErr := errors.New("002003 (02000): SQL compilation error: Account 'ACME' does not exist or not authorized. Your primary role SYSADMIN or one of your secondary roles must have at least one privilege granted on ACCOUNT ACME.")
+	if !shouldFallbackToAccountUsage("MYDB", authErr) {
+		t.Error("expected fallback on 002003 not authorized error")
+	}
+	if shouldFallbackToAccountUsage("MYDB", errors.New("network timeout")) {
+		t.Error("did not expect fallback on non-privilege error")
+	}
+	if shouldFallbackToAccountUsage("MYDB", nil) {
+		t.Error("did not expect fallback when INFORMATION_SCHEMA succeeded")
+	}
+}
+
 func TestMergeAttachedResults(t *testing.T) {
 	paramOK := &snowflake.QueryResult{
 		Columns: []string{"key", "value"},
@@ -148,35 +170,120 @@ func TestMergeAttachedResults(t *testing.T) {
 			{"GOV", "SEC", "PWD_POL", "PASSWORD_POLICY", "ACTIVE"},
 		},
 	}
+	auOK := &snowflake.QueryResult{
+		Columns: []string{"POLICY_DB", "POLICY_SCHEMA", "POLICY_NAME", "POLICY_KIND", "POLICY_STATUS"},
+		Rows: [][]interface{}{
+			{"", "", "CORP_NP", "NETWORK_POLICY", "ACTIVE"},
+			{"GOV", "SEC", "FEAT_POL", "FEATURE_POLICY", "ACTIVE"},
+		},
+	}
+	sysadminAuthErr := errors.New("002003 (02000): SQL compilation error:\nAccount 'ACME' does not exist or not authorized. Your primary role SYSADMIN or one of your secondary roles must have at least one privilege granted on ACCOUNT ACME.")
+	auAuthErr := errors.New("002003 (02000): SQL compilation error: Database 'SNOWFLAKE' does not exist or not authorized.")
 
 	t.Run("merges both sources and deduplicates NETWORK", func(t *testing.T) {
-		res, err := MergeAttachedResults(paramOK, nil, "MYDB", nil, refOK, nil)
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:      paramOK,
+			HostDB:        "MYDB",
+			InfoSchemaRes: refOK,
+		})
 		if err != nil {
 			t.Fatalf("unexpected err: %v", err)
 		}
-		if len(res.Warnings) != 0 {
-			t.Fatalf("expected no warnings, got %v", res.Warnings)
+		if len(res.Warnings) != 0 || res.Notice != "" {
+			t.Fatalf("expected no warnings/notice, got warnings=%v notice=%q", res.Warnings, res.Notice)
 		}
 		if len(res.Policies) != 2 || res.Policies[0].Kind != "NETWORK" || res.Policies[1].Kind != "PASSWORD" {
 			t.Fatalf("unexpected policies: %+v", res.Policies)
 		}
 	})
 
-	t.Run("surfaces warning when POLICY_REFERENCES fails even if NETWORK_POLICY succeeds", func(t *testing.T) {
-		res, err := MergeAttachedResults(paramOK, nil, "MYDB", nil, nil, errors.New("insufficient privileges"))
+	t.Run("falls back to ACCOUNT_USAGE when INFORMATION_SCHEMA fails with 002003", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:        paramOK,
+			HostDB:          "MYDB",
+			InfoSchemaErr:   sysadminAuthErr,
+			AccountUsageRan: true,
+			AccountUsageRes: auOK,
+		})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Fatalf("expected no warnings when fallback succeeded, got %v", res.Warnings)
+		}
+		if !strings.Contains(res.Notice, "SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES") || !strings.Contains(res.Notice, "2 hours") {
+			t.Fatalf("expected Account Usage latency/partial notice, got %q", res.Notice)
+		}
+		if len(res.Policies) != 2 || res.Policies[0].Kind != "NETWORK" || res.Policies[1].Kind != "FEATURE" {
+			t.Fatalf("unexpected merged fallback policies: %+v", res.Policies)
+		}
+	})
+
+	t.Run("falls back to ACCOUNT_USAGE when no accessible host database", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:        paramOK,
+			HostDBErr:       errors.New("no accessible database"),
+			AccountUsageRan: true,
+			AccountUsageRes: auOK,
+		})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if len(res.Warnings) != 0 || res.Notice == "" {
+			t.Fatalf("expected notice only, got warnings=%v notice=%q", res.Warnings, res.Notice)
+		}
+		if len(res.Policies) != 2 {
+			t.Fatalf("expected 2 policies, got %+v", res.Policies)
+		}
+	})
+
+	t.Run("surfaces actionable privilege hint instead of raw 002003 when both probes are unauthorized", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:        paramOK,
+			HostDB:          "MYDB",
+			InfoSchemaErr:   sysadminAuthErr,
+			AccountUsageRan: true,
+			AccountUsageErr: auAuthErr,
+		})
 		if err != nil {
 			t.Fatalf("expected partial success, got err: %v", err)
 		}
 		if len(res.Policies) != 1 || res.Policies[0].PolicyName != "CORP_NP" {
 			t.Fatalf("expected network policy preserved: %+v", res.Policies)
 		}
-		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "POLICY_REFERENCES") {
-			t.Fatalf("expected POLICY_REFERENCES warning, got %v", res.Warnings)
+		if len(res.Warnings) != 1 {
+			t.Fatalf("expected 1 warning, got %v", res.Warnings)
+		}
+		w := res.Warnings[0]
+		if strings.Contains(w, "002003") {
+			t.Errorf("expected raw 002003 compiler error to be replaced by hint, got %q", w)
+		}
+		if !strings.Contains(w, "ACCOUNTADMIN") || !strings.Contains(w, "GOVERNANCE_VIEWER") {
+			t.Errorf("expected ACCOUNTADMIN and GOVERNANCE_VIEWER privilege hint, got %q", w)
 		}
 	})
 
-	t.Run("surfaces warning when no accessible host database", func(t *testing.T) {
-		res, err := MergeAttachedResults(&snowflake.QueryResult{}, nil, "", errors.New("no accessible database"), nil, nil)
+	t.Run("surfaces non-privilege ACCOUNT_USAGE fallback error instead of masking as auth hint", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:        paramOK,
+			HostDB:          "MYDB",
+			InfoSchemaErr:   sysadminAuthErr,
+			AccountUsageRan: true,
+			AccountUsageErr: snowflake.ErrNoActiveWarehouse,
+		})
+		if err != nil {
+			t.Fatalf("expected partial success, got err: %v", err)
+		}
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "no active warehouse") {
+			t.Fatalf("expected warehouse error in warning, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("surfaces warning when no accessible host database and fallback not run", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:  &snowflake.QueryResult{},
+			HostDBErr: errors.New("no accessible database"),
+		})
 		if err != nil {
 			t.Fatalf("expected partial success, got err: %v", err)
 		}
@@ -185,20 +292,59 @@ func TestMergeAttachedResults(t *testing.T) {
 		}
 	})
 
-	t.Run("surfaces warning when NETWORK_POLICY probe fails but POLICY_REFERENCES succeeds", func(t *testing.T) {
-		res, err := MergeAttachedResults(nil, errors.New("denied"), "MYDB", nil, refOK, nil)
+	t.Run("surfaces privilege hint when no accessible host database and ACCOUNT_USAGE denied", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamRes:        &snowflake.QueryResult{},
+			HostDBErr:       errors.New("no accessible database"),
+			AccountUsageRan: true,
+			AccountUsageErr: auAuthErr,
+		})
 		if err != nil {
 			t.Fatalf("expected partial success, got err: %v", err)
 		}
-		if len(res.Policies) != 2 || len(res.Warnings) != 1 {
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "GOVERNANCE_VIEWER") {
+			t.Fatalf("expected privilege hint warning, got %v", res.Warnings)
+		}
+	})
+
+	t.Run("surfaces warning when NETWORK_POLICY probe fails but POLICY_REFERENCES succeeds", func(t *testing.T) {
+		res, err := MergeAttachedResults(ProbeResults{
+			ParamErr:      errors.New("insufficient privileges"),
+			HostDB:        "MYDB",
+			InfoSchemaRes: refOK,
+		})
+		if err != nil {
+			t.Fatalf("expected partial success, got err: %v", err)
+		}
+		if len(res.Policies) != 2 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "NETWORK_POLICY") {
 			t.Fatalf("unexpected partial result: %+v", res)
 		}
 	})
 
-	t.Run("returns error when both probes fail", func(t *testing.T) {
-		_, err := MergeAttachedResults(nil, errors.New("param denied"), "MYDB", nil, nil, errors.New("ref denied"))
+	t.Run("returns concise privilege error when all probes fail with authorization errors", func(t *testing.T) {
+		_, err := MergeAttachedResults(ProbeResults{
+			ParamErr:        errors.New("Insufficient privileges to operate on account"),
+			HostDB:          "MYDB",
+			InfoSchemaErr:   sysadminAuthErr,
+			AccountUsageRan: true,
+			AccountUsageErr: auAuthErr,
+		})
 		if err == nil {
-			t.Fatal("expected error when both probes fail")
+			t.Fatal("expected error when all probes fail")
+		}
+		if !strings.Contains(err.Error(), "ACCOUNTADMIN") || strings.Contains(err.Error(), "002003") {
+			t.Fatalf("expected concise privilege error, got %q", err.Error())
+		}
+	})
+
+	t.Run("returns combined error when both probes fail with non-auth errors", func(t *testing.T) {
+		_, err := MergeAttachedResults(ProbeResults{
+			ParamErr:      errors.New("param timeout"),
+			HostDB:        "MYDB",
+			InfoSchemaErr: errors.New("ref timeout"),
+		})
+		if err == nil || !strings.Contains(err.Error(), "param timeout") || !strings.Contains(err.Error(), "ref timeout") {
+			t.Fatalf("expected combined error, got %v", err)
 		}
 	})
 }

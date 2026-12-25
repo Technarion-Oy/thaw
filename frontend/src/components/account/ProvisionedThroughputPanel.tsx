@@ -2,7 +2,7 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useLayoutEffect, useRef } from "react";
-import { App as AntApp, Button, Spin, Tag, Typography } from "antd";
+import { App as AntApp, Button, Input, Typography } from "antd";
 import {
   CaretDownFilled,
   CaretRightFilled,
@@ -10,16 +10,11 @@ import {
   DeleteOutlined,
   FileOutlined,
   PlusOutlined,
-  ReloadOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
-import {
-  DropProvisionedThroughput,
-  ListProvisionedThroughput,
-} from "../../../bindings/thaw/internal/app/accountservice";
-import type * as provisionedthroughput from "../../../bindings/thaw/internal/provisionedthroughput/models";
+import { DropProvisionedThroughput } from "../../../bindings/thaw/internal/app/accountservice";
 import { friendlyError } from "../common/PropertyRows";
 import AccountCtxMenuItem from "./AccountCtxMenuItem";
-import { formatProvisionedThroughputSubtitle } from "./accountObjectUtils";
 import CreateProvisionedThroughputModal from "./CreateProvisionedThroughputModal";
 import ProvisionedThroughputPropertiesModal from "./ProvisionedThroughputPropertiesModal";
 
@@ -29,23 +24,21 @@ interface CtxMenu {
   x: number;
   y: number;
   kind: "header" | "item";
-  row?: provisionedthroughput.ProvisionedThroughputRow;
+  name?: string;
 }
 
 export default function ProvisionedThroughputPanel() {
   const { modal, message } = AntApp.useApp();
 
   const [expanded, setExpanded] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<provisionedthroughput.ProvisionedThroughputRow[]>([]);
+  const [lookupName, setLookupName] = useState("");
+  const [recentNames, setRecentNames] = useState<string[]>([]);
 
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
   const ctxRef = useRef<HTMLDivElement>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [propsRow, setPropsRow] = useState<provisionedthroughput.ProvisionedThroughputRow | null>(null);
+  const [inspectName, setInspectName] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     if (!ctxMenu || !ctxRef.current) return;
@@ -56,38 +49,36 @@ export default function ProvisionedThroughputPanel() {
     el.style.top = `${Math.max(pad, Math.min(ctxMenu.y, window.innerHeight - height - pad))}px`;
   }, [ctxMenu]);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await ListProvisionedThroughput();
-      setRows(data ?? []);
-      setLoaded(true);
-    } catch (e) {
-      setError(friendlyError(e));
-    } finally {
-      setLoading(false);
-    }
+  const rememberName = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setRecentNames((prev) => [trimmed, ...prev.filter((n) => n !== trimmed)]);
   };
 
-  const toggle = () => {
-    const next = !expanded;
-    setExpanded(next);
-    if (next && !loaded && !loading) load();
+  const handleInspect = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    setCtxMenu(null);
+    setInspectName(trimmed);
   };
 
-  const handleDrop = (name: string) => {
+  const handleDrop = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
     setCtxMenu(null);
     modal.confirm({
-      title: `Drop provisioned throughput "${name}"?`,
+      title: `Drop provisioned throughput "${trimmed}"?`,
       content: "This removes the provisioned throughput reservation and cannot be undone.",
       okText: "Drop",
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          await DropProvisionedThroughput(name);
-          message.success(`Provisioned throughput "${name}" dropped`);
-          await load();
+          await DropProvisionedThroughput(trimmed);
+          message.success(`Provisioned throughput "${trimmed}" dropped`);
+          setRecentNames((prev) => prev.filter((n) => n !== trimmed));
+          if (lookupName.trim() === trimmed) {
+            setLookupName("");
+          }
         } catch (e) {
           message.error(friendlyError(e));
         }
@@ -106,7 +97,7 @@ export default function ProvisionedThroughputPanel() {
       >
         <div
           style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", flex: 1, padding: "2px 4px", borderRadius: 4 }}
-          onClick={toggle}
+          onClick={() => setExpanded((v) => !v)}
           onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
           onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
         >
@@ -115,7 +106,7 @@ export default function ProvisionedThroughputPanel() {
             : <CaretRightFilled style={{ fontSize: 9, color: "var(--text-muted)" }} />}
           <DashboardOutlined style={{ color: "var(--text)", fontSize: 13 }} />
           <Text style={{ fontSize: 11, color: "var(--text)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            Provisioned Throughput{loaded ? ` (${rows.length})` : ""}
+            Provisioned Throughput
           </Text>
         </div>
         <Button
@@ -126,58 +117,56 @@ export default function ProvisionedThroughputPanel() {
           onClick={(e) => { e.stopPropagation(); setCreateOpen(true); }}
           style={{ height: 20, padding: "0 4px", minWidth: 0 }}
         />
-        <Button
-          size="small"
-          type="text"
-          icon={<ReloadOutlined style={{ fontSize: 11 }} />}
-          loading={loading}
-          title="Reload provisioned throughput"
-          onClick={(e) => { e.stopPropagation(); setExpanded(true); load(); }}
-          style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-        />
       </div>
 
       {expanded && (
         <div style={{ padding: "0 8px 4px" }} onClick={() => ctxMenu && setCtxMenu(null)}>
-          {loading && <Spin size="small" style={{ display: "block", margin: "8px auto" }} />}
-          {!loading && error && (
-            <Text style={{ fontSize: 11, color: "#f85149", display: "block", padding: "2px 4px" }}>{error}</Text>
-          )}
-          {!loading && !error && loaded && rows.length === 0 && (
-            <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 4px" }}>
-              No provisioned throughput reservations found.
-            </Text>
-          )}
-          {!loading && !error && rows.map((r) => (
+          <Text type="secondary" style={{ fontSize: 11, display: "block", padding: "2px 2px 6px" }}>
+            Snowflake has no SHOW command to list provisioned throughput reservations. Create a reservation or look one up by name.
+          </Text>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: recentNames.length > 0 ? 6 : 2 }}>
+            <Input
+              size="small"
+              value={lookupName}
+              onChange={(e) => setLookupName(e.target.value)}
+              onPressEnter={() => handleInspect(lookupName)}
+              placeholder="name or DB.SCHEMA.NAME"
+              style={{ fontSize: 11 }}
+            />
+            <Button
+              size="small"
+              icon={<SearchOutlined style={{ fontSize: 11 }} />}
+              title="Describe provisioned throughput"
+              disabled={!lookupName.trim()}
+              onClick={() => handleInspect(lookupName)}
+            />
+            <Button
+              size="small"
+              danger
+              icon={<DeleteOutlined style={{ fontSize: 11 }} />}
+              title="Drop provisioned throughput"
+              disabled={!lookupName.trim()}
+              onClick={() => handleDrop(lookupName)}
+            />
+          </div>
+
+          {recentNames.map((name) => (
             <div
-              key={r.id || r.name}
-              style={{ display: "flex", flexDirection: "column", padding: "4px 6px", borderRadius: 4, cursor: "pointer", fontSize: 12, color: "var(--text)" }}
-              onClick={() => setPropsRow(r)}
+              key={name}
+              style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 6px", borderRadius: 4, cursor: "pointer", fontSize: 12, color: "var(--text)" }}
+              onClick={() => handleInspect(name)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                setCtxMenu({ x: e.clientX, y: e.clientY, kind: "item", row: r });
+                setCtxMenu({ x: e.clientX, y: e.clientY, kind: "item", name });
               }}
               onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
               onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              title={r.name}
+              title={name}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <DashboardOutlined style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
-                  {r.name}
-                </span>
-                {r.state && (
-                  <Tag
-                    color={r.state.toUpperCase() === "ACTIVE" ? "green" : "default"}
-                    style={{ margin: 0, fontSize: 9, lineHeight: "14px", padding: "0 4px" }}
-                  >
-                    {r.state}
-                  </Tag>
-                )}
-              </div>
-              <div style={{ fontSize: 10, color: "var(--text-muted)", paddingLeft: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {formatProvisionedThroughputSubtitle(r)}
-              </div>
+              <DashboardOutlined style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                {name}
+              </span>
             </div>
           ))}
         </div>
@@ -207,18 +196,18 @@ export default function ProvisionedThroughputPanel() {
               label="Create Provisioned Throughput…"
               onClick={() => { setCtxMenu(null); setCreateOpen(true); }}
             />
-          ) : ctxMenu.row && (
+          ) : ctxMenu.name && (
             <>
               <AccountCtxMenuItem
                 icon={<FileOutlined style={{ fontSize: 12 }} />}
                 label="Properties / Replace…"
-                onClick={() => { const r = ctxMenu.row; setCtxMenu(null); if (r) setPropsRow(r); }}
+                onClick={() => handleInspect(ctxMenu.name!)}
               />
               <AccountCtxMenuItem
                 icon={<DeleteOutlined style={{ fontSize: 12 }} />}
                 label="Drop"
                 danger
-                onClick={() => handleDrop(ctxMenu.row!.name)}
+                onClick={() => handleDrop(ctxMenu.name!)}
               />
             </>
           )}
@@ -228,17 +217,19 @@ export default function ProvisionedThroughputPanel() {
       {createOpen && (
         <CreateProvisionedThroughputModal
           onClose={() => setCreateOpen(false)}
-          onSuccess={() => { setExpanded(true); load(); }}
+          onSuccess={(createdName) => {
+            setExpanded(true);
+            rememberName(createdName);
+          }}
         />
       )}
 
-      {propsRow && (
+      {inspectName && (
         <ProvisionedThroughputPropertiesModal
-          initialRow={propsRow}
-          onClose={(changed) => {
-            setPropsRow(null);
-            if (changed) load();
-          }}
+          name={inspectName}
+          onDescribed={() => rememberName(inspectName)}
+          onReplaced={(renderedName) => rememberName(renderedName)}
+          onClose={() => setInspectName(null)}
         />
       )}
     </div>
