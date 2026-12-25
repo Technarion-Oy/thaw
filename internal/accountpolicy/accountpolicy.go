@@ -20,12 +20,14 @@ type AttachedPolicy struct {
 }
 
 // ListResult holds the account-level policies returned by ListAttached along
-// with any non-fatal warnings when one of the underlying metadata probes
-// (NETWORK_POLICY account parameter or INFORMATION_SCHEMA.POLICY_REFERENCES)
-// failed or could not be run.
+// with any non-fatal warnings or informational notices when one of the
+// underlying metadata probes (NETWORK_POLICY account parameter or
+// INFORMATION_SCHEMA.POLICY_REFERENCES) failed, could not be run, or fell back
+// to SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES.
 type ListResult struct {
 	Policies []AttachedPolicy `json:"policies"`
 	Warnings []string         `json:"warnings"`
+	Notice   string           `json:"notice,omitempty"`
 }
 // SetPolicyParams holds parameters for ALTER ACCOUNT SET ... POLICY.
 type SetPolicyParams struct {
@@ -245,30 +247,81 @@ func ParseNetworkPolicyParamResult(res *snowflake.QueryResult) string {
 	return ""
 }
 
+// ── Metadata query builders ──────────────────────────────────────────────────
+
+// AccountUsagePolicyReferencesSQL queries SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES
+// as a fallback when INFORMATION_SCHEMA.POLICY_REFERENCES cannot be queried
+// (for example, when the active role lacks an account-level privilege on
+// ACCOUNT or has no accessible host database). Account Usage has up to 2-hour
+// propagation latency and per Snowflake documentation may not include
+// authentication, password, or session policies.
+const AccountUsagePolicyReferencesSQL = "SELECT POLICY_DB, POLICY_SCHEMA, POLICY_NAME, POLICY_KIND, POLICY_STATUS " +
+	"FROM SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES " +
+	"WHERE UPPER(REF_ENTITY_DOMAIN) = 'ACCOUNT' " +
+	"ORDER BY POLICY_KIND, POLICY_NAME"
+
+// BuildInfoSchemaPolicyReferencesSQL builds the real-time
+// INFORMATION_SCHEMA.POLICY_REFERENCES query for account-level policies.
+func BuildInfoSchemaPolicyReferencesSQL(hostDB string) string {
+	return fmt.Sprintf(
+		"SELECT POLICY_DB, POLICY_SCHEMA, POLICY_NAME, POLICY_KIND, POLICY_STATUS "+
+			"FROM TABLE(%s.INFORMATION_SCHEMA.POLICY_REFERENCES(REF_ENTITY_NAME => CURRENT_ACCOUNT_NAME(), REF_ENTITY_DOMAIN => 'ACCOUNT')) "+
+			"ORDER BY POLICY_KIND, POLICY_NAME",
+		snowflake.QuoteIdent(hostDB),
+	)
+}
+
+const (
+	accountUsageFallbackNotice = "Showing results from SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES (may lag up to 2 hours and may omit authentication, password, or session policies). Switch to ACCOUNTADMIN or a role with an account-level privilege for complete real-time results."
+	policyRefsPrivilegeHint    = "Insufficient privileges to inspect account-level policies beyond NETWORK_POLICY. Switch to ACCOUNTADMIN (or a role with an account-level privilege on the account), or grant SNOWFLAKE.GOVERNANCE_VIEWER to enable the Account Usage fallback."
+	noHostDBPrivilegeHint      = "No accessible database for INFORMATION_SCHEMA.POLICY_REFERENCES, and insufficient privileges for SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES. Switch to ACCOUNTADMIN (or a role with database access and an account-level privilege), or grant SNOWFLAKE.GOVERNANCE_VIEWER."
+)
+
+// ProbeResults captures the outcomes of the metadata probes executed by
+// ListAttached so MergeAttachedResults can be unit-tested without a live
+// Snowflake connection.
+type ProbeResults struct {
+	ParamRes        *snowflake.QueryResult
+	ParamErr        error
+	HostDB          string
+	HostDBErr       error
+	InfoSchemaRes   *snowflake.QueryResult
+	InfoSchemaErr   error
+	AccountUsageRan bool
+	AccountUsageRes *snowflake.QueryResult
+	AccountUsageErr error
+}
+
+// shouldFallbackToAccountUsage reports whether ListAttached should try
+// SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES after the INFORMATION_SCHEMA probe
+// either could not be run (no host DB) or failed with a privilege error.
+func shouldFallbackToAccountUsage(hostDB string, infoSchemaErr error) bool {
+	return hostDB == "" || snowflake.IsPrivilegeError(infoSchemaErr)
+}
+
 // ── Live execution helpers ───────────────────────────────────────────────────
 
-// MergeAttachedResults combines the results/errors of the two account-policy
-// probes (SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT and
-// INFORMATION_SCHEMA.POLICY_REFERENCES). Partial failures are surfaced as
-// Warnings alongside whatever policies were retrieved so missing privileges or
-// an absent host database never masquerade as "no policies attached".
-func MergeAttachedResults(
-	paramRes *snowflake.QueryResult,
-	paramErr error,
-	hostDB string,
-	hostDBErr error,
-	refRes *snowflake.QueryResult,
-	refErr error,
-) (ListResult, error) {
+// MergeAttachedResults combines the results/errors of the account-policy
+// metadata probes (SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT,
+// INFORMATION_SCHEMA.POLICY_REFERENCES, and optional
+// SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES fallback). Partial failures are
+// surfaced as actionable Warnings alongside whatever policies were retrieved so
+// missing privileges or an absent host database never masquerade as "no
+// policies attached".
+func MergeAttachedResults(p ProbeResults) (ListResult, error) {
 	out := ListResult{
 		Policies: make([]AttachedPolicy, 0, 8),
 		Warnings: make([]string, 0, 2),
 	}
 	seenNetwork := false
 
-	if paramErr != nil {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("Could not read account NETWORK_POLICY parameter: %v", paramErr))
-	} else if np := ParseNetworkPolicyParamResult(paramRes); np != "" {
+	if p.ParamErr != nil {
+		if snowflake.IsPrivilegeError(p.ParamErr) {
+			out.Warnings = append(out.Warnings, "Insufficient privileges to read the account NETWORK_POLICY parameter.")
+		} else {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("Could not read account NETWORK_POLICY parameter: %v", p.ParamErr))
+		}
+	} else if np := ParseNetworkPolicyParamResult(p.ParamRes); np != "" {
 		seenNetwork = true
 		out.Policies = append(out.Policies, AttachedPolicy{
 			Kind:       "NETWORK",
@@ -278,30 +331,64 @@ func MergeAttachedResults(
 		})
 	}
 
-	var refFailure error
-	switch {
-	case hostDB == "":
-		if hostDBErr != nil {
-			refFailure = hostDBErr
-			out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES (no accessible host database): %v", hostDBErr))
-		} else {
-			refFailure = fmt.Errorf("no accessible database to host INFORMATION_SCHEMA.POLICY_REFERENCES")
-			out.Warnings = append(out.Warnings, "Could not query account POLICY_REFERENCES: no accessible database.")
-		}
-	case refErr != nil:
-		refFailure = refErr
-		out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES: %v", refErr))
-	default:
-		for _, p := range ParsePolicyReferencesResult(refRes) {
-			if p.Kind == "NETWORK" && seenNetwork {
+	appendRefs := func(res *snowflake.QueryResult) {
+		for _, pol := range ParsePolicyReferencesResult(res) {
+			if pol.Kind == "NETWORK" && seenNetwork {
 				continue
 			}
-			out.Policies = append(out.Policies, p)
+			out.Policies = append(out.Policies, pol)
 		}
 	}
 
-	if paramErr != nil && refFailure != nil {
-		return out, fmt.Errorf("failed to inspect account policies: %w; %v", paramErr, refFailure)
+	var refFailure error
+	refAuthFailure := false
+	switch {
+	case p.HostDB != "" && p.InfoSchemaErr == nil:
+		appendRefs(p.InfoSchemaRes)
+	case p.AccountUsageRan && p.AccountUsageErr == nil:
+		appendRefs(p.AccountUsageRes)
+		out.Notice = accountUsageFallbackNotice
+	case p.HostDB == "":
+		switch {
+		case p.AccountUsageRan && snowflake.IsPrivilegeError(p.AccountUsageErr):
+			refFailure = p.AccountUsageErr
+			refAuthFailure = true
+			out.Warnings = append(out.Warnings, noHostDBPrivilegeHint)
+		case p.AccountUsageRan && p.AccountUsageErr != nil:
+			refFailure = p.AccountUsageErr
+			out.Warnings = append(out.Warnings, fmt.Sprintf(
+				"Could not query account POLICY_REFERENCES (no accessible host database; ACCOUNT_USAGE fallback failed: %v)",
+				p.AccountUsageErr,
+			))
+		case p.HostDBErr != nil:
+			refFailure = p.HostDBErr
+			out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES (no accessible host database): %v", p.HostDBErr))
+		default:
+			refFailure = fmt.Errorf("no accessible database to host INFORMATION_SCHEMA.POLICY_REFERENCES")
+			out.Warnings = append(out.Warnings, "Could not query account POLICY_REFERENCES: no accessible database.")
+		}
+	case snowflake.IsPrivilegeError(p.InfoSchemaErr):
+		if p.AccountUsageRan && p.AccountUsageErr != nil && !snowflake.IsPrivilegeError(p.AccountUsageErr) {
+			refFailure = p.AccountUsageErr
+			out.Warnings = append(out.Warnings, fmt.Sprintf(
+				"Could not query account POLICY_REFERENCES (insufficient privileges for INFORMATION_SCHEMA; ACCOUNT_USAGE fallback failed: %v)",
+				p.AccountUsageErr,
+			))
+		} else {
+			refFailure = p.InfoSchemaErr
+			refAuthFailure = true
+			out.Warnings = append(out.Warnings, policyRefsPrivilegeHint)
+		}
+	default:
+		refFailure = p.InfoSchemaErr
+		out.Warnings = append(out.Warnings, fmt.Sprintf("Could not query account POLICY_REFERENCES: %v", p.InfoSchemaErr))
+	}
+
+	if p.ParamErr != nil && refFailure != nil {
+		if snowflake.IsPrivilegeError(p.ParamErr) && refAuthFailure {
+			return out, fmt.Errorf("insufficient privileges to inspect account policies; switch to ACCOUNTADMIN (or a role with an account-level privilege), or grant SNOWFLAKE.GOVERNANCE_VIEWER")
+		}
+		return out, fmt.Errorf("failed to inspect account policies: %w; %v", p.ParamErr, refFailure)
 	}
 	return out, nil
 }
@@ -309,25 +396,29 @@ func MergeAttachedResults(
 // ListAttached collects account-level policy attachments by combining:
 //   - SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT (authoritative for NETWORK_POLICY)
 //   - TABLE(<hostDB>.INFORMATION_SCHEMA.POLICY_REFERENCES(REF_ENTITY_NAME => CURRENT_ACCOUNT_NAME(), REF_ENTITY_DOMAIN => 'ACCOUNT'))
+//   - SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES WHERE UPPER(REF_ENTITY_DOMAIN) = 'ACCOUNT'
+//     (automatic fallback when the INFORMATION_SCHEMA table function cannot be
+//     queried due to missing account-level privileges or no accessible host DB)
 //
 // Partial probe failures are returned in ListResult.Warnings rather than being
 // silently hidden.
 func ListAttached(ctx context.Context, client *snowflake.Client, hostDB string, hostDBErr error) (ListResult, error) {
-	paramRes, paramErr := client.QuerySingle(ctx, "SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT")
+	probes := ProbeResults{
+		HostDB:    hostDB,
+		HostDBErr: hostDBErr,
+	}
+	probes.ParamRes, probes.ParamErr = client.QuerySingle(ctx, "SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT")
 
-	var refRes *snowflake.QueryResult
-	var refErr error
 	if hostDB != "" {
-		sql := fmt.Sprintf(
-			"SELECT POLICY_DB, POLICY_SCHEMA, POLICY_NAME, POLICY_KIND, POLICY_STATUS "+
-				"FROM TABLE(%s.INFORMATION_SCHEMA.POLICY_REFERENCES(REF_ENTITY_NAME => CURRENT_ACCOUNT_NAME(), REF_ENTITY_DOMAIN => 'ACCOUNT')) "+
-				"ORDER BY POLICY_KIND, POLICY_NAME",
-			snowflake.QuoteIdent(hostDB),
-		)
-		refRes, refErr = client.QuerySingle(ctx, sql)
+		probes.InfoSchemaRes, probes.InfoSchemaErr = client.QuerySingle(ctx, BuildInfoSchemaPolicyReferencesSQL(hostDB))
 	}
 
-	return MergeAttachedResults(paramRes, paramErr, hostDB, hostDBErr, refRes, refErr)
+	if ctx.Err() == nil && shouldFallbackToAccountUsage(hostDB, probes.InfoSchemaErr) {
+		probes.AccountUsageRan = true
+		probes.AccountUsageRes, probes.AccountUsageErr = client.QuerySingle(ctx, AccountUsagePolicyReferencesSQL)
+	}
+
+	return MergeAttachedResults(probes)
 }
 
 // Set attaches a policy at the account level.

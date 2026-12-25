@@ -14,7 +14,6 @@ import (
 	"thaw/internal/nativeapp"
 	"thaw/internal/networkpolicy"
 	"thaw/internal/postgresinstance"
-	"thaw/internal/provisionedthroughput"
 	"thaw/internal/replicationgroup"
 	"thaw/internal/resourcemonitor"
 	"thaw/internal/sfconnection"
@@ -167,21 +166,6 @@ func TestAccountObjectReconstructionDDL(t *testing.T) {
 			PostgresVersion:  "17",
 			HighAvailability: true,
 			Comment:          "pg",
-		})
-		if err != nil {
-			t.Fatalf("err: %v", err)
-		}
-		assertValidAccountSQL(t, sql)
-	})
-
-	t.Run("provisioned throughput", func(t *testing.T) {
-		sql, err := ReconstructProvisionedThroughputDDL(provisionedthroughput.ProvisionedThroughputRow{
-			Name:          "PTU_1",
-			CloudProvider: "aws",
-			Model:         "llama3.1-70b",
-			PTUs:          "10",
-			TermStart:     "2026-06-01",
-			TermEnd:       "2026-07-01",
 		})
 		if err != nil {
 			t.Fatalf("err: %v", err)

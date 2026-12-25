@@ -33,13 +33,15 @@ export interface AttachedPolicy {
 
 /**
  * ListResult holds the account-level policies returned by ListAttached along
- * with any non-fatal warnings when one of the underlying metadata probes
- * (NETWORK_POLICY account parameter or INFORMATION_SCHEMA.POLICY_REFERENCES)
- * failed or could not be run.
+ * with any non-fatal warnings or informational notices when one of the
+ * underlying metadata probes (NETWORK_POLICY account parameter or
+ * INFORMATION_SCHEMA.POLICY_REFERENCES) failed, could not be run, or fell back
+ * to SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES.
  */
 export interface ListResult {
     "policies": AttachedPolicy[] | null;
     "warnings": string[] | null;
+    "notice"?: string;
 }
 
 /**

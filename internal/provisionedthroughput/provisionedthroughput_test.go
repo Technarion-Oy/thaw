@@ -45,28 +45,91 @@ func TestBuildProvisionedThroughputSQL(t *testing.T) {
 	}
 	assertValidSQL(t, createSQL)
 
-	descSQL, err := BuildDescribeSQL("CORTEX_LLAMA_PROD")
+	qualifiedCreateSQL, err := BuildCreateSQL(CreateParams{
+		Name:          `ai_db.cortex."My PTU"`,
+		CloudProvider: "azure",
+		Model:         "llama3.1-70b",
+		PTUs:          "20",
+		TermStart:     "2026-06-01",
+		TermEnd:       "2026-07-01",
+	})
 	if err != nil {
-		t.Fatalf("describe err: %v", err)
+		t.Fatalf("qualified create err: %v", err)
 	}
-	assertValidSQL(t, descSQL)
+	if !strings.Contains(qualifiedCreateSQL, `CREATE PROVISIONED THROUGHPUT ai_db.cortex."My PTU"`) {
+		t.Errorf("unexpected qualified CREATE SQL:\n%s", qualifiedCreateSQL)
+	}
+	assertValidSQL(t, qualifiedCreateSQL)
 
-	dropSQL, err := BuildDropSQL("CORTEX_LLAMA_PROD")
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"CORTEX_LLAMA_PROD", "DESCRIBE PROVISIONED THROUGHPUT CORTEX_LLAMA_PROD"},
+		{"cortex_llama_prod", "DESCRIBE PROVISIONED THROUGHPUT cortex_llama_prod"},
+		{`"My PTU"`, `DESCRIBE PROVISIONED THROUGHPUT "My PTU"`},
+		{"AI_DB.CORTEX.PTU_1", "DESCRIBE PROVISIONED THROUGHPUT AI_DB.CORTEX.PTU_1"},
+	} {
+		descSQL, err := BuildDescribeSQL(tc.input)
+		if err != nil {
+			t.Fatalf("describe(%q) err: %v", tc.input, err)
+		}
+		if descSQL != tc.want {
+			t.Errorf("describe(%q) = %q, want %q", tc.input, descSQL, tc.want)
+		}
+		assertValidSQL(t, descSQL)
+	}
+
+	dropSQL, err := BuildDropSQL("AI_DB.CORTEX.CORTEX_LLAMA_PROD")
 	if err != nil {
 		t.Fatalf("drop err: %v", err)
+	}
+	if dropSQL != "DROP PROVISIONED THROUGHPUT AI_DB.CORTEX.CORTEX_LLAMA_PROD" {
+		t.Errorf("unexpected drop SQL: %q", dropSQL)
 	}
 	assertValidSQL(t, dropSQL)
 }
 
-func TestParseShowResult(t *testing.T) {
-	res := &snowflake.QueryResult{
-		Columns: []string{"name", "cloud_provider", "model", "ptus", "term_start", "term_end", "status", "owner"},
-		Rows: [][]interface{}{
-			{"PTU_1", "aws", "llama3.1-70b", "10", "2026-06-01", "2026-07-01", "ACTIVE", "ACCOUNTADMIN"},
-		},
+func TestBuildProvisionedThroughputSQL_Errors(t *testing.T) {
+	if _, err := BuildDescribeSQL(""); err == nil {
+		t.Fatal("expected error for empty describe name")
 	}
-	rows := ParseShowResult(res)
-	if len(rows) != 1 || rows[0].Name != "PTU_1" || rows[0].State != "ACTIVE" || len(rows[0].RawProperties) != 8 {
-		t.Fatalf("unexpected rows: %+v", rows)
+	if _, err := BuildDescribeSQL("a; DROP TABLE x"); err == nil {
+		t.Fatal("expected error for invalid describe identifier")
 	}
+	if _, err := BuildDropSQL(""); err == nil {
+		t.Fatal("expected error for empty drop name")
+	}
+	if _, err := BuildDropSQL("a.b.c.d"); err == nil {
+		t.Fatal("expected error for 4-part drop name")
+	}
+}
+
+func TestParseDescribeResult(t *testing.T) {
+	t.Run("property/value rows", func(t *testing.T) {
+		res := &snowflake.QueryResult{
+			Columns: []string{"property", "value"},
+			Rows: [][]interface{}{
+				{"MODEL", "llama3.1-70b"},
+				{"PTUS", "10"},
+			},
+		}
+		pairs := ParseDescribeResult(res)
+		if len(pairs) != 2 || pairs[0].Key != "MODEL" || pairs[0].Value != "llama3.1-70b" {
+			t.Fatalf("unexpected pairs: %+v", pairs)
+		}
+	})
+
+	t.Run("single-row tabular fallback", func(t *testing.T) {
+		res := &snowflake.QueryResult{
+			Columns: []string{"name", "cloud_provider", "model", "ptus", "status"},
+			Rows: [][]interface{}{
+				{"PTU_1", "aws", "llama3.1-70b", "10", "ACTIVE"},
+			},
+		}
+		pairs := ParseDescribeResult(res)
+		if len(pairs) != 5 || pairs[0].Key != "name" || pairs[4].Value != "ACTIVE" {
+			t.Fatalf("unexpected pairs: %+v", pairs)
+		}
+	})
 }

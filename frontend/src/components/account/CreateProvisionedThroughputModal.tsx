@@ -18,7 +18,7 @@ import { useMcpFormSync } from "../shared/useMcpFormSync";
 interface Props {
   initial?: Partial<provisionedthroughput.CreateParams>;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (createdName: string) => void;
 }
 
 export default function CreateProvisionedThroughputModal({ initial, onClose, onSuccess }: Props) {
@@ -58,7 +58,7 @@ export default function CreateProvisionedThroughputModal({ initial, onClose, onS
   const runCreate = () => submit(async () => {
     await CreateProvisionedThroughput(params);
     message.success(`Provisioned throughput "${params.name}" ${orReplace ? "saved" : "created"}.`);
-    onSuccess();
+    onSuccess(params.name);
     onClose();
   });
 
@@ -91,7 +91,7 @@ export default function CreateProvisionedThroughputModal({ initial, onClose, onS
     >
       <Form form={form} layout="vertical" size="small">
         <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "0 16px", alignItems: "end" }}>
-          <Form.Item label="Name" required style={{ marginBottom: 4 }}>
+          <Form.Item label="Name (or DB.SCHEMA.NAME)" required style={{ marginBottom: 4 }}>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="cortex_llama_prod" />
           </Form.Item>
           <Form.Item style={{ marginBottom: 4 }}>
@@ -101,14 +101,16 @@ export default function CreateProvisionedThroughputModal({ initial, onClose, onS
           </Form.Item>
         </div>
 
-        <Form.Item style={{ marginBottom: 12 }}>
-          <ObjectNameCaseControl
-            name={name}
-            caseSensitive={caseSensitive}
-            onCaseSensitiveChange={setCaseSensitive}
-            quotedIdentifiersIgnoreCase={quotedIgnoreCase}
-          />
-        </Form.Item>
+        {!name.includes(".") && !name.trim().startsWith('"') && (
+          <Form.Item style={{ marginBottom: 12 }}>
+            <ObjectNameCaseControl
+              name={name}
+              caseSensitive={caseSensitive}
+              onCaseSensitiveChange={setCaseSensitive}
+              quotedIdentifiersIgnoreCase={quotedIgnoreCase}
+            />
+          </Form.Item>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "160px 1fr 110px", gap: 12 }}>
           <Form.Item label="CLOUD_PROVIDER" required>

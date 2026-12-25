@@ -82,16 +82,17 @@ func TestParseShowProcedures(t *testing.T) {
 	)
 }
 
-func TestParseShowProvisionedThroughput(t *testing.T) {
-	assertValid(t, (*Validator).ParseShowProvisionedThroughput,
+func TestShowProvisionedThroughputRejected(t *testing.T) {
+	// Snowflake has no SHOW PROVISIONED THROUGHPUT command (issue #1114).
+	for _, sql := range []string{
 		`SHOW PROVISIONED THROUGHPUT`,
 		`SHOW PROVISIONED THROUGHPUT LIKE 'x%'`,
 		`SHOW PROVISIONED THROUGHPUT IN ACCOUNT`,
-	)
-	assertInvalid(t, (*Validator).ParseShowProvisionedThroughput,
-		``,
-		`SHOW PROVISIONED`,
-	)
+	} {
+		if New(sql).ParseTopLevel() {
+			t.Errorf("expected ParseTopLevel to reject invalid command %q", sql)
+		}
+	}
 }
 
 func TestParseShowProjectionPolicies(t *testing.T) {

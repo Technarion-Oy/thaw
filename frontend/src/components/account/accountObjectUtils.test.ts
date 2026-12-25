@@ -21,6 +21,8 @@ import {
   connectionActions,
   connectionRowKey,
   emptyStorageLocation,
+  extractProvisionedThroughputDefaults,
+  extractProvisionedThroughputState,
   failoverGroupActions,
   formatAccountExportSummary,
   formatApplicationPackageSubtitle,
@@ -32,7 +34,6 @@ import {
   formatManagedAccountSubtitle,
   formatNetworkPolicyCounts,
   formatPostgresInstanceSubtitle,
-  formatProvisionedThroughputSubtitle,
   groupRowKey,
   isCaseSensitiveIdent,
   isS3Family,
@@ -508,7 +509,7 @@ describe("buildGroupObjectsAlterParams", () => {
 });
 
 describe("Phase 3 formatters & account export summary", () => {
-  it("formats subtitles for applications, packages, listings, Postgres instances, and PTUs", () => {
+  it("formats subtitles for applications, packages, listings, and Postgres instances", () => {
     expect(formatApplicationSubtitle({ sourceType: "APP_PACKAGE", source: "MY_PKG", upgradeState: "COMPLETE" }))
       .toBe("MY_PKG · COMPLETE");
     expect(formatApplicationPackageSubtitle({ owner: "ACCOUNTADMIN", retentionTime: "7", comment: "prod" }))
@@ -519,8 +520,30 @@ describe("Phase 3 formatters & account export summary", () => {
       .toBe("Acme · App · Private · GZ123");
     expect(formatPostgresInstanceSubtitle({ computeFamily: "STANDARD_M", storageSizeGb: "100", postgresVersion: "17" }))
       .toBe("STANDARD_M · 100 GB · PG 17");
-    expect(formatProvisionedThroughputSubtitle({ model: "llama3.1-70b", ptus: "10", cloudProvider: "aws" }))
-      .toBe("llama3.1-70b · 10 PTU · AWS");
+  });
+
+  it("extracts provisioned throughput state and replace defaults from DESCRIBE pairs", () => {
+    const pairs = [
+      { key: "CLOUD_PROVIDER", value: "AWS" },
+      { key: "MODEL", value: "llama3.1-70b" },
+      { key: "PTUS", value: "10" },
+      { key: "TERM_START", value: "2026-06-01" },
+      { key: "TERM_END", value: "2026-07-01" },
+      { key: "STATUS", value: "ACTIVE" },
+    ];
+    expect(extractProvisionedThroughputState(pairs)).toBe("ACTIVE");
+    expect(extractProvisionedThroughputDefaults("PTU_PROD", pairs)).toEqual({
+      name: "PTU_PROD",
+      orReplace: true,
+      caseSensitive: false,
+      cloudProvider: "aws",
+      model: "llama3.1-70b",
+      ptus: "10",
+      termStart: "2026-06-01",
+      termEnd: "2026-07-01",
+    });
+    expect(extractProvisionedThroughputDefaults("db.sch.ptu_1", pairs).caseSensitive).toBe(false);
+    expect(extractProvisionedThroughputDefaults("my_ptu", pairs).caseSensitive).toBe(true);
   });
 
   it("maps every account policy kind to a human label", () => {
@@ -544,7 +567,6 @@ describe("Phase 3 formatters & account export summary", () => {
       connections: 0,
       applicationPackages: 0,
       postgresInstances: 0,
-      provisionedThroughput: 0,
     })).toBe("0 account objects exported.");
 
     expect(formatAccountExportSummary({
@@ -560,9 +582,8 @@ describe("Phase 3 formatters & account export summary", () => {
       connections: 1,
       applicationPackages: 0,
       postgresInstances: 1,
-      provisionedThroughput: 1,
     })).toBe(
-      "3 roles, 1 warehouse, 2 users, 1 resource monitor, 2 network policies, 1 external volume, 1 failover group, 1 connection, 1 Postgres instance, 1 provisioned throughput exported.",
+      "3 roles, 1 warehouse, 2 users, 1 resource monitor, 2 network policies, 1 external volume, 1 failover group, 1 connection, 1 Postgres instance exported.",
     );
   });
 

@@ -10,8 +10,10 @@ import (
 
 // ListAccountPolicies returns all policies currently attached at the account
 // level (combining SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT with
-// INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT'),
-// along with any non-fatal probe warnings.
+// INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT',
+// falling back to SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES when the table
+// function is unauthorized or no host database is accessible), along with any
+// non-fatal probe warnings or fallback notice.
 func (s *AccountService) ListAccountPolicies() (accountpolicy.ListResult, error) {
 	client := s.app.currentClient()
 	if client == nil {

@@ -11,24 +11,6 @@ import (
 	"thaw/internal/snowflake"
 )
 
-// ProvisionedThroughputRow holds one row from SHOW PROVISIONED THROUGHPUT.
-type ProvisionedThroughputRow struct {
-	Name          string                   `json:"name"`
-	ID            string                   `json:"id"`
-	CloudProvider string                   `json:"cloudProvider"`
-	Model         string                   `json:"model"`
-	PTUs          string                   `json:"ptus"`
-	TermStart     string                   `json:"termStart"`
-	TermEnd       string                   `json:"termEnd"`
-	State         string                   `json:"state"`
-	CreatedOn     string                   `json:"createdOn"`
-	Owner         string                   `json:"owner"`
-	DatabaseName  string                   `json:"databaseName"`
-	SchemaName    string                   `json:"schemaName"`
-	Comment       string                   `json:"comment"`
-	RawProperties []snowflake.PropertyPair `json:"rawProperties"`
-}
-
 // CreateParams holds parameters for CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
 type CreateParams struct {
 	Name          string `json:"name"`
@@ -42,10 +24,22 @@ type CreateParams struct {
 }
 
 // BuildCreateSQL builds CREATE [OR REPLACE] PROVISIONED THROUGHPUT <name> ...
+// Accepts a bare identifier (quoting with CaseSensitive / NeedsQuoting) or a
+// 1-to-3 part qualified reference (e.g. DB.SCHEMA.NAME or "MyDB"."MyPTU").
 func BuildCreateSQL(p CreateParams) (string, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		return "", fmt.Errorf("provisioned throughput name is required")
+	}
+	var renderedName string
+	if strings.Contains(name, ".") || strings.HasPrefix(name, `"`) {
+		var err error
+		renderedName, err = snowflake.RenderQualifiedName("provisioned throughput name", name, 3)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		renderedName = snowflake.QuoteOrBare(name, p.CaseSensitive)
 	}
 	cp := strings.TrimSpace(p.CloudProvider)
 	if cp == "" {
@@ -74,7 +68,7 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 		b.WriteString("OR REPLACE ")
 	}
 	b.WriteString("PROVISIONED THROUGHPUT ")
-	b.WriteString(snowflake.QuoteOrBare(name, p.CaseSensitive))
+	b.WriteString(renderedName)
 	b.WriteString("\n  CLOUD_PROVIDER = ")
 	b.WriteString(snowflake.QuoteTextLit(cp))
 	b.WriteString("\n  MODEL = ")
@@ -88,75 +82,34 @@ func BuildCreateSQL(p CreateParams) (string, error) {
 }
 
 // BuildDescribeSQL builds DESCRIBE PROVISIONED THROUGHPUT <name>.
+// Accepts a 1-to-3 part Snowflake identifier path.
 func BuildDescribeSQL(name string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
 		return "", fmt.Errorf("provisioned throughput name is required")
 	}
-	return "DESCRIBE PROVISIONED THROUGHPUT " + snowflake.QuoteIdent(n), nil
+	ref, err := snowflake.RenderQualifiedName("provisioned throughput name", n, 3)
+	if err != nil {
+		return "", err
+	}
+	return "DESCRIBE PROVISIONED THROUGHPUT " + ref, nil
 }
 
 // BuildDropSQL builds DROP PROVISIONED THROUGHPUT <name>.
+// Accepts a 1-to-3 part Snowflake identifier path.
 func BuildDropSQL(name string) (string, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
 		return "", fmt.Errorf("provisioned throughput name is required")
 	}
-	return "DROP PROVISIONED THROUGHPUT " + snowflake.QuoteIdent(n), nil
+	ref, err := snowflake.RenderQualifiedName("provisioned throughput name", n, 3)
+	if err != nil {
+		return "", err
+	}
+	return "DROP PROVISIONED THROUGHPUT " + ref, nil
 }
 
 // ── Parsers ──────────────────────────────────────────────────────────────────
-
-// ParseShowResult parses SHOW PROVISIONED THROUGHPUT rows.
-func ParseShowResult(res *snowflake.QueryResult) []ProvisionedThroughputRow {
-	if res == nil || len(res.Rows) == 0 {
-		return []ProvisionedThroughputRow{}
-	}
-	c := snowflake.ColumnIndexes(res,
-		"name", "id", "cloud_provider", "model", "ptus",
-		"term_start", "term_end", "state", "status", "created_on",
-		"owner", "database_name", "schema_name", "comment",
-	)
-	out := make([]ProvisionedThroughputRow, 0, len(res.Rows))
-	for _, row := range res.Rows {
-		name := snowflake.Cell(row, c["name"])
-		id := snowflake.Cell(row, c["id"])
-		if name == "" && id == "" {
-			continue
-		}
-		if name == "" {
-			name = id
-		}
-		state := snowflake.Cell(row, c["state"])
-		if state == "" {
-			state = snowflake.Cell(row, c["status"])
-		}
-		raw := make([]snowflake.PropertyPair, 0, len(res.Columns))
-		for i, col := range res.Columns {
-			raw = append(raw, snowflake.PropertyPair{
-				Key:   col,
-				Value: snowflake.Cell(row, i),
-			})
-		}
-		out = append(out, ProvisionedThroughputRow{
-			Name:          name,
-			ID:            id,
-			CloudProvider: snowflake.Cell(row, c["cloud_provider"]),
-			Model:         snowflake.Cell(row, c["model"]),
-			PTUs:          snowflake.Cell(row, c["ptus"]),
-			TermStart:     snowflake.Cell(row, c["term_start"]),
-			TermEnd:       snowflake.Cell(row, c["term_end"]),
-			State:         state,
-			CreatedOn:     snowflake.Cell(row, c["created_on"]),
-			Owner:         snowflake.Cell(row, c["owner"]),
-			DatabaseName:  snowflake.Cell(row, c["database_name"]),
-			SchemaName:    snowflake.Cell(row, c["schema_name"]),
-			Comment:       snowflake.Cell(row, c["comment"]),
-			RawProperties: raw,
-		})
-	}
-	return out
-}
 
 // ParseDescribeResult parses DESCRIBE PROVISIONED THROUGHPUT (both property/value
 // and single-row tabular shapes).
@@ -183,15 +136,6 @@ func ParseDescribeResult(res *snowflake.QueryResult) []snowflake.PropertyPair {
 }
 
 // ── Live execution helpers ───────────────────────────────────────────────────
-
-// List runs SHOW PROVISIONED THROUGHPUT.
-func List(ctx context.Context, client *snowflake.Client) ([]ProvisionedThroughputRow, error) {
-	res, err := client.Execute(ctx, "SHOW PROVISIONED THROUGHPUT")
-	if err != nil {
-		return nil, err
-	}
-	return ParseShowResult(res), nil
-}
 
 // Describe runs DESCRIBE PROVISIONED THROUGHPUT <name>.
 func Describe(ctx context.Context, client *snowflake.Client, name string) ([]snowflake.PropertyPair, error) {

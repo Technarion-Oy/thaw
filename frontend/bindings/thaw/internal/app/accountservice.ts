@@ -1012,8 +1012,10 @@ export function ListAccountNetworkRules(): $CancellablePromise<networkpolicy$0.A
 /**
  * ListAccountPolicies returns all policies currently attached at the account
  * level (combining SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT with
- * INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT'),
- * along with any non-fatal probe warnings.
+ * INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT',
+ * falling back to SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES when the table
+ * function is unauthorized or no host database is accessible), along with any
+ * non-fatal probe warnings or fallback notice.
  */
 export function ListAccountPolicies(): $CancellablePromise<accountpolicy$0.ListResult> {
     return $Call.ByID(2702271446);
@@ -1145,13 +1147,6 @@ export function ListNotificationIntegrations(): $CancellablePromise<string[] | n
  */
 export function ListPostgresInstances(): $CancellablePromise<postgresinstance$0.PostgresInstanceRow[] | null> {
     return $Call.ByID(3376439190);
-}
-
-/**
- * ListProvisionedThroughput returns rows from SHOW PROVISIONED THROUGHPUT.
- */
-export function ListProvisionedThroughput(): $CancellablePromise<provisionedthroughput$0.ProvisionedThroughputRow[] | null> {
-    return $Call.ByID(3469748259);
 }
 
 /**

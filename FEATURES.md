@@ -982,15 +982,15 @@ Manage account-level **Snowflake Postgres Instances** from a collapsible, lazy-l
 
 ### Provisioned Throughput
 
-Manage Cortex AI **Provisioned Throughput** reservations from a collapsible, lazy-loaded section in the Administration panel:
+Manage Cortex AI **Provisioned Throughput** reservations from a collapsible section in the Administration panel:
 
-- **Browse** — lists `SHOW PROVISIONED THROUGHPUT` with state tags, model, PTUs, and cloud provider
-- **Create, Replace & Drop** — create or replace reservations (`CREATE [OR REPLACE] PROVISIONED THROUGHPUT`) with live SQL preview, inspect `DESCRIBE PROVISIONED THROUGHPUT` / metadata properties, and **Drop** with confirmation
+- **Name-Based Lookup & Inspect** — Snowflake does not expose a `SHOW` command to enumerate provisioned throughput reservations, so the panel provides an inline lookup (`name` or `DB.SCHEMA.NAME`) for `DESCRIBE PROVISIONED THROUGHPUT` and tracks reservations created or inspected during the session
+- **Create, Replace & Drop** — create or replace reservations (`CREATE [OR REPLACE] PROVISIONED THROUGHPUT`) with live SQL preview, inspect `DESCRIBE PROVISIONED THROUGHPUT` properties, and **Drop** with confirmation
 
 ### Account-Level Policy Attachment & Extended Account DDL Export
 
-- **Account Policies** — collapsible **Account Policies** section in Administration lists policies currently attached to the account (`SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT` + `INFORMATION_SCHEMA.POLICY_REFERENCES` for `REF_ENTITY_DOMAIN => 'ACCOUNT'`) and supports attaching (`ALTER ACCOUNT SET`) or detaching (`ALTER ACCOUNT UNSET`) **Network**, **Authentication** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Session** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Password**, **Packages**, **Feature** (`FOR ALL APPLICATIONS`), and **Maintenance** (`FOR ALL APPLICATIONS`) policies with live policy pickers, `FORCE` option, and live SQL preview
-- **Extended Account DDL Export** — exporting account objects from Administration writes SQL files under `<exportDir>/_account/` for roles, warehouses, users, resource monitors, network policies, external volumes, integrations, local failover groups, local replication groups, local connections, application packages, Postgres instances, and provisioned throughput reservations
+- **Account Policies** — collapsible **Account Policies** section in Administration lists policies currently attached to the account (`SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT` + `INFORMATION_SCHEMA.POLICY_REFERENCES` for `REF_ENTITY_DOMAIN => 'ACCOUNT'`, falling back automatically to `SNOWFLAKE.ACCOUNT_USAGE.POLICY_REFERENCES` with a latency/coverage notice when `INFORMATION_SCHEMA` is unauthorized, or surfacing an actionable privilege hint if both probes lack privileges) and supports attaching (`ALTER ACCOUNT SET`) or detaching (`ALTER ACCOUNT UNSET`) **Network**, **Authentication** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Session** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Password**, **Packages**, **Feature** (`FOR ALL APPLICATIONS`), and **Maintenance** (`FOR ALL APPLICATIONS`) policies with live policy pickers, `FORCE` option, and live SQL preview
+- **Extended Account DDL Export** — exporting account objects from Administration writes SQL files under `<exportDir>/_account/` for roles, warehouses, users, resource monitors, network policies, external volumes, integrations, local failover groups, local replication groups, local connections, application packages, and Postgres instances
 
 ### Warehouse Properties
 

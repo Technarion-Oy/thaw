@@ -8,15 +8,6 @@ import (
 	"thaw/internal/snowflake"
 )
 
-// ListProvisionedThroughput returns rows from SHOW PROVISIONED THROUGHPUT.
-func (s *AccountService) ListProvisionedThroughput() ([]provisionedthroughput.ProvisionedThroughputRow, error) {
-	client := s.app.currentClient()
-	if client == nil {
-		return nil, apperrors.ErrNotConnected
-	}
-	return provisionedthroughput.List(s.app.fctx(FeatureAccountAdmin), client)
-}
-
 // DescribeProvisionedThroughput returns property/value rows from DESCRIBE PROVISIONED THROUGHPUT.
 func (s *AccountService) DescribeProvisionedThroughput(name string) ([]snowflake.PropertyPair, error) {
 	client := s.app.currentClient()

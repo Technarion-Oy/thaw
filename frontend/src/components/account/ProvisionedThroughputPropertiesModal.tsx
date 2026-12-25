@@ -2,51 +2,52 @@
 // @thaw-domain: Object Browser & Administration
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { App as AntApp, Button, Input, Modal, Space, Spin, Tag } from "antd";
+import { Alert, App as AntApp, Button, Input, Modal, Space, Spin, Tag } from "antd";
 import { CopyOutlined, DashboardOutlined, EditOutlined, SearchOutlined } from "@ant-design/icons";
 import { DescribeProvisionedThroughput } from "../../../bindings/thaw/internal/app/accountservice";
-import type * as provisionedthroughput from "../../../bindings/thaw/internal/provisionedthroughput/models";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
-import { InfoRow, SECTION_HEAD } from "../common/PropertyRows";
-import { isCaseSensitiveIdent } from "./accountObjectUtils";
+import { friendlyError, InfoRow, SECTION_HEAD } from "../common/PropertyRows";
+import {
+  extractProvisionedThroughputDefaults,
+  extractProvisionedThroughputState,
+} from "./accountObjectUtils";
 import CreateProvisionedThroughputModal from "./CreateProvisionedThroughputModal";
 
 interface Props {
-  initialRow: provisionedthroughput.ProvisionedThroughputRow;
+  name: string;
   onClose: (changed: boolean) => void;
 }
 
-export default function ProvisionedThroughputPropertiesModal({ initialRow, onClose }: Props) {
+export default function ProvisionedThroughputPropertiesModal({ name, onClose }: Props) {
   const { message } = AntApp.useApp();
-  const name = initialRow.name;
   const [rows, setRows] = useState<snowflake.PropertyPair[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [replaceOpen, setReplaceOpen] = useState(false);
   const changed = useRef(false);
 
   const load = useCallback(async () => {
     setRows(null);
+    setError(null);
     try {
       const described = await DescribeProvisionedThroughput(name);
-      if (described && described.length > 0) {
-        setRows(described);
-        return;
-      }
-    } catch {
-      // Fall back to SHOW PROVISIONED THROUGHPUT columns if DESCRIBE is unavailable.
+      setRows(described ?? []);
+    } catch (e) {
+      setError(friendlyError(e));
+      setRows([]);
     }
-    setRows(initialRow.rawProperties ?? []);
-  }, [name, initialRow]);
+  }, [name]);
 
   useEffect(() => { load(); }, [load]);
 
   const copyAll = () => {
-    if (!rows) return;
+    if (!rows || rows.length === 0) return;
     const text = rows.map((r) => `${r.key}: ${r.value}`).join("\n");
     ClipboardSetText(text).then(() => message.success("Copied to clipboard"));
   };
 
+  const state = rows ? extractProvisionedThroughputState(rows) : "";
   const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: 12 };
 
   return (
@@ -57,9 +58,9 @@ export default function ProvisionedThroughputPropertiesModal({ initialRow, onClo
           <Space size={6}>
             <DashboardOutlined style={{ color: "var(--link)" }} />
             <span>Provisioned Throughput: {name}</span>
-            {initialRow.state && (
-              <Tag color={initialRow.state.toUpperCase() === "ACTIVE" ? "green" : "default"} style={{ margin: 0 }}>
-                {initialRow.state}
+            {state && (
+              <Tag color={state.toUpperCase() === "ACTIVE" ? "green" : "default"} style={{ margin: 0 }}>
+                {state}
               </Tag>
             )}
           </Space>
@@ -71,12 +72,14 @@ export default function ProvisionedThroughputPropertiesModal({ initialRow, onClo
           <Button key="replace" icon={<EditOutlined />} onClick={() => setReplaceOpen(true)}>
             Replace Specification…
           </Button>,
-          <Button key="copy" icon={<CopyOutlined />} disabled={!rows} onClick={copyAll}>Copy</Button>,
+          <Button key="copy" icon={<CopyOutlined />} disabled={!rows || rows.length === 0} onClick={copyAll}>Copy</Button>,
           <Button key="close" onClick={() => onClose(changed.current)}>Close</Button>,
         ]}
       >
-        {!rows ? (
+        {rows === null ? (
           <div style={{ textAlign: "center", padding: "32px 0" }}><Spin /></div>
+        ) : error ? (
+          <Alert type="error" showIcon message={error} />
         ) : (
           <>
             <Input
@@ -101,16 +104,7 @@ export default function ProvisionedThroughputPropertiesModal({ initialRow, onClo
 
       {replaceOpen && (
         <CreateProvisionedThroughputModal
-          initial={{
-            name: initialRow.name,
-            orReplace: true,
-            caseSensitive: isCaseSensitiveIdent(initialRow.name),
-            cloudProvider: initialRow.cloudProvider || "aws",
-            model: initialRow.model,
-            ptus: initialRow.ptus,
-            termStart: initialRow.termStart,
-            termEnd: initialRow.termEnd,
-          }}
+          initial={extractProvisionedThroughputDefaults(name, rows ?? [])}
           onClose={() => setReplaceOpen(false)}
           onSuccess={() => {
             changed.current = true;

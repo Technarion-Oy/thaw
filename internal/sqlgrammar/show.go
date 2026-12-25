@@ -2471,20 +2471,6 @@ func (v *Validator) ParseShowProcedures() bool {
 	)
 }
 
-// ParseShowProvisionedThroughput validates the Snowflake `SHOW PROVISIONED THROUGHPUT` command.
-// Reference: https://docs.snowflake.com/en/sql-reference/sql/show-provisioned-throughput
-//
-// Syntax: (unavailable — see Reference URL)
-func (v *Validator) ParseShowProvisionedThroughput() bool {
-	return v.Sequence(
-		func() bool { return v.MatchWord("SHOW") },
-		func() bool { return v.MatchWord("PROVISIONED") },
-		func() bool { return v.MatchWord("THROUGHPUT") },
-		func() bool { return v.showTrailers() },
-		func() bool { return v.consumeRest() },
-	)
-}
-
 // ParseShowProjectionPolicies validates the Snowflake `SHOW PROJECTION POLICIES` command.
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/show-projection-policies
 //
