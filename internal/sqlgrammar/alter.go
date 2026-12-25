@@ -2833,11 +2833,11 @@ func (v *Validator) ParseAlterFailoverGroup() bool {
 	nameList := commaList(name)
 	setOption := func() bool {
 		return v.Choice(
-			v.option("OBJECT_TYPES", commaList(v.parseScalar)),
+			v.option("OBJECT_TYPES", v.parseGroupObjectTypeList),
 			v.option("ALLOWED_DATABASES", commaList(v.parseScalar)),
 			v.option("ALLOWED_EXTERNAL_VOLUMES", commaList(v.parseScalar)),
 			v.option("ALLOWED_SHARES", commaList(v.parseScalar)),
-			v.option("ALLOWED_INTEGRATION_TYPES", commaList(v.parseScalar)),
+			v.option("ALLOWED_INTEGRATION_TYPES", v.parseGroupIntegrationTypeList),
 			v.option("REPLICATION_SCHEDULE", v.parseString),
 			v.option("OPTIMIZED_REFRESH", v.parseBool),
 			v.option("ERROR_INTEGRATION", v.parseScalar),

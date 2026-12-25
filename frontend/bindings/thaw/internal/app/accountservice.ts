@@ -20,19 +20,31 @@ import * as backup$0 from "../backup/models.js";
 import * as externalvolume$0 from "../externalvolume/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as failovergroup$0 from "../failovergroup/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as integrations$0 from "../integrations/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as keypair$0 from "../keypair/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as managedaccount$0 from "../managedaccount/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as networkpolicy$0 from "../networkpolicy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as replicationgroup$0 from "../replicationgroup/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcemonitor$0 from "../resourcemonitor/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as role$0 from "../role/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as sfconnection$0 from "../sfconnection/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as snowflake$0 from "../snowflake/models.js";
@@ -96,6 +108,49 @@ export function AlterExternalVolumeProperty(name: string, property: string, valu
 }
 
 /**
+ * AlterFailoverGroupComment sets or unsets COMMENT on a failover group.
+ */
+export function AlterFailoverGroupComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(2361159517, name, comment);
+}
+
+/**
+ * AlterFailoverGroupErrorIntegration sets or unsets ERROR_INTEGRATION on a failover group.
+ */
+export function AlterFailoverGroupErrorIntegration(name: string, integration: string): $CancellablePromise<void> {
+    return $Call.ByID(752264080, name, integration);
+}
+
+/**
+ * AlterFailoverGroupMembers adds or removes items on ALLOWED_DATABASES,
+ * ALLOWED_SHARES, or ALLOWED_ACCOUNTS.
+ */
+export function AlterFailoverGroupMembers(name: string, op: string, target: string, items: string[] | null, ignoreEditionCheck: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2948465835, name, op, target, items, ignoreEditionCheck);
+}
+
+/**
+ * AlterFailoverGroupObjects updates OBJECT_TYPES and allowed object lists on a failover group.
+ */
+export function AlterFailoverGroupObjects(params: failovergroup$0.AlterSetParams): $CancellablePromise<void> {
+    return $Call.ByID(2712332164, params);
+}
+
+/**
+ * AlterFailoverGroupOptimizedRefresh sets or unsets OPTIMIZED_REFRESH on a failover group.
+ */
+export function AlterFailoverGroupOptimizedRefresh(name: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(136427368, name, value);
+}
+
+/**
+ * AlterFailoverGroupSchedule sets or unsets REPLICATION_SCHEDULE on a failover group.
+ */
+export function AlterFailoverGroupSchedule(name: string, schedule: string): $CancellablePromise<void> {
+    return $Call.ByID(4992629, name, schedule);
+}
+
+/**
  * AlterIntegration runs ALTER <kind> INTEGRATION <name> <clause>. clause is
  * everything after the name — used for `SET TAG …` / `UNSET TAG …` by the
  * Properties modal's tag editor (like AlterWarehouse). The caller is
@@ -138,6 +193,42 @@ export function AlterNetworkPolicyList(name: string, property: string, items: st
 }
 
 /**
+ * AlterReplicationGroupComment sets or unsets COMMENT on a replication group.
+ */
+export function AlterReplicationGroupComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(1629657299, name, comment);
+}
+
+/**
+ * AlterReplicationGroupErrorIntegration sets or unsets ERROR_INTEGRATION on a replication group.
+ */
+export function AlterReplicationGroupErrorIntegration(name: string, integration: string): $CancellablePromise<void> {
+    return $Call.ByID(3269030938, name, integration);
+}
+
+/**
+ * AlterReplicationGroupMembers adds or removes items on ALLOWED_DATABASES,
+ * ALLOWED_SHARES, or ALLOWED_ACCOUNTS.
+ */
+export function AlterReplicationGroupMembers(name: string, op: string, target: string, items: string[] | null, ignoreEditionCheck: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3321687425, name, op, target, items, ignoreEditionCheck);
+}
+
+/**
+ * AlterReplicationGroupObjects updates OBJECT_TYPES and allowed object lists on a replication group.
+ */
+export function AlterReplicationGroupObjects(params: replicationgroup$0.AlterSetParams): $CancellablePromise<void> {
+    return $Call.ByID(3269951274, params);
+}
+
+/**
+ * AlterReplicationGroupSchedule sets or unsets REPLICATION_SCHEDULE on a replication group.
+ */
+export function AlterReplicationGroupSchedule(name: string, schedule: string): $CancellablePromise<void> {
+    return $Call.ByID(4072014507, name, schedule);
+}
+
+/**
  * AlterResourceMonitor builds and executes ALTER RESOURCE MONITOR.
  */
 export function AlterResourceMonitor(params: resourcemonitor$0.AlterParams): $CancellablePromise<void> {
@@ -157,6 +248,13 @@ export function AlterRole(name: string, clause: string): $CancellablePromise<voi
  */
 export function AlterRoleComment(name: string, comment: string): $CancellablePromise<void> {
     return $Call.ByID(496848596, name, comment);
+}
+
+/**
+ * AlterSnowflakeConnectionComment sets or unsets COMMENT on a connection.
+ */
+export function AlterSnowflakeConnectionComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(1489998970, name, comment);
 }
 
 /**
@@ -237,11 +335,32 @@ export function BuildCreateExternalVolumeSQL(params: externalvolume$0.CreatePara
 }
 
 /**
+ * BuildCreateFailoverGroupSQL returns CREATE FAILOVER GROUP DDL for live preview.
+ */
+export function BuildCreateFailoverGroupSQL(params: failovergroup$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(1838513972, params);
+}
+
+/**
+ * BuildCreateManagedAccountSQL returns CREATE MANAGED ACCOUNT DDL for live preview.
+ */
+export function BuildCreateManagedAccountSQL(params: managedaccount$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(3320268181, params);
+}
+
+/**
  * BuildCreateNetworkPolicySQL returns the CREATE NETWORK POLICY DDL for live
  * preview without executing it.
  */
 export function BuildCreateNetworkPolicySQL(params: networkpolicy$0.CreateParams): $CancellablePromise<string> {
     return $Call.ByID(1657202331, params);
+}
+
+/**
+ * BuildCreateReplicationGroupSQL returns CREATE REPLICATION GROUP DDL for live preview.
+ */
+export function BuildCreateReplicationGroupSQL(params: replicationgroup$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(2632431450, params);
 }
 
 /**
@@ -258,6 +377,13 @@ export function BuildCreateResourceMonitorSQL(params: resourcemonitor$0.CreatePa
  */
 export function BuildCreateRoleSQL(params: role$0.CreateParams): $CancellablePromise<string> {
     return $Call.ByID(3299058813, params);
+}
+
+/**
+ * BuildCreateSnowflakeConnectionSQL returns CREATE CONNECTION DDL for live preview.
+ */
+export function BuildCreateSnowflakeConnectionSQL(params: sfconnection$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(3095891187, params);
 }
 
 /**
@@ -331,6 +457,20 @@ export function CreateExternalVolume(params: externalvolume$0.CreateParams): $Ca
 }
 
 /**
+ * CreateFailoverGroup builds and executes CREATE FAILOVER GROUP.
+ */
+export function CreateFailoverGroup(params: failovergroup$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(2757117058, params);
+}
+
+/**
+ * CreateManagedAccount builds and executes CREATE MANAGED ACCOUNT.
+ */
+export function CreateManagedAccount(params: managedaccount$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(3011416301, params);
+}
+
+/**
  * CreateNetworkPolicy builds and executes CREATE NETWORK POLICY.
  */
 export function CreateNetworkPolicy(params: networkpolicy$0.CreateParams): $CancellablePromise<void> {
@@ -342,6 +482,13 @@ export function CreateNetworkPolicy(params: networkpolicy$0.CreateParams): $Canc
  */
 export function CreateNotificationIntegration(params: integrations$0.NotificationIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(1293837004, params);
+}
+
+/**
+ * CreateReplicationGroup builds and executes CREATE REPLICATION GROUP.
+ */
+export function CreateReplicationGroup(params: replicationgroup$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(1243924908, params);
 }
 
 /**
@@ -363,6 +510,13 @@ export function CreateRole(params: role$0.CreateParams): $CancellablePromise<voi
  */
 export function CreateSecurityIntegration(params: integrations$0.SecurityIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(1786665167, params);
+}
+
+/**
+ * CreateSnowflakeConnection builds and executes CREATE CONNECTION.
+ */
+export function CreateSnowflakeConnection(params: sfconnection$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(2214261547, params);
 }
 
 /**
@@ -414,6 +568,14 @@ export function DescribeNetworkPolicy(name: string): $CancellablePromise<network
 }
 
 /**
+ * DisableSnowflakeConnectionFailover disables failover for all accounts (when
+ * accounts is empty) or for the specified accounts.
+ */
+export function DisableSnowflakeConnectionFailover(name: string, accounts: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3046510315, name, accounts);
+}
+
+/**
  * DropBackupPolicy drops the named backup policy.
  */
 export function DropBackupPolicy(name: string): $CancellablePromise<void> {
@@ -435,6 +597,13 @@ export function DropExternalVolume(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * DropFailoverGroup drops the named failover group.
+ */
+export function DropFailoverGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(981190753, name);
+}
+
+/**
  * DropIntegration drops the named integration.
  */
 export function DropIntegration(name: string): $CancellablePromise<void> {
@@ -442,10 +611,24 @@ export function DropIntegration(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * DropManagedAccount drops the named managed reader account.
+ */
+export function DropManagedAccount(name: string): $CancellablePromise<void> {
+    return $Call.ByID(835325216, name);
+}
+
+/**
  * DropNetworkPolicy drops the named network policy.
  */
 export function DropNetworkPolicy(name: string): $CancellablePromise<void> {
     return $Call.ByID(4272884528, name);
+}
+
+/**
+ * DropReplicationGroup drops the named replication group.
+ */
+export function DropReplicationGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2453364409, name);
 }
 
 /**
@@ -463,10 +646,24 @@ export function DropRole(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * DropSnowflakeConnection drops the named Client Redirect connection.
+ */
+export function DropSnowflakeConnection(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2615580164, name);
+}
+
+/**
  * DropWarehouse drops the named warehouse.
  */
 export function DropWarehouse(name: string): $CancellablePromise<void> {
     return $Call.ByID(321294747, name);
+}
+
+/**
+ * EnableSnowflakeConnectionFailover enables failover to the given accounts.
+ */
+export function EnableSnowflakeConnectionFailover(name: string, accounts: string[] | null, ignoreEditionCheck: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3817498604, name, accounts, ignoreEditionCheck);
 }
 
 /**
@@ -620,11 +817,32 @@ export function ListExternalVolumesDetailed(): $CancellablePromise<externalvolum
 }
 
 /**
+ * ListFailoverGroupObjects returns databases and shares assigned to a failover group.
+ */
+export function ListFailoverGroupObjects(name: string): $CancellablePromise<failovergroup$0.ObjectsResult> {
+    return $Call.ByID(1717975202, name);
+}
+
+/**
+ * ListFailoverGroups returns structured rows from SHOW FAILOVER GROUPS.
+ */
+export function ListFailoverGroups(): $CancellablePromise<failovergroup$0.FailoverGroupRow[] | null> {
+    return $Call.ByID(1243921295);
+}
+
+/**
  * ListIntegrations runs SHOW <kind> INTEGRATIONS and returns structured rows.
  * kind may be "STORAGE", "API", "CATALOG", "EXTERNAL ACCESS", "NOTIFICATION", or "SECURITY".
  */
 export function ListIntegrations(kind: string): $CancellablePromise<snowflake$0.IntegrationRow[] | null> {
     return $Call.ByID(3716511378, kind);
+}
+
+/**
+ * ListManagedAccounts returns structured rows from SHOW MANAGED ACCOUNTS.
+ */
+export function ListManagedAccounts(): $CancellablePromise<managedaccount$0.ManagedAccountRow[] | null> {
+    return $Call.ByID(1186287558);
 }
 
 /**
@@ -639,6 +857,20 @@ export function ListNetworkPolicies(): $CancellablePromise<networkpolicy$0.Netwo
  */
 export function ListNotificationIntegrations(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2800997865);
+}
+
+/**
+ * ListReplicationGroupObjects returns databases and shares assigned to a replication group.
+ */
+export function ListReplicationGroupObjects(name: string): $CancellablePromise<replicationgroup$0.ObjectsResult> {
+    return $Call.ByID(3873362884, name);
+}
+
+/**
+ * ListReplicationGroups returns REPLICATION-type rows from SHOW REPLICATION GROUPS.
+ */
+export function ListReplicationGroups(): $CancellablePromise<replicationgroup$0.ReplicationGroupRow[] | null> {
+    return $Call.ByID(879420033);
 }
 
 /**
@@ -670,6 +902,13 @@ export function ListShares(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * ListSnowflakeConnections returns structured rows from SHOW CONNECTIONS.
+ */
+export function ListSnowflakeConnections(): $CancellablePromise<sfconnection$0.ConnectionRow[] | null> {
+    return $Call.ByID(3264961868);
+}
+
+/**
  * ListUserMfaMethods returns the MFA methods enrolled for the given user via
  * SHOW MFA METHODS FOR USER <name> (columns: name, type, comment, last_used,
  * created_on). It backs the MFA-method removal list in the user properties
@@ -688,6 +927,34 @@ export function ListUserMfaMethods(name: string): $CancellablePromise<snowflake$
  */
 export function ListUsers(): $CancellablePromise<snowflake$0.SnowflakeUser[] | null> {
     return $Call.ByID(4269045355);
+}
+
+/**
+ * PromoteFailoverGroupPrimary promotes a secondary failover group to PRIMARY.
+ */
+export function PromoteFailoverGroupPrimary(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1627102886, name);
+}
+
+/**
+ * PromoteSnowflakeConnectionPrimary promotes a secondary connection to PRIMARY.
+ */
+export function PromoteSnowflakeConnectionPrimary(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1784355549, name);
+}
+
+/**
+ * RefreshFailoverGroup manually refreshes a secondary failover group.
+ */
+export function RefreshFailoverGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(177476569, name);
+}
+
+/**
+ * RefreshReplicationGroup manually refreshes a secondary replication group.
+ */
+export function RefreshReplicationGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2057631169, name);
 }
 
 /**
@@ -716,10 +983,24 @@ export function RemoveUserMfaMethod(name: string, method: string): $CancellableP
 }
 
 /**
+ * RenameFailoverGroup renames a failover group.
+ */
+export function RenameFailoverGroup(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2428330544, name, newName, caseSensitive);
+}
+
+/**
  * RenameNetworkPolicy renames a network policy.
  */
 export function RenameNetworkPolicy(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
     return $Call.ByID(4173996521, name, newName, caseSensitive);
+}
+
+/**
+ * RenameReplicationGroup renames a replication group.
+ */
+export function RenameReplicationGroup(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1050068182, name, newName, caseSensitive);
 }
 
 /**
@@ -754,6 +1035,20 @@ export function RestoreFromBackup(objectType: string, targetName: string, backup
 }
 
 /**
+ * ResumeFailoverGroup resumes scheduled refresh on a secondary failover group.
+ */
+export function ResumeFailoverGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3942977983, name);
+}
+
+/**
+ * ResumeReplicationGroup resumes scheduled refresh on a secondary replication group.
+ */
+export function ResumeReplicationGroup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(4082834099, name);
+}
+
+/**
  * SetUserPolicy runs ALTER USER … SET { AUTHENTICATION | PASSWORD | SESSION }
  * POLICY <policy_name> [ FORCE ]. kind is the policy kind; force detaches any
  * same-kind policy already attached before attaching the new one.
@@ -767,6 +1062,20 @@ export function SetUserPolicy(name: string, kind: string, policyName: string, fo
  */
 export function SetUserTags(name: string, tags: users$0.TagPair[] | null): $CancellablePromise<void> {
     return $Call.ByID(2608232701, name, tags);
+}
+
+/**
+ * SuspendFailoverGroup suspends scheduled refresh on a secondary failover group.
+ */
+export function SuspendFailoverGroup(name: string, immediate: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2308365656, name, immediate);
+}
+
+/**
+ * SuspendReplicationGroup suspends scheduled refresh on a secondary replication group.
+ */
+export function SuspendReplicationGroup(name: string, immediate: boolean): $CancellablePromise<void> {
+    return $Call.ByID(788875662, name, immediate);
 }
 
 /**

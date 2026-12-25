@@ -2,8 +2,12 @@
 // @thaw-domain: Object Browser & Administration
 
 import type * as externalvolume from "../../../bindings/thaw/internal/externalvolume/models";
+import type * as failovergroup from "../../../bindings/thaw/internal/failovergroup/models";
+import type * as managedaccount from "../../../bindings/thaw/internal/managedaccount/models";
 import type * as networkpolicy from "../../../bindings/thaw/internal/networkpolicy/models";
+import type * as replicationgroup from "../../../bindings/thaw/internal/replicationgroup/models";
 import type * as resourcemonitor from "../../../bindings/thaw/internal/resourcemonitor/models";
+import type * as sfconnection from "../../../bindings/thaw/internal/sfconnection/models";
 import { needsQuoting } from "../shared/ObjectNameCaseControl";
 
 // ── Identifier casing ─────────────────────────────────────────────────────────
@@ -215,4 +219,250 @@ export function formatNetworkPolicyCounts(r: networkpolicy.NetworkPolicyRow): st
   if (ar || br) parts.push(`rules: +${ar}/-${br}`);
   if (ai || bi) parts.push(`IPs: +${ai}/-${bi}`);
   return parts.join(" · ") || "no rules/IPs";
+}
+
+// ── Phase 2: Replication, Failover, Connections & Managed Accounts ────────────
+
+export const REPLICATION_OBJECT_TYPES = [
+  "ACCOUNT PARAMETERS",
+  "DATABASES",
+  "EXTERNAL VOLUMES",
+  "INTEGRATIONS",
+  "LISTINGS",
+  "NETWORK POLICIES",
+  "REPLICATION GROUPS",
+  "RESOURCE MONITORS",
+  "ROLES",
+  "SHARES",
+  "USERS",
+  "WAREHOUSES",
+] as const;
+
+export const REPLICATION_INTEGRATION_TYPES = [
+  "API INTEGRATIONS",
+  "EXTERNAL ACCESS INTEGRATIONS",
+  "NOTIFICATION INTEGRATIONS",
+  "SECURITY INTEGRATIONS",
+  "STORAGE INTEGRATIONS",
+] as const;
+
+export function groupRowKey(
+  r: Pick<failovergroup.FailoverGroupRow, "organizationName" | "accountName" | "name">,
+): string {
+  return `${r.organizationName || ""}.${r.accountName || ""}.${r.name}`;
+}
+
+export function formatGroupSubtitle(
+  r: Pick<
+    failovergroup.FailoverGroupRow | replicationgroup.ReplicationGroupRow,
+    "isPrimary" | "accountName" | "replicationSchedule" | "secondaryState" | "objectTypes"
+  >,
+): string {
+  const parts: string[] = [r.isPrimary ? "PRIMARY" : "SECONDARY"];
+  if (r.accountName) parts.push(r.accountName);
+  const objCount = (r.objectTypes ?? []).length;
+  if (objCount > 0) parts.push(`${objCount} type${objCount === 1 ? "" : "s"}`);
+  if (r.replicationSchedule) parts.push(r.replicationSchedule);
+  else if (!r.isPrimary && r.secondaryState) parts.push(r.secondaryState);
+  return parts.join(" · ");
+}
+
+export function connectionRowKey(
+  r: Pick<sfconnection.ConnectionRow, "organizationName" | "accountName" | "name">,
+): string {
+  return `${r.organizationName || ""}.${r.accountName || ""}.${r.name}`;
+}
+
+export function formatConnectionSubtitle(
+  r: Pick<sfconnection.ConnectionRow, "isPrimary" | "accountName" | "snowflakeRegion" | "failoverAllowedToAccounts">,
+): string {
+  const parts: string[] = [r.isPrimary ? "PRIMARY" : "SECONDARY"];
+  if (r.accountName) parts.push(r.accountName);
+  if (r.snowflakeRegion) parts.push(r.snowflakeRegion);
+  const fa = (r.failoverAllowedToAccounts ?? []).length;
+  if (r.isPrimary && fa > 0) parts.push(`${fa} failover target${fa === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+export function formatManagedAccountSubtitle(
+  r: Pick<managedaccount.ManagedAccountRow, "cloud" | "region" | "accountLocator">,
+): string {
+  const parts: string[] = [];
+  if (r.cloud && r.region) parts.push(`${r.cloud} · ${r.region}`);
+  else if (r.region) parts.push(r.region);
+  else if (r.cloud) parts.push(r.cloud);
+  if (r.accountLocator) parts.push(r.accountLocator);
+  return parts.join(" · ") || "READER";
+}
+
+/**
+ * Returns a copy of Managed Account CreateParams with the admin password
+ * replaced by a fixed placeholder so live SQL preview never displays a typed
+ * password in cleartext below the masked input.
+ */
+export function maskManagedAccountPreviewParams(
+  p: managedaccount.CreateParams,
+): managedaccount.CreateParams {
+  return {
+    ...p,
+    adminPassword: p.adminPassword ? "********" : "",
+  };
+}
+
+// ── Phase 2: Local-vs-Remote & Primary-vs-Secondary Action Gating ─────────────
+
+export interface FailoverGroupActionFlags {
+  canEditPrimary: boolean;
+  canRefresh: boolean;
+  canSuspendResume: boolean;
+  canPromote: boolean;
+  canRename: boolean;
+  canDrop: boolean;
+}
+
+export function failoverGroupActions(
+  r: Pick<failovergroup.FailoverGroupRow, "isLocal" | "isPrimary">,
+): FailoverGroupActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditPrimary: local && r.isPrimary,
+    canRefresh: local && !r.isPrimary,
+    canSuspendResume: local && !r.isPrimary,
+    canPromote: local && !r.isPrimary,
+    canRename: local,
+    canDrop: local,
+  };
+}
+
+export interface ReplicationGroupActionFlags {
+  canEditPrimary: boolean;
+  canRefresh: boolean;
+  canSuspendResume: boolean;
+  canRename: boolean;
+  canDrop: boolean;
+}
+
+export function replicationGroupActions(
+  r: Pick<replicationgroup.ReplicationGroupRow, "isLocal" | "isPrimary">,
+): ReplicationGroupActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditPrimary: local && r.isPrimary,
+    canRefresh: local && !r.isPrimary,
+    canSuspendResume: local && !r.isPrimary,
+    canRename: local,
+    canDrop: local,
+  };
+}
+
+export interface ConnectionActionFlags {
+  canEditFailover: boolean;
+  canPromote: boolean;
+  canEditComment: boolean;
+  canDrop: boolean;
+}
+
+export function connectionActions(
+  r: Pick<sfconnection.ConnectionRow, "isLocal" | "isPrimary">,
+): ConnectionActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditFailover: local && r.isPrimary,
+    canPromote: local && !r.isPrimary,
+    canEditComment: local,
+    canDrop: local,
+  };
+}
+
+/**
+ * Sorts org-wide topology rows (failover groups, replication groups,
+ * connections) grouped by object name, with the local account's row first.
+ */
+export function sortTopologyRows<T extends { name: string; isLocal: boolean; accountName: string }>(
+  rows: T[],
+): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      Number(b.isLocal) - Number(a.isLocal) ||
+      a.accountName.localeCompare(b.accountName),
+  );
+}
+
+/**
+ * Collects human-readable pre-load warnings when SHOW DATABASES/SHARES IN
+ * FAILOVER/REPLICATION GROUP fails for an object type included in the group.
+ */
+export function objectsPreloadWarnings(
+  objectTypes: string[],
+  res: { databasesError?: string; sharesError?: string },
+): string[] {
+  const warnings: string[] = [];
+  if (objectTypes.includes("DATABASES") && res.databasesError) {
+    warnings.push(`Could not pre-load ALLOWED_DATABASES: ${res.databasesError}`);
+  }
+  if (objectTypes.includes("SHARES") && res.sharesError) {
+    warnings.push(`Could not pre-load ALLOWED_SHARES: ${res.sharesError}`);
+  }
+  return warnings;
+}
+
+function stringListsEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export interface GroupObjectsAlterInput {
+  name: string;
+  initialObjectTypes: string[];
+  objectTypes: string[];
+  initialDatabases: string[];
+  allowedDatabases: string[];
+  initialShares: string[];
+  allowedShares: string[];
+  initialIntegrationTypes: string[];
+  allowedIntegrationTypes: string[];
+  updateExternalVolumes: boolean;
+  allowedExternalVolumes: string[];
+}
+
+/**
+ * Builds an AlterSetParams payload for ALTER FAILOVER/REPLICATION GROUP … SET.
+ * Only sends ALLOWED_DATABASES / ALLOWED_SHARES when the list changed from the
+ * preloaded snapshot or when DATABASES / SHARES was newly added to OBJECT_TYPES,
+ * so an unrelated OBJECT_TYPES edit does not rewrite existing object lists.
+ */
+export function buildGroupObjectsAlterParams(
+  input: GroupObjectsAlterInput,
+): failovergroup.AlterSetParams {
+  const hasDbs = input.objectTypes.includes("DATABASES");
+  const hadDbs = input.initialObjectTypes.includes("DATABASES");
+  const dbsChanged = !stringListsEqual(input.allowedDatabases, input.initialDatabases);
+
+  const hasShares = input.objectTypes.includes("SHARES");
+  const hadShares = input.initialObjectTypes.includes("SHARES");
+  const sharesChanged = !stringListsEqual(input.allowedShares, input.initialShares);
+
+  const hasInts = input.objectTypes.includes("INTEGRATIONS");
+  const hadInts = input.initialObjectTypes.includes("INTEGRATIONS");
+  const intsChanged = !stringListsEqual(input.allowedIntegrationTypes, input.initialIntegrationTypes);
+
+  const hasVols = input.objectTypes.includes("EXTERNAL VOLUMES");
+
+  return {
+    name: input.name,
+    updateObjectTypes: true,
+    objectTypes: input.objectTypes,
+    updateAllowedDatabases: hasDbs && input.allowedDatabases.length > 0 && (!hadDbs || dbsChanged),
+    allowedDatabases: input.allowedDatabases,
+    updateAllowedShares: hasShares && input.allowedShares.length > 0 && (!hadShares || sharesChanged),
+    allowedShares: input.allowedShares,
+    updateAllowedIntegrationTypes: hasInts && input.allowedIntegrationTypes.length > 0 && (!hadInts || intsChanged),
+    allowedIntegrationTypes: input.allowedIntegrationTypes,
+    updateAllowedExternalVolumes: hasVols && input.updateExternalVolumes && input.allowedExternalVolumes.length > 0,
+    allowedExternalVolumes: input.allowedExternalVolumes,
+  };
 }

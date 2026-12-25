@@ -12,16 +12,28 @@ import {
   addLocation,
   addTrigger,
   baseUrlPlaceholder,
+  buildGroupObjectsAlterParams,
   buildNotifyUsersAlterPayload,
   buildScheduleAlterPayload,
   buildTriggersAlterPayload,
+  connectionActions,
+  connectionRowKey,
   emptyStorageLocation,
+  failoverGroupActions,
+  formatConnectionSubtitle,
+  formatGroupSubtitle,
+  formatManagedAccountSubtitle,
   formatNetworkPolicyCounts,
+  groupRowKey,
   isS3Family,
+  maskManagedAccountPreviewParams,
+  objectsPreloadWarnings,
   parseNotifyUsersCell,
   removeLocationAt,
   removeTriggerAt,
+  replicationGroupActions,
   resolvedIdentName,
+  sortTopologyRows,
   switchLocationProvider,
   updateLocationAt,
   updateTriggerAt,
@@ -217,5 +229,269 @@ describe("formatNetworkPolicyCounts", () => {
         entriesInBlockedIpList: "0",
       }),
     ).toBe("no rules/IPs");
+  });
+});
+
+
+describe("Phase 2 replication, connection, and managed account helpers", () => {
+  it("builds unique row keys across org/account/name", () => {
+    expect(groupRowKey({ organizationName: "ORG", accountName: "PROD", name: "FG1" })).toBe("ORG.PROD.FG1");
+    expect(connectionRowKey({ organizationName: "ORG", accountName: "DR", name: "C1" })).toBe("ORG.DR.C1");
+  });
+
+  it("formats failover/replication group subtitles", () => {
+    expect(
+      formatGroupSubtitle({
+        isPrimary: true,
+        accountName: "PROD",
+        objectTypes: ["DATABASES", "ROLES"],
+        replicationSchedule: "10 MINUTE",
+        secondaryState: "",
+      }),
+    ).toBe("PRIMARY · PROD · 2 types · 10 MINUTE");
+
+    expect(
+      formatGroupSubtitle({
+        isPrimary: false,
+        accountName: "DR",
+        objectTypes: ["DATABASES"],
+        replicationSchedule: "",
+        secondaryState: "SUSPENDED",
+      }),
+    ).toBe("SECONDARY · DR · 1 type · SUSPENDED");
+  });
+
+  it("formats connection subtitles", () => {
+    expect(
+      formatConnectionSubtitle({
+        isPrimary: true,
+        accountName: "PROD",
+        snowflakeRegion: "AWS_US_WEST_2",
+        failoverAllowedToAccounts: ["ORG.DR1", "ORG.DR2"],
+      }),
+    ).toBe("PRIMARY · PROD · AWS_US_WEST_2 · 2 failover targets");
+
+    expect(
+      formatConnectionSubtitle({
+        isPrimary: false,
+        accountName: "DR1",
+        snowflakeRegion: "AWS_US_EAST_1",
+        failoverAllowedToAccounts: [],
+      }),
+    ).toBe("SECONDARY · DR1 · AWS_US_EAST_1");
+  });
+
+  it("formats managed account subtitles and masks admin password in preview", () => {
+    expect(
+      formatManagedAccountSubtitle({ cloud: "AWS", region: "US_WEST_2", accountLocator: "XY123" }),
+    ).toBe("AWS · US_WEST_2 · XY123");
+    expect(
+      formatManagedAccountSubtitle({ cloud: "", region: "", accountLocator: "" }),
+    ).toBe("READER");
+
+    const masked = maskManagedAccountPreviewParams({
+      name: "reader_1",
+      caseSensitive: false,
+      adminName: "admin",
+      adminPassword: "super-secret-password",
+      comment: "partner",
+    });
+    expect(masked.adminPassword).toBe("********");
+    expect(
+      maskManagedAccountPreviewParams({
+        name: "reader_1",
+        caseSensitive: false,
+        adminName: "admin",
+        adminPassword: "",
+        comment: "",
+      }).adminPassword,
+    ).toBe("");
+  });
+});
+
+describe("Phase 2 local/remote & primary/secondary action gating", () => {
+  it("disables all mutating failover group actions on remote rows", () => {
+    expect(failoverGroupActions({ isLocal: false, isPrimary: true })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: false,
+      canDrop: false,
+    });
+    expect(failoverGroupActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: false,
+      canDrop: false,
+    });
+  });
+
+  it("gates local failover group actions strictly by primary vs secondary role", () => {
+    expect(failoverGroupActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditPrimary: true,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: true,
+      canDrop: true,
+    });
+    expect(failoverGroupActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: true,
+      canSuspendResume: true,
+      canPromote: true,
+      canRename: true,
+      canDrop: true,
+    });
+  });
+
+  it("disables mutating replication group actions on remote rows and gates by role locally", () => {
+    expect(replicationGroupActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canRename: false,
+      canDrop: false,
+    });
+    expect(replicationGroupActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditPrimary: true,
+      canRefresh: false,
+      canSuspendResume: false,
+      canRename: true,
+      canDrop: true,
+    });
+    expect(replicationGroupActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: true,
+      canSuspendResume: true,
+      canRename: true,
+      canDrop: true,
+    });
+  });
+
+  it("disables mutating connection actions on remote rows and gates by role locally", () => {
+    expect(connectionActions({ isLocal: false, isPrimary: true })).toEqual({
+      canEditFailover: false,
+      canPromote: false,
+      canEditComment: false,
+      canDrop: false,
+    });
+    expect(connectionActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditFailover: false,
+      canPromote: false,
+      canEditComment: false,
+      canDrop: false,
+    });
+    expect(connectionActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditFailover: true,
+      canPromote: false,
+      canEditComment: true,
+      canDrop: true,
+    });
+    expect(connectionActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditFailover: false,
+      canPromote: true,
+      canEditComment: true,
+      canDrop: true,
+    });
+  });
+
+  it("sorts topology rows by name with the local account row first", () => {
+    const sorted = sortTopologyRows([
+      { name: "FG_B", isLocal: false, accountName: "AAA" },
+      { name: "FG_A", isLocal: false, accountName: "AAA" },
+      { name: "FG_A", isLocal: true, accountName: "ZZZ" },
+      { name: "FG_A", isLocal: false, accountName: "MMM" },
+    ]);
+    expect(sorted.map((r) => `${r.name}:${r.accountName}:${r.isLocal}`)).toEqual([
+      "FG_A:ZZZ:true",
+      "FG_A:AAA:false",
+      "FG_A:MMM:false",
+      "FG_B:AAA:false",
+    ]);
+  });
+
+  it("surfaces object pre-load warnings only for included object types", () => {
+    expect(
+      objectsPreloadWarnings(["DATABASES"], {
+        databasesError: "access denied",
+        sharesError: "group has no shares",
+      }),
+    ).toEqual(["Could not pre-load ALLOWED_DATABASES: access denied"]);
+
+    expect(
+      objectsPreloadWarnings(["ROLES"], {
+        databasesError: "ignored",
+        sharesError: "ignored",
+      }),
+    ).toEqual([]);
+
+    expect(
+      objectsPreloadWarnings(["DATABASES", "SHARES"], {
+        databasesError: "err1",
+        sharesError: "err2",
+      }),
+    ).toEqual([
+      "Could not pre-load ALLOWED_DATABASES: err1",
+      "Could not pre-load ALLOWED_SHARES: err2",
+    ]);
+  });
+});
+
+describe("buildGroupObjectsAlterParams", () => {
+  it("skips rewriting unchanged ALLOWED_DATABASES/ALLOWED_SHARES on unrelated OBJECT_TYPES edits", () => {
+    const res = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["DATABASES", "SHARES"],
+      objectTypes: ["DATABASES", "SHARES", "ROLES"],
+      initialDatabases: ["DB1"],
+      allowedDatabases: ["DB1"],
+      initialShares: ["S1"],
+      allowedShares: ["S1"],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: [],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(res.updateObjectTypes).toBe(true);
+    expect(res.updateAllowedDatabases).toBe(false);
+    expect(res.updateAllowedShares).toBe(false);
+    expect(res.updateAllowedIntegrationTypes).toBe(false);
+  });
+
+  it("includes ALLOWED_DATABASES when changed or newly added to OBJECT_TYPES", () => {
+    const edited = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["DATABASES"],
+      objectTypes: ["DATABASES"],
+      initialDatabases: ["DB1"],
+      allowedDatabases: ["DB1", "sales_db"],
+      initialShares: [],
+      allowedShares: [],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: [],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(edited.updateAllowedDatabases).toBe(true);
+
+    const newlyAdded = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["ROLES"],
+      objectTypes: ["ROLES", "DATABASES", "INTEGRATIONS"],
+      initialDatabases: [],
+      allowedDatabases: ["sales_db"],
+      initialShares: [],
+      allowedShares: [],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: ["SECURITY INTEGRATIONS"],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(newlyAdded.updateAllowedDatabases).toBe(true);
+    expect(newlyAdded.updateAllowedIntegrationTypes).toBe(true);
   });
 });

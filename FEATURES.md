@@ -817,7 +817,7 @@ When more than one schema actually produces stubs, stub filenames are prefixed w
 
 ## Administration
 
-- View and manage roles, warehouses, users, backup policies, integrations, external volumes, resource monitors, and network policies from the **Administration** panel in the sidebar
+- View and manage roles, warehouses, users, backup policies, integrations, external volumes, resource monitors, network policies, failover groups, replication groups, Client Redirect connections, and managed reader accounts from the **Administration** panel in the sidebar
 
 ### Warehouse Credit Usage
 
@@ -925,6 +925,37 @@ Manage Snowflake **Network Policies** from a collapsible, lazy-loaded section in
 
 - **Create & Drop Warehouses** — right-click the **Warehouses** group in Administration to open **Create Warehouse…** (supports standard, Snowpark-Optimized, and `CREATE INTERACTIVE WAREHOUSE`, multi-cluster scaling, live resource monitor picker, query acceleration, timeouts, and live SQL preview), or right-click any warehouse to **Drop**
 - **Create, Edit & Drop Roles** — right-click the **Roles** group to open **Create Role…**, right-click any role to **Properties** (inline rename, editable comment, and object tags via `ALTER ROLE`), or **Drop**
+
+### Failover Groups
+
+Manage Snowflake **Failover Groups** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW FAILOVER GROUPS` with primary/secondary badge, target account, object-type count, and replication schedule or secondary state
+- **Create** — supports both **Primary** (`OBJECT_TYPES`, live pickers for `ALLOWED_DATABASES`, `ALLOWED_EXTERNAL_VOLUMES`, `ALLOWED_SHARES`, `ALLOWED_INTEGRATION_TYPES`, `ALLOWED_ACCOUNTS` + `IGNORE EDITION CHECK`, `REPLICATION_SCHEDULE`, `OPTIMIZED_REFRESH`, `ERROR_INTEGRATION`) and **Secondary** (`AS REPLICA OF <org>.<account>.<group>`) modes with live SQL preview
+- **Properties & Lifecycle** — edit object lists (`ALTER FAILOVER GROUP … SET`), add/remove `ALLOWED_ACCOUNTS`, update `REPLICATION_SCHEDULE`, `OPTIMIZED_REFRESH`, `ERROR_INTEGRATION`, and `COMMENT`, inline **Rename**, trigger manual **Refresh**, **Suspend** / **Suspend Immediate** / **Resume**, **Promote to Primary…** (confirmed), and **Drop** (confirmed)
+
+### Replication Groups
+
+Manage Snowflake **Replication Groups** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `REPLICATION`-type groups from `SHOW REPLICATION GROUPS` (excluding `FAILOVER` groups managed in the Failover Groups panel)
+- **Create** — supports both **Primary** and **Secondary** (`AS REPLICA OF`) modes with live object pickers and SQL preview
+- **Properties & Lifecycle** — edit object lists, add/remove `ALLOWED_ACCOUNTS`, update `REPLICATION_SCHEDULE`, `ERROR_INTEGRATION`, and `COMMENT`, inline **Rename**, trigger manual **Refresh**, **Suspend** / **Suspend Immediate** / **Resume**, and **Drop**
+
+### Connections (Client Redirect)
+
+Manage Snowflake **Connections** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW CONNECTIONS` with primary/secondary badge, region, and failover target count; right-click to copy the Client Redirect URL, promote, or drop
+- **Create** — supports both **Primary** (`CREATE CONNECTION`) and **Secondary** (`AS REPLICA OF <org>.<account>.<connection>`) modes with optional comment and live SQL preview
+- **Properties & Failover** — displays copyable `connection_url`, enables failover to target accounts (`ENABLE FAILOVER TO ACCOUNTS … [IGNORE EDITION CHECK]`), disables failover per account or globally (`DISABLE FAILOVER`), promotes secondary connections to `PRIMARY` (confirmed), and edits `COMMENT`
+
+### Managed Accounts (Reader Accounts)
+
+Manage Snowflake **Managed Accounts** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse & Details** — lists `SHOW MANAGED ACCOUNTS` with cloud, region, and locator; click to view copyable `account_url` and `account_locator_url` plus account metadata
+- **Create & Drop** — create reader accounts (`CREATE MANAGED ACCOUNT … TYPE = READER` with `ADMIN_NAME`, masked `ADMIN_PASSWORD` in both input and SQL preview, and optional `COMMENT`), or **Drop** with confirmation
 
 ### Warehouse Properties
 

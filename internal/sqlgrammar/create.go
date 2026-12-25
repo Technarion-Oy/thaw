@@ -2702,6 +2702,54 @@ func (v *Validator) ParseCreateExternalVolume() bool {
 	)
 }
 
+// parseGroupObjectTypeList parses a bare comma-separated list of Snowflake
+// failover/replication group OBJECT_TYPES values (supporting multi-word names
+// like ACCOUNT PARAMETERS, EXTERNAL VOLUMES, NETWORK POLICIES, REPLICATION
+// GROUPS, and RESOURCE MONITORS alongside single-word identifiers).
+func (v *Validator) parseGroupObjectTypeList() bool {
+	item := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("ACCOUNT", "PARAMETERS") },
+			func() bool { return v.phrase("EXTERNAL", "VOLUMES") },
+			func() bool { return v.phrase("NETWORK", "POLICIES") },
+			func() bool { return v.phrase("REPLICATION", "GROUPS") },
+			func() bool { return v.phrase("RESOURCE", "MONITORS") },
+			v.parseIdentPath,
+		)
+	}
+	return v.Sequence(
+		item,
+		func() bool {
+			return v.ZeroOrMore(func() bool {
+				return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, item)
+			})
+		},
+	)
+}
+
+// parseGroupIntegrationTypeList parses a bare comma-separated list of
+// ALLOWED_INTEGRATION_TYPES values for failover/replication groups.
+func (v *Validator) parseGroupIntegrationTypeList() bool {
+	item := func() bool {
+		return v.Choice(
+			func() bool { return v.phrase("EXTERNAL", "ACCESS", "INTEGRATIONS") },
+			func() bool { return v.phrase("API", "INTEGRATIONS") },
+			func() bool { return v.phrase("NOTIFICATION", "INTEGRATIONS") },
+			func() bool { return v.phrase("SECURITY", "INTEGRATIONS") },
+			func() bool { return v.phrase("STORAGE", "INTEGRATIONS") },
+			v.parseIdentPath,
+		)
+	}
+	return v.Sequence(
+		item,
+		func() bool {
+			return v.ZeroOrMore(func() bool {
+				return v.Sequence(func() bool { return v.Match(sqltok.Comma) }, item)
+			})
+		},
+	)
+}
+
 // ParseCreateFailoverGroup validates the Snowflake `CREATE FAILOVER GROUP` command.
 // Reference: https://docs.snowflake.com/en/sql-reference/sql/create-failover-group
 //
@@ -2755,11 +2803,11 @@ func (v *Validator) ParseCreateFailoverGroup() bool {
 				func() bool {
 					return v.ZeroOrMore(func() bool {
 						return v.Choice(
-							v.option("OBJECT_TYPES", identList),
+							v.option("OBJECT_TYPES", v.parseGroupObjectTypeList),
 							v.option("ALLOWED_DATABASES", identList),
 							v.option("ALLOWED_EXTERNAL_VOLUMES", identList),
 							v.option("ALLOWED_SHARES", identList),
-							v.option("ALLOWED_INTEGRATION_TYPES", identList),
+							v.option("ALLOWED_INTEGRATION_TYPES", v.parseGroupIntegrationTypeList),
 							v.option("ALLOWED_ACCOUNTS", identList),
 							func() bool { return v.phrase("IGNORE", "EDITION", "CHECK") },
 							v.option("REPLICATION_SCHEDULE", v.parseString),
@@ -5890,11 +5938,11 @@ func (v *Validator) ParseCreateReplicationGroup() bool {
 	}
 	prop := func() bool {
 		return v.Choice(
-			v.option("OBJECT_TYPES", identList),
+			v.option("OBJECT_TYPES", v.parseGroupObjectTypeList),
 			v.option("ALLOWED_DATABASES", identList),
 			v.option("ALLOWED_EXTERNAL_VOLUMES", identList),
 			v.option("ALLOWED_SHARES", identList),
-			v.option("ALLOWED_INTEGRATION_TYPES", identList),
+			v.option("ALLOWED_INTEGRATION_TYPES", v.parseGroupIntegrationTypeList),
 			v.option("ALLOWED_ACCOUNTS", identList),
 			v.option("REPLICATION_SCHEDULE", v.parseString),
 			v.option("ERROR_INTEGRATION", v.parseIdentPath),
