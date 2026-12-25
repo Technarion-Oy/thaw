@@ -14,6 +14,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as accountpolicy$0 from "../accountpolicy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as backup$0 from "../backup/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -29,10 +32,22 @@ import * as integrations$0 from "../integrations/models.js";
 import * as keypair$0 from "../keypair/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as listing$0 from "../listing/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as managedaccount$0 from "../managedaccount/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as nativeapp$0 from "../nativeapp/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as networkpolicy$0 from "../networkpolicy/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as postgresinstance$0 from "../postgresinstance/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as provisionedthroughput$0 from "../provisionedthroughput/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as replicationgroup$0 from "../replicationgroup/models.js";
@@ -83,6 +98,36 @@ export function AddExternalVolumeStorageLocation(name: string, loc: externalvolu
  */
 export function AddUserDelegatedAuth(name: string, role: string, integration: string): $CancellablePromise<void> {
     return $Call.ByID(2785931318, name, role, integration);
+}
+
+/**
+ * AlterApplication runs a free-form ALTER APPLICATION <name> <clause> statement
+ * (used by the shared TagsRow / useObjectTags editor).
+ */
+export function AlterApplication(name: string, clause: string): $CancellablePromise<void> {
+    return $Call.ByID(366400607, name, clause);
+}
+
+/**
+ * AlterApplicationPackage runs a free-form ALTER APPLICATION PACKAGE <name> <clause>
+ * statement (used by the shared TagsRow / useObjectTags editor).
+ */
+export function AlterApplicationPackage(name: string, clause: string): $CancellablePromise<void> {
+    return $Call.ByID(520666645, name, clause);
+}
+
+/**
+ * AlterApplicationPackageProperty applies a single SET/UNSET property change to an application package.
+ */
+export function AlterApplicationPackageProperty(name: string, property: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(1133812024, name, property, value);
+}
+
+/**
+ * AlterApplicationProperty applies a single SET/UNSET property change to an application.
+ */
+export function AlterApplicationProperty(name: string, property: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3001935182, name, property, value);
 }
 
 /**
@@ -170,6 +215,27 @@ export function AlterIntegrationProperty(kind: string, name: string, property: s
 }
 
 /**
+ * AlterListingAction runs ALTER LISTING <name> { PUBLISH | UNPUBLISH | REVIEW }.
+ */
+export function AlterListingAction(name: string, action: string): $CancellablePromise<void> {
+    return $Call.ByID(317924427, name, action);
+}
+
+/**
+ * AlterListingComment sets the COMMENT on a listing.
+ */
+export function AlterListingComment(name: string, comment: string): $CancellablePromise<void> {
+    return $Call.ByID(2473621466, name, comment);
+}
+
+/**
+ * AlterListingManifest updates the YAML manifest on a listing via ALTER LISTING ... AS ...
+ */
+export function AlterListingManifest(params: listing$0.AlterManifestParams): $CancellablePromise<void> {
+    return $Call.ByID(3804365856, params);
+}
+
+/**
  * AlterNetworkPolicy runs ALTER NETWORK POLICY <name> <clause>. Used by the
  * shared useObjectTags hook for SET/UNSET TAG on network policies.
  */
@@ -190,6 +256,21 @@ export function AlterNetworkPolicyComment(name: string, comment: string): $Cance
  */
 export function AlterNetworkPolicyList(name: string, property: string, items: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(2246080125, name, property, items);
+}
+
+/**
+ * AlterPostgresInstance runs a free-form ALTER POSTGRES INSTANCE <name> <clause>
+ * statement (used by the shared TagsRow / useObjectTags editor).
+ */
+export function AlterPostgresInstance(name: string, clause: string): $CancellablePromise<void> {
+    return $Call.ByID(3506412247, name, clause);
+}
+
+/**
+ * AlterPostgresInstanceProperty applies a single SET/UNSET property change.
+ */
+export function AlterPostgresInstanceProperty(params: postgresinstance$0.AlterPropertyParams): $CancellablePromise<void> {
+    return $Call.ByID(803767398, params);
 }
 
 /**
@@ -327,6 +408,20 @@ export function BuildApiIntegrationPreviewSQL(params: integrations$0.ApiIntegrat
 }
 
 /**
+ * BuildCreateApplicationPackageSQL returns CREATE APPLICATION PACKAGE DDL for live preview.
+ */
+export function BuildCreateApplicationPackageSQL(params: nativeapp$0.CreatePackageParams): $CancellablePromise<string> {
+    return $Call.ByID(4047940271, params);
+}
+
+/**
+ * BuildCreateApplicationSQL returns CREATE APPLICATION DDL for live preview.
+ */
+export function BuildCreateApplicationSQL(params: nativeapp$0.CreateApplicationParams): $CancellablePromise<string> {
+    return $Call.ByID(2934494457, params);
+}
+
+/**
  * BuildCreateExternalVolumeSQL returns the CREATE EXTERNAL VOLUME DDL for live
  * preview without executing it.
  */
@@ -342,6 +437,13 @@ export function BuildCreateFailoverGroupSQL(params: failovergroup$0.CreateParams
 }
 
 /**
+ * BuildCreateListingSQL returns CREATE EXTERNAL LISTING DDL for live preview.
+ */
+export function BuildCreateListingSQL(params: listing$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(818793363, params);
+}
+
+/**
  * BuildCreateManagedAccountSQL returns CREATE MANAGED ACCOUNT DDL for live preview.
  */
 export function BuildCreateManagedAccountSQL(params: managedaccount$0.CreateParams): $CancellablePromise<string> {
@@ -354,6 +456,20 @@ export function BuildCreateManagedAccountSQL(params: managedaccount$0.CreatePara
  */
 export function BuildCreateNetworkPolicySQL(params: networkpolicy$0.CreateParams): $CancellablePromise<string> {
     return $Call.ByID(1657202331, params);
+}
+
+/**
+ * BuildCreatePostgresInstanceSQL returns CREATE POSTGRES INSTANCE DDL for live preview.
+ */
+export function BuildCreatePostgresInstanceSQL(params: postgresinstance$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(666356625, params);
+}
+
+/**
+ * BuildCreateProvisionedThroughputSQL returns CREATE PROVISIONED THROUGHPUT DDL for live preview.
+ */
+export function BuildCreateProvisionedThroughputSQL(params: provisionedthroughput$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(1021680415, params);
 }
 
 /**
@@ -395,6 +511,20 @@ export function BuildCreateWarehouseSQL(params: warehouse$0.CreateParams): $Canc
 }
 
 /**
+ * BuildSetAccountPolicySQL returns ALTER ACCOUNT SET ... POLICY SQL for live preview.
+ */
+export function BuildSetAccountPolicySQL(params: accountpolicy$0.SetPolicyParams): $CancellablePromise<string> {
+    return $Call.ByID(2309224114, params);
+}
+
+/**
+ * BuildUnsetAccountPolicySQL returns ALTER ACCOUNT UNSET ... POLICY SQL for live preview.
+ */
+export function BuildUnsetAccountPolicySQL(params: accountpolicy$0.UnsetPolicyParams): $CancellablePromise<string> {
+    return $Call.ByID(2889780283, params);
+}
+
+/**
  * CheckAvailableKeyTools returns the list of available key generation methods.
  * "go" (Go built-in crypto) is always present. "openssl" and "ssh-keygen" are
  * included only when their executables are found on PATH.
@@ -417,6 +547,20 @@ export function CheckKeyPairFilesExist(method: string, privateKeyPath: string): 
  */
 export function CreateApiIntegration(params: integrations$0.ApiIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(1074969147, params);
+}
+
+/**
+ * CreateApplication builds and executes CREATE APPLICATION.
+ */
+export function CreateApplication(params: nativeapp$0.CreateApplicationParams): $CancellablePromise<void> {
+    return $Call.ByID(1690227065, params);
+}
+
+/**
+ * CreateApplicationPackage builds and executes CREATE APPLICATION PACKAGE.
+ */
+export function CreateApplicationPackage(params: nativeapp$0.CreatePackageParams): $CancellablePromise<void> {
+    return $Call.ByID(3121937111, params);
 }
 
 /**
@@ -464,6 +608,13 @@ export function CreateFailoverGroup(params: failovergroup$0.CreateParams): $Canc
 }
 
 /**
+ * CreateListing builds and executes CREATE EXTERNAL LISTING.
+ */
+export function CreateListing(params: listing$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(3214891907, params);
+}
+
+/**
  * CreateManagedAccount builds and executes CREATE MANAGED ACCOUNT.
  */
 export function CreateManagedAccount(params: managedaccount$0.CreateParams): $CancellablePromise<void> {
@@ -482,6 +633,21 @@ export function CreateNetworkPolicy(params: networkpolicy$0.CreateParams): $Canc
  */
 export function CreateNotificationIntegration(params: integrations$0.NotificationIntegrationParams): $CancellablePromise<void> {
     return $Call.ByID(1293837004, params);
+}
+
+/**
+ * CreatePostgresInstance builds and executes CREATE POSTGRES INSTANCE and returns
+ * Snowflake's status message (which may include initial admin credentials).
+ */
+export function CreatePostgresInstance(params: postgresinstance$0.CreateParams): $CancellablePromise<string> {
+    return $Call.ByID(801329349, params);
+}
+
+/**
+ * CreateProvisionedThroughput builds and executes CREATE [OR REPLACE] PROVISIONED THROUGHPUT.
+ */
+export function CreateProvisionedThroughput(params: provisionedthroughput$0.CreateParams): $CancellablePromise<void> {
+    return $Call.ByID(295192719, params);
 }
 
 /**
@@ -542,6 +708,27 @@ export function DeleteOldestBackup(backupSetName: string, bsDb: string, bsSchema
 }
 
 /**
+ * DescribeApplication returns property/value rows from DESCRIBE APPLICATION.
+ */
+export function DescribeApplication(name: string): $CancellablePromise<snowflake$0.PropertyPair[] | null> {
+    return $Call.ByID(2952688546, name);
+}
+
+/**
+ * DescribeApplicationPackage returns property/value rows from DESCRIBE APPLICATION PACKAGE.
+ */
+export function DescribeApplicationPackage(name: string): $CancellablePromise<snowflake$0.PropertyPair[] | null> {
+    return $Call.ByID(3250401562, name);
+}
+
+/**
+ * DescribeAvailableListing returns metadata from DESCRIBE AVAILABLE LISTING.
+ */
+export function DescribeAvailableListing(globalName: string): $CancellablePromise<listing$0.ListingDetail> {
+    return $Call.ByID(2545760945, globalName);
+}
+
+/**
  * DescribeExternalVolume runs DESCRIBE EXTERNAL VOLUME <name> and returns
  * parsed properties and storage-location detail cards.
  */
@@ -560,6 +747,13 @@ export function DescribeIntegration(kind: string, name: string): $CancellablePro
 }
 
 /**
+ * DescribeListing returns metadata and YAML manifest from DESCRIBE LISTING.
+ */
+export function DescribeListing(name: string, revision: string): $CancellablePromise<listing$0.ListingDetail> {
+    return $Call.ByID(161995284, name, revision);
+}
+
+/**
  * DescribeNetworkPolicy runs DESCRIBE NETWORK POLICY <name> and returns parsed
  * rule/IP lists and raw property pairs.
  */
@@ -568,11 +762,39 @@ export function DescribeNetworkPolicy(name: string): $CancellablePromise<network
 }
 
 /**
+ * DescribePostgresInstance returns property/value rows from DESCRIBE POSTGRES INSTANCE.
+ */
+export function DescribePostgresInstance(name: string): $CancellablePromise<snowflake$0.PropertyPair[] | null> {
+    return $Call.ByID(484387600, name);
+}
+
+/**
+ * DescribeProvisionedThroughput returns property/value rows from DESCRIBE PROVISIONED THROUGHPUT.
+ */
+export function DescribeProvisionedThroughput(name: string): $CancellablePromise<snowflake$0.PropertyPair[] | null> {
+    return $Call.ByID(1717882056, name);
+}
+
+/**
  * DisableSnowflakeConnectionFailover disables failover for all accounts (when
  * accounts is empty) or for the specified accounts.
  */
 export function DisableSnowflakeConnectionFailover(name: string, accounts: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3046510315, name, accounts);
+}
+
+/**
+ * DropApplication drops the named application.
+ */
+export function DropApplication(name: string, cascade: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3838831254, name, cascade);
+}
+
+/**
+ * DropApplicationPackage drops the named application package.
+ */
+export function DropApplicationPackage(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2708152598, name);
 }
 
 /**
@@ -611,6 +833,13 @@ export function DropIntegration(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * DropListing drops the named listing.
+ */
+export function DropListing(name: string): $CancellablePromise<void> {
+    return $Call.ByID(262179448, name);
+}
+
+/**
  * DropManagedAccount drops the named managed reader account.
  */
 export function DropManagedAccount(name: string): $CancellablePromise<void> {
@@ -622,6 +851,20 @@ export function DropManagedAccount(name: string): $CancellablePromise<void> {
  */
 export function DropNetworkPolicy(name: string): $CancellablePromise<void> {
     return $Call.ByID(4272884528, name);
+}
+
+/**
+ * DropPostgresInstance drops the named Postgres instance.
+ */
+export function DropPostgresInstance(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3902853916, name);
+}
+
+/**
+ * DropProvisionedThroughput drops the named provisioned throughput resource.
+ */
+export function DropProvisionedThroughput(name: string): $CancellablePromise<void> {
+    return $Call.ByID(196875292, name);
 }
 
 /**
@@ -767,10 +1010,41 @@ export function ListAccountNetworkRules(): $CancellablePromise<networkpolicy$0.A
 }
 
 /**
+ * ListAccountPolicies returns all policies currently attached at the account
+ * level (combining SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT with
+ * INFORMATION_SCHEMA.POLICY_REFERENCES for REF_ENTITY_DOMAIN => 'ACCOUNT'),
+ * along with any non-fatal probe warnings.
+ */
+export function ListAccountPolicies(): $CancellablePromise<accountpolicy$0.ListResult> {
+    return $Call.ByID(2702271446);
+}
+
+/**
  * ListApiIntegrations returns all API integrations visible to the current role.
  */
 export function ListApiIntegrations(): $CancellablePromise<snowflake$0.ApiIntegration[] | null> {
     return $Call.ByID(2995316676);
+}
+
+/**
+ * ListApplicationPackages returns rows from SHOW APPLICATION PACKAGES.
+ */
+export function ListApplicationPackages(): $CancellablePromise<nativeapp$0.ApplicationPackageRow[] | null> {
+    return $Call.ByID(1411238000);
+}
+
+/**
+ * ListApplications returns rows from SHOW APPLICATIONS.
+ */
+export function ListApplications(): $CancellablePromise<nativeapp$0.ApplicationRow[] | null> {
+    return $Call.ByID(792218746);
+}
+
+/**
+ * ListAvailableListings returns consumer/marketplace rows from SHOW AVAILABLE LISTINGS.
+ */
+export function ListAvailableListings(filter: string, limit: number): $CancellablePromise<listing$0.AvailableListingRow[] | null> {
+    return $Call.ByID(689591817, filter, limit);
 }
 
 /**
@@ -839,6 +1113,13 @@ export function ListIntegrations(kind: string): $CancellablePromise<snowflake$0.
 }
 
 /**
+ * ListListings returns provider/accessible rows from SHOW LISTINGS.
+ */
+export function ListListings(): $CancellablePromise<listing$0.ListingRow[] | null> {
+    return $Call.ByID(1683248652);
+}
+
+/**
  * ListManagedAccounts returns structured rows from SHOW MANAGED ACCOUNTS.
  */
 export function ListManagedAccounts(): $CancellablePromise<managedaccount$0.ManagedAccountRow[] | null> {
@@ -857,6 +1138,20 @@ export function ListNetworkPolicies(): $CancellablePromise<networkpolicy$0.Netwo
  */
 export function ListNotificationIntegrations(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2800997865);
+}
+
+/**
+ * ListPostgresInstances returns rows from SHOW POSTGRES INSTANCES.
+ */
+export function ListPostgresInstances(): $CancellablePromise<postgresinstance$0.PostgresInstanceRow[] | null> {
+    return $Call.ByID(3376439190);
+}
+
+/**
+ * ListProvisionedThroughput returns rows from SHOW PROVISIONED THROUGHPUT.
+ */
+export function ListProvisionedThroughput(): $CancellablePromise<provisionedthroughput$0.ProvisionedThroughputRow[] | null> {
+    return $Call.ByID(3469748259);
 }
 
 /**
@@ -983,6 +1278,13 @@ export function RemoveUserMfaMethod(name: string, method: string): $CancellableP
 }
 
 /**
+ * RenameApplication renames a Snowflake Native App.
+ */
+export function RenameApplication(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2708696951, name, newName, caseSensitive);
+}
+
+/**
  * RenameFailoverGroup renames a failover group.
  */
 export function RenameFailoverGroup(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
@@ -990,10 +1292,24 @@ export function RenameFailoverGroup(name: string, newName: string, caseSensitive
 }
 
 /**
+ * RenameListing renames a listing.
+ */
+export function RenameListing(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4207522193, name, newName, caseSensitive);
+}
+
+/**
  * RenameNetworkPolicy renames a network policy.
  */
 export function RenameNetworkPolicy(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
     return $Call.ByID(4173996521, name, newName, caseSensitive);
+}
+
+/**
+ * RenamePostgresInstance renames a Postgres instance.
+ */
+export function RenamePostgresInstance(name: string, newName: string, caseSensitive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3613361679, name, newName, caseSensitive);
 }
 
 /**
@@ -1016,6 +1332,14 @@ export function RenameRole(name: string, newName: string, caseSensitive: boolean
  */
 export function RenameUser(name: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(314203980, name, newName);
+}
+
+/**
+ * ResetPostgresInstanceAccess resets credentials for 'snowflake_admin' or
+ * 'application' and returns Snowflake's response message.
+ */
+export function ResetPostgresInstanceAccess(name: string, role: string): $CancellablePromise<string> {
+    return $Call.ByID(1248587826, name, role);
 }
 
 /**
@@ -1042,10 +1366,31 @@ export function ResumeFailoverGroup(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * ResumePostgresInstance resumes the named Postgres instance.
+ */
+export function ResumePostgresInstance(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2688978702, name);
+}
+
+/**
  * ResumeReplicationGroup resumes scheduled refresh on a secondary replication group.
  */
 export function ResumeReplicationGroup(name: string): $CancellablePromise<void> {
     return $Call.ByID(4082834099, name);
+}
+
+/**
+ * SetAccountPolicy attaches a policy at the account level via ALTER ACCOUNT SET.
+ */
+export function SetAccountPolicy(params: accountpolicy$0.SetPolicyParams): $CancellablePromise<void> {
+    return $Call.ByID(1633764868, params);
+}
+
+/**
+ * SetApplicationPolicy attaches a FEATURE or MAINTENANCE policy to an application.
+ */
+export function SetApplicationPolicy(name: string, kind: string, policyName: string, force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1143905873, name, kind, policyName, force);
 }
 
 /**
@@ -1072,6 +1417,13 @@ export function SuspendFailoverGroup(name: string, immediate: boolean): $Cancell
 }
 
 /**
+ * SuspendPostgresInstance suspends the named Postgres instance.
+ */
+export function SuspendPostgresInstance(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1053490023, name);
+}
+
+/**
  * SuspendReplicationGroup suspends scheduled refresh on a secondary replication group.
  */
 export function SuspendReplicationGroup(name: string, immediate: boolean): $CancellablePromise<void> {
@@ -1083,6 +1435,20 @@ export function SuspendReplicationGroup(name: string, immediate: boolean): $Canc
  */
 export function UndropExternalVolume(name: string, caseSensitive: boolean): $CancellablePromise<void> {
     return $Call.ByID(2131122650, name, caseSensitive);
+}
+
+/**
+ * UnsetAccountPolicy detaches a policy at the account level via ALTER ACCOUNT UNSET.
+ */
+export function UnsetAccountPolicy(params: accountpolicy$0.UnsetPolicyParams): $CancellablePromise<void> {
+    return $Call.ByID(4225548043, params);
+}
+
+/**
+ * UnsetApplicationPolicy detaches a FEATURE or MAINTENANCE policy from an application.
+ */
+export function UnsetApplicationPolicy(name: string, kind: string): $CancellablePromise<void> {
+    return $Call.ByID(3589713310, name, kind);
 }
 
 /**
@@ -1098,6 +1464,13 @@ export function UnsetUserPolicy(name: string, kind: string): $CancellablePromise
  */
 export function UnsetUserTags(name: string, tagNames: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3656970764, name, tagNames);
+}
+
+/**
+ * UpgradeApplication runs ALTER APPLICATION <name> UPGRADE ...
+ */
+export function UpgradeApplication(params: nativeapp$0.UpgradeApplicationParams): $CancellablePromise<void> {
+    return $Call.ByID(3414066043, params);
 }
 
 /**

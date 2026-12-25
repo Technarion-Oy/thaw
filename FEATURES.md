@@ -957,6 +957,41 @@ Manage Snowflake **Managed Accounts** from a collapsible, lazy-loaded section in
 - **Browse & Details** — lists `SHOW MANAGED ACCOUNTS` with cloud, region, and locator; click to view copyable `account_url` and `account_locator_url` plus account metadata
 - **Create & Drop** — create reader accounts (`CREATE MANAGED ACCOUNT … TYPE = READER` with `ADMIN_NAME`, masked `ADMIN_PASSWORD` in both input and SQL preview, and optional `COMMENT`), or **Drop** with confirmation
 
+### Applications & Application Packages
+
+Manage Snowflake Native App Framework **Applications** and **Application Packages** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW APPLICATIONS` (with version/patch tags and upgrade state) and `SHOW APPLICATION PACKAGES` (with distribution badges)
+- **Create & Install** — create Application Packages (`CREATE APPLICATION PACKAGE`) or install Applications (`CREATE APPLICATION … FROM APPLICATION PACKAGE` or `FROM LISTING`, supporting release channels, specific versions/patches, stage paths, `DEBUG_MODE`, telemetry sharing, and `WITH FEATURE POLICY`) with live SQL preview
+- **Properties & Lifecycle** — inspect `DESCRIBE APPLICATION` / `DESCRIBE APPLICATION PACKAGE`, edit settings inline, rename and **Upgrade** applications (`UPGRADE`, `USING VERSION … [PATCH …]`, or `USING <stage_path>`), attach/detach **Feature** and **Maintenance** policies, manage **Tags**, and **Drop** (with optional `CASCADE` for applications)
+
+### Listings
+
+Manage provider and consumer **Listings** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — switch between **My Listings** (`SHOW LISTINGS`) and **Available** (`SHOW AVAILABLE LISTINGS` with filters for Shared with me, Imported, Organization, or All)
+- **Create & Manage** — create external listings (`CREATE EXTERNAL LISTING` from inline YAML or stage location attached to a Share or Application Package), inspect `DESCRIBE [AVAILABLE] LISTING` (`DRAFT` and `PUBLISHED` revisions), edit and save YAML manifests (`ALTER LISTING … AS`), **Publish** / **Unpublish** / **Submit for Review**, rename, update comment, and **Drop**
+
+### Postgres Instances
+
+Manage account-level **Snowflake Postgres Instances** from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW POSTGRES INSTANCES` with HA and state badges, compute family, storage size, and PostgreSQL version; right-click to copy host, suspend, resume, or drop
+- **Create & Fork** — supports both **New Instance** and **Fork Existing Instance** (with optional `AT`/`BEFORE` timestamp or offset) with live `NETWORK_POLICY` and `STORAGE_INTEGRATION` pickers, SQL preview, and copyable post-create credential output
+- **Properties & Lifecycle** — reads `DESCRIBE POSTGRES INSTANCE`, surfaces copyable `host` and PrivateLink service identifier, edits compute family, storage, HA, version, auth authority, network policy, storage integration, maintenance window, Postgres settings, comment, and tags (with optional `APPLY IMMEDIATELY` / `APPLY ON` scheduling), inline **Rename**, **Suspend** / **Resume**, and **Reset Access** (`snowflake_admin` / `application`) with copyable output
+
+### Provisioned Throughput
+
+Manage Cortex AI **Provisioned Throughput** reservations from a collapsible, lazy-loaded section in the Administration panel:
+
+- **Browse** — lists `SHOW PROVISIONED THROUGHPUT` with state tags, model, PTUs, and cloud provider
+- **Create, Replace & Drop** — create or replace reservations (`CREATE [OR REPLACE] PROVISIONED THROUGHPUT`) with live SQL preview, inspect `DESCRIBE PROVISIONED THROUGHPUT` / metadata properties, and **Drop** with confirmation
+
+### Account-Level Policy Attachment & Extended Account DDL Export
+
+- **Account Policies** — collapsible **Account Policies** section in Administration lists policies currently attached to the account (`SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT` + `INFORMATION_SCHEMA.POLICY_REFERENCES` for `REF_ENTITY_DOMAIN => 'ACCOUNT'`) and supports attaching (`ALTER ACCOUNT SET`) or detaching (`ALTER ACCOUNT UNSET`) **Network**, **Authentication** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Session** (account-wide or `FOR ALL PERSON/SERVICE USERS`), **Password**, **Packages**, **Feature** (`FOR ALL APPLICATIONS`), and **Maintenance** (`FOR ALL APPLICATIONS`) policies with live policy pickers, `FORCE` option, and live SQL preview
+- **Extended Account DDL Export** — exporting account objects from Administration writes SQL files under `<exportDir>/_account/` for roles, warehouses, users, resource monitors, network policies, external volumes, integrations, local failover groups, local replication groups, local connections, application packages, Postgres instances, and provisioned throughput reservations
+
 ### Warehouse Properties
 
 Right-click any warehouse in the Administration panel and choose **Properties** to open an editable properties modal:

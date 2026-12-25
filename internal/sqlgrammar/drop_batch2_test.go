@@ -62,6 +62,18 @@ func TestParseDropNetworkRule(t *testing.T) {
 		`DROP RULE nr1`)
 }
 
+func TestParseDropProvisionedThroughput(t *testing.T) {
+	assertValid(t, (*Validator).ParseDropProvisionedThroughput,
+		`DROP PROVISIONED THROUGHPUT pt1`,
+		`DROP PROVISIONED THROUGHPUT IF EXISTS pt1`,
+		`DROP PROVISIONED THROUGHPUT "My PTU"`)
+	assertInvalid(t, (*Validator).ParseDropProvisionedThroughput,
+		``,
+		`DROP PROVISIONED pt1`,
+		`DROP THROUGHPUT pt1`,
+		`DROP PROVISIONED THROUGHPUT`)
+}
+
 func TestParseDropNotebook(t *testing.T) {
 	assertValid(t, (*Validator).ParseDropNotebook,
 		`DROP NOTEBOOK nb1`,

@@ -216,7 +216,8 @@ func (s *PolicyService) GetObjectTagReferences(domain, database, schema, name, a
 // identifier and whose INFORMATION_SCHEMA host database must be resolved separately.
 func accountLevelTagDomain(domain string) bool {
 	switch strings.ToUpper(strings.TrimSpace(domain)) {
-	case "WAREHOUSE", "ROLE", "USER", "INTEGRATION", "ACCOUNT", "COMPUTE POOL", "NETWORK POLICY":
+	case "WAREHOUSE", "ROLE", "USER", "INTEGRATION", "ACCOUNT", "COMPUTE POOL", "NETWORK POLICY",
+		"APPLICATION", "APPLICATION PACKAGE", "POSTGRES INSTANCE":
 		return true
 	default:
 		return false
@@ -236,7 +237,8 @@ func tagReferenceObjectName(domain string, callable bool, database, schema, name
 		return snowflake.QuoteIdent(database)
 	case "SCHEMA":
 		return snowflake.Qualify(database, schema)
-	case "WAREHOUSE", "ROLE", "USER", "INTEGRATION", "ACCOUNT", "COMPUTE POOL", "NETWORK POLICY":
+	case "WAREHOUSE", "ROLE", "USER", "INTEGRATION", "ACCOUNT", "COMPUTE POOL", "NETWORK POLICY",
+		"APPLICATION", "APPLICATION PACKAGE", "POSTGRES INSTANCE":
 		// Account-level objects carry only a bare name — no db / schema parts.
 		return snowflake.QuoteIdent(name)
 	default:

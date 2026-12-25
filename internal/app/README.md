@@ -59,11 +59,13 @@ Wails-bound services registered with the runtime:
   account DDL export (`ddl:progress`, `CancelExport`), cross-schema dependency
   analysis, pure SQL CREATE/ALTER/column DDL builders, and SQL string-formatting
   helpers.
-- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `failovergroup.go`, `replicationgroup.go`, `sfconnection.go`, `managedaccount.go`, `backup.go`) —
+- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `failovergroup.go`, `replicationgroup.go`, `sfconnection.go`, `managedaccount.go`, `nativeapp.go`, `listing.go`, `postgresinstance.go`, `provisionedthroughput.go`, `accountpolicy.go`, `backup.go`) —
   account-level administration: users, key-pair generation, roles, warehouses,
   integrations, external volumes, resource monitors, network policies, failover
   groups, replication groups, Client Redirect connections, managed reader
-  accounts, and backup policies/sets.
+  accounts, native applications & application packages, listings, Postgres
+  instances, provisioned throughput, account-level policy attachments, and
+  backup policies/sets.
 - `PolicyService` (`tag.go`, `maskingpolicy.go`, `rowaccesspolicy.go`,
   `aggregationpolicy.go`, `projectionpolicy.go`, `joinpolicy.go`, `privacypolicy.go`,
   `storagelifecyclepolicy.go`, `passwordpolicy.go`, `sessionpolicy.go`,
@@ -118,6 +120,11 @@ nil-check → delegate → return.
 | `replicationgroup.go` | Replication group IPC: `ListReplicationGroups` (`SHOW REPLICATION GROUPS`, filtered to `REPLICATION` type), `ListReplicationGroupObjects` (`SHOW DATABASES/SHARES IN REPLICATION GROUP`), `BuildCreateReplicationGroupSQL`, `CreateReplicationGroup`, `AlterReplicationGroupObjects`, `AlterReplicationGroupMembers`, `AlterReplicationGroupSchedule`, `AlterReplicationGroupErrorIntegration`, `AlterReplicationGroupComment`, `RenameReplicationGroup`, `RefreshReplicationGroup`, `SuspendReplicationGroup`, `ResumeReplicationGroup`, and `DropReplicationGroup`. Delegates to `internal/replicationgroup`. |
 | `sfconnection.go` | Client Redirect connection IPC: `ListSnowflakeConnections` (`SHOW CONNECTIONS`), `BuildCreateSnowflakeConnectionSQL`, `CreateSnowflakeConnection`, `EnableSnowflakeConnectionFailover`, `DisableSnowflakeConnectionFailover`, `PromoteSnowflakeConnectionPrimary`, `AlterSnowflakeConnectionComment`, and `DropSnowflakeConnection`. Delegates to `internal/sfconnection`. |
 | `managedaccount.go` | Managed (reader) account IPC: `ListManagedAccounts` (`SHOW MANAGED ACCOUNTS`), `BuildCreateManagedAccountSQL`, `CreateManagedAccount`, and `DropManagedAccount`. Delegates to `internal/managedaccount`. |
+| `nativeapp.go` | Native App Framework IPC: `ListApplications`, `DescribeApplication`, `BuildCreateApplicationSQL`, `CreateApplication`, `AlterApplicationProperty`, `RenameApplication`, `UpgradeApplication`, `SetApplicationPolicy`, `UnsetApplicationPolicy`, `AlterApplication` (for `useObjectTags`), `DropApplication`, plus `ListApplicationPackages`, `DescribeApplicationPackage`, `BuildCreateApplicationPackageSQL`, `CreateApplicationPackage`, `AlterApplicationPackageProperty`, `AlterApplicationPackage`, and `DropApplicationPackage`. Delegates to `internal/nativeapp`. |
+| `listing.go` | Listings IPC: `ListListings`, `ListAvailableListings`, `DescribeListing`, `DescribeAvailableListing`, `BuildCreateListingSQL`, `CreateListing`, `AlterListingAction`, `AlterListingComment`, `RenameListing`, `AlterListingManifest`, and `DropListing`. Delegates to `internal/listing`. |
+| `postgresinstance.go` | Snowflake Postgres Instances IPC: `ListPostgresInstances`, `DescribePostgresInstance`, `BuildCreatePostgresInstanceSQL`, `CreatePostgresInstance`, `AlterPostgresInstanceProperty`, `RenamePostgresInstance`, `SuspendPostgresInstance`, `ResumePostgresInstance`, `ResetPostgresInstanceAccess`, `AlterPostgresInstance` (for `useObjectTags`), and `DropPostgresInstance`. Delegates to `internal/postgresinstance`. |
+| `provisionedthroughput.go` | Provisioned Throughput IPC: `ListProvisionedThroughput`, `DescribeProvisionedThroughput`, `BuildCreateProvisionedThroughputSQL`, `CreateProvisionedThroughput`, and `DropProvisionedThroughput`. Delegates to `internal/provisionedthroughput`. |
+| `accountpolicy.go` | Account-level policy attachment IPC on `AccountService` (`ListAccountPolicies`, `BuildSetAccountPolicySQL`, `BuildUnsetAccountPolicySQL`, `SetAccountPolicy`, `UnsetAccountPolicy` → `internal/accountpolicy`) plus account-wide policy pickers on `PolicyService` (`ListAccountPackagesPolicies`, `ListAccountFeaturePolicies`, `ListAccountMaintenancePolicies`). |
 | `table.go` | Table settings queries and column DDL builders; delegates to `internal/table` and `internal/column`. Also `AlterTable` (free-form `ALTER TABLE <fqn> <clause>`) — backs the object-level Tags section of the base-table Properties modal, alongside the field-specific `AlterTableProperty` writes. |
 | `backup.go` | Backup set/policy CRUD; delegates to `internal/backup`. |
 | `builders.go` | Miscellaneous SQL-builder IPC methods (key-pair generation via `internal/keypair`, query-history builder via `internal/queryhistory`, etc.). Also the CREATE-only object builders that have no dedicated `<domain>.go` ALTER companion, e.g. `BuildCreateNotebookSql` → `internal/notebook` (the schema-menu Create Notebook form). |

@@ -9,6 +9,8 @@ vi.mock("../../../bindings/thaw/internal/sqleditor/service", () => ({
 }));
 
 import {
+  ACCOUNT_POLICY_KINDS,
+  accountPolicyKindLabel,
   addLocation,
   addTrigger,
   baseUrlPlaceholder,
@@ -20,15 +22,24 @@ import {
   connectionRowKey,
   emptyStorageLocation,
   failoverGroupActions,
+  formatAccountExportSummary,
+  formatApplicationPackageSubtitle,
+  formatApplicationSubtitle,
+  formatAvailableListingSubtitle,
   formatConnectionSubtitle,
   formatGroupSubtitle,
+  formatListingSubtitle,
   formatManagedAccountSubtitle,
   formatNetworkPolicyCounts,
+  formatPostgresInstanceSubtitle,
+  formatProvisionedThroughputSubtitle,
   groupRowKey,
+  isCaseSensitiveIdent,
   isS3Family,
   maskManagedAccountPreviewParams,
   objectsPreloadWarnings,
   parseNotifyUsersCell,
+  quoteQualifiedIdent,
   removeLocationAt,
   removeTriggerAt,
   replicationGroupActions,
@@ -493,5 +504,77 @@ describe("buildGroupObjectsAlterParams", () => {
     });
     expect(newlyAdded.updateAllowedDatabases).toBe(true);
     expect(newlyAdded.updateAllowedIntegrationTypes).toBe(true);
+  });
+});
+
+describe("Phase 3 formatters & account export summary", () => {
+  it("formats subtitles for applications, packages, listings, Postgres instances, and PTUs", () => {
+    expect(formatApplicationSubtitle({ sourceType: "APP_PACKAGE", source: "MY_PKG", upgradeState: "COMPLETE" }))
+      .toBe("MY_PKG · COMPLETE");
+    expect(formatApplicationPackageSubtitle({ owner: "ACCOUNTADMIN", retentionTime: "7", comment: "prod" }))
+      .toBe("ACCOUNTADMIN · 7d retention · prod");
+    expect(formatListingSubtitle({ title: "Sales Feed", isApplication: false, distribution: "EXTERNAL", owner: "ADMIN" }))
+      .toBe("Sales Feed · EXTERNAL");
+    expect(formatAvailableListingSubtitle({ profile: "Acme", globalName: "GZ123", isApplication: true, isPrivate: true }))
+      .toBe("Acme · App · Private · GZ123");
+    expect(formatPostgresInstanceSubtitle({ computeFamily: "STANDARD_M", storageSizeGb: "100", postgresVersion: "17" }))
+      .toBe("STANDARD_M · 100 GB · PG 17");
+    expect(formatProvisionedThroughputSubtitle({ model: "llama3.1-70b", ptus: "10", cloudProvider: "aws" }))
+      .toBe("llama3.1-70b · 10 PTU · AWS");
+  });
+
+  it("maps every account policy kind to a human label", () => {
+    expect(ACCOUNT_POLICY_KINDS.length).toBe(7);
+    expect(accountPolicyKindLabel("NETWORK")).toBe("Network");
+    expect(accountPolicyKindLabel("AUTHENTICATION")).toBe("Authentication");
+    expect(accountPolicyKindLabel("MAINTENANCE")).toBe("Maintenance");
+  });
+
+  it("formats AccountExportResult summaries cleanly", () => {
+    expect(formatAccountExportSummary({
+      roles: 0,
+      warehouses: 0,
+      users: 0,
+      resourceMonitors: 0,
+      networkPolicies: 0,
+      externalVolumes: 0,
+      integrations: 0,
+      failoverGroups: 0,
+      replicationGroups: 0,
+      connections: 0,
+      applicationPackages: 0,
+      postgresInstances: 0,
+      provisionedThroughput: 0,
+    })).toBe("0 account objects exported.");
+
+    expect(formatAccountExportSummary({
+      roles: 3,
+      warehouses: 1,
+      users: 2,
+      resourceMonitors: 1,
+      networkPolicies: 2,
+      externalVolumes: 1,
+      integrations: 0,
+      failoverGroups: 1,
+      replicationGroups: 0,
+      connections: 1,
+      applicationPackages: 0,
+      postgresInstances: 1,
+      provisionedThroughput: 1,
+    })).toBe(
+      "3 roles, 1 warehouse, 2 users, 1 resource monitor, 2 network policies, 1 external volume, 1 failover group, 1 connection, 1 Postgres instance, 1 provisioned throughput exported.",
+    );
+  });
+
+  it("detects case-sensitive identifiers and quotes qualified SHOW names", () => {
+    expect(isCaseSensitiveIdent("MY_PT")).toBe(false);
+    expect(isCaseSensitiveIdent("my_pt")).toBe(true);
+    expect(isCaseSensitiveIdent("MyPt")).toBe(true);
+    expect(isCaseSensitiveIdent("my-pt")).toBe(true);
+
+    expect(quoteQualifiedIdent("myPkg")).toBe('"myPkg"');
+    expect(quoteQualifiedIdent("my-pkg")).toBe('"my-pkg"');
+    expect(quoteQualifiedIdent("ORG.ACCT.MyShare")).toBe('"ORG"."ACCT"."MyShare"');
+    expect(quoteQualifiedIdent('ORG.ACCT."MyShare"')).toBe('"ORG"."ACCT"."MyShare"');
   });
 });

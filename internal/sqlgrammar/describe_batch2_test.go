@@ -83,6 +83,19 @@ func TestParseDescribePackagesPolicy(t *testing.T) {
 	)
 }
 
+func TestParseDescribeProvisionedThroughput(t *testing.T) {
+	assertValid(t, (*Validator).ParseDescribeProvisionedThroughput,
+		`DESCRIBE PROVISIONED THROUGHPUT pt1`,
+		`DESC PROVISIONED THROUGHPUT pt1`,
+		`DESCRIBE PROVISIONED THROUGHPUT "My PTU"`,
+	)
+	assertInvalid(t, (*Validator).ParseDescribeProvisionedThroughput,
+		``,
+		`DESCRIBE PROVISIONED pt1`,
+		`DESCRIBE PROVISIONED THROUGHPUT`,
+	)
+}
+
 func TestParseDescribePasswordPolicy(t *testing.T) {
 	assertValid(t, (*Validator).ParseDescribePasswordPolicy,
 		`DESCRIBE PASSWORD POLICY my_pol`,
