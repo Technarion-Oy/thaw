@@ -2831,33 +2831,13 @@ func (v *Validator) ParseAlterFailoverGroup() bool {
 		return v.Sequence(name, func() bool { return v.MatchOp("=") }, v.parseString)
 	}
 	nameList := commaList(name)
-	objectTypeItem := func() bool {
-		return v.Choice(
-			func() bool { return v.phrase("ACCOUNT", "PARAMETERS") },
-			func() bool { return v.phrase("EXTERNAL", "VOLUMES") },
-			func() bool { return v.phrase("NETWORK", "POLICIES") },
-			func() bool { return v.phrase("REPLICATION", "GROUPS") },
-			func() bool { return v.phrase("RESOURCE", "MONITORS") },
-			v.parseScalar,
-		)
-	}
-	integrationTypeItem := func() bool {
-		return v.Choice(
-			func() bool { return v.phrase("EXTERNAL", "ACCESS", "INTEGRATIONS") },
-			func() bool { return v.phrase("API", "INTEGRATIONS") },
-			func() bool { return v.phrase("NOTIFICATION", "INTEGRATIONS") },
-			func() bool { return v.phrase("SECURITY", "INTEGRATIONS") },
-			func() bool { return v.phrase("STORAGE", "INTEGRATIONS") },
-			v.parseScalar,
-		)
-	}
 	setOption := func() bool {
 		return v.Choice(
-			v.option("OBJECT_TYPES", commaList(objectTypeItem)),
+			v.option("OBJECT_TYPES", v.parseGroupObjectTypeList),
 			v.option("ALLOWED_DATABASES", commaList(v.parseScalar)),
 			v.option("ALLOWED_EXTERNAL_VOLUMES", commaList(v.parseScalar)),
 			v.option("ALLOWED_SHARES", commaList(v.parseScalar)),
-			v.option("ALLOWED_INTEGRATION_TYPES", commaList(integrationTypeItem)),
+			v.option("ALLOWED_INTEGRATION_TYPES", v.parseGroupIntegrationTypeList),
 			v.option("REPLICATION_SCHEDULE", v.parseString),
 			v.option("OPTIMIZED_REFRESH", v.parseBool),
 			v.option("ERROR_INTEGRATION", v.parseScalar),

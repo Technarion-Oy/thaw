@@ -406,3 +406,63 @@ export function objectsPreloadWarnings(
   }
   return warnings;
 }
+
+function stringListsEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export interface GroupObjectsAlterInput {
+  name: string;
+  initialObjectTypes: string[];
+  objectTypes: string[];
+  initialDatabases: string[];
+  allowedDatabases: string[];
+  initialShares: string[];
+  allowedShares: string[];
+  initialIntegrationTypes: string[];
+  allowedIntegrationTypes: string[];
+  updateExternalVolumes: boolean;
+  allowedExternalVolumes: string[];
+}
+
+/**
+ * Builds an AlterSetParams payload for ALTER FAILOVER/REPLICATION GROUP … SET.
+ * Only sends ALLOWED_DATABASES / ALLOWED_SHARES when the list changed from the
+ * preloaded snapshot or when DATABASES / SHARES was newly added to OBJECT_TYPES,
+ * so an unrelated OBJECT_TYPES edit does not rewrite existing object lists.
+ */
+export function buildGroupObjectsAlterParams(
+  input: GroupObjectsAlterInput,
+): failovergroup.AlterSetParams {
+  const hasDbs = input.objectTypes.includes("DATABASES");
+  const hadDbs = input.initialObjectTypes.includes("DATABASES");
+  const dbsChanged = !stringListsEqual(input.allowedDatabases, input.initialDatabases);
+
+  const hasShares = input.objectTypes.includes("SHARES");
+  const hadShares = input.initialObjectTypes.includes("SHARES");
+  const sharesChanged = !stringListsEqual(input.allowedShares, input.initialShares);
+
+  const hasInts = input.objectTypes.includes("INTEGRATIONS");
+  const hadInts = input.initialObjectTypes.includes("INTEGRATIONS");
+  const intsChanged = !stringListsEqual(input.allowedIntegrationTypes, input.initialIntegrationTypes);
+
+  const hasVols = input.objectTypes.includes("EXTERNAL VOLUMES");
+
+  return {
+    name: input.name,
+    updateObjectTypes: true,
+    objectTypes: input.objectTypes,
+    updateAllowedDatabases: hasDbs && input.allowedDatabases.length > 0 && (!hadDbs || dbsChanged),
+    allowedDatabases: input.allowedDatabases,
+    updateAllowedShares: hasShares && input.allowedShares.length > 0 && (!hadShares || sharesChanged),
+    allowedShares: input.allowedShares,
+    updateAllowedIntegrationTypes: hasInts && input.allowedIntegrationTypes.length > 0 && (!hadInts || intsChanged),
+    allowedIntegrationTypes: input.allowedIntegrationTypes,
+    updateAllowedExternalVolumes: hasVols && input.updateExternalVolumes && input.allowedExternalVolumes.length > 0,
+    allowedExternalVolumes: input.allowedExternalVolumes,
+  };
+}

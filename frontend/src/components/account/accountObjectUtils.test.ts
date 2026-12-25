@@ -12,6 +12,7 @@ import {
   addLocation,
   addTrigger,
   baseUrlPlaceholder,
+  buildGroupObjectsAlterParams,
   buildNotifyUsersAlterPayload,
   buildScheduleAlterPayload,
   buildTriggersAlterPayload,
@@ -437,5 +438,60 @@ describe("Phase 2 local/remote & primary/secondary action gating", () => {
       "Could not pre-load ALLOWED_DATABASES: err1",
       "Could not pre-load ALLOWED_SHARES: err2",
     ]);
+  });
+});
+
+describe("buildGroupObjectsAlterParams", () => {
+  it("skips rewriting unchanged ALLOWED_DATABASES/ALLOWED_SHARES on unrelated OBJECT_TYPES edits", () => {
+    const res = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["DATABASES", "SHARES"],
+      objectTypes: ["DATABASES", "SHARES", "ROLES"],
+      initialDatabases: ["DB1"],
+      allowedDatabases: ["DB1"],
+      initialShares: ["S1"],
+      allowedShares: ["S1"],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: [],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(res.updateObjectTypes).toBe(true);
+    expect(res.updateAllowedDatabases).toBe(false);
+    expect(res.updateAllowedShares).toBe(false);
+    expect(res.updateAllowedIntegrationTypes).toBe(false);
+  });
+
+  it("includes ALLOWED_DATABASES when changed or newly added to OBJECT_TYPES", () => {
+    const edited = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["DATABASES"],
+      objectTypes: ["DATABASES"],
+      initialDatabases: ["DB1"],
+      allowedDatabases: ["DB1", "sales_db"],
+      initialShares: [],
+      allowedShares: [],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: [],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(edited.updateAllowedDatabases).toBe(true);
+
+    const newlyAdded = buildGroupObjectsAlterParams({
+      name: "FG1",
+      initialObjectTypes: ["ROLES"],
+      objectTypes: ["ROLES", "DATABASES", "INTEGRATIONS"],
+      initialDatabases: [],
+      allowedDatabases: ["sales_db"],
+      initialShares: [],
+      allowedShares: [],
+      initialIntegrationTypes: [],
+      allowedIntegrationTypes: ["SECURITY INTEGRATIONS"],
+      updateExternalVolumes: false,
+      allowedExternalVolumes: [],
+    });
+    expect(newlyAdded.updateAllowedDatabases).toBe(true);
+    expect(newlyAdded.updateAllowedIntegrationTypes).toBe(true);
   });
 });

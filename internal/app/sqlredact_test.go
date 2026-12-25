@@ -39,6 +39,12 @@ func TestRedactSQLSecrets(t *testing.T) {
 			wantGone:   []string{"p@ss"},
 		},
 		{
+			name:       "CREATE MANAGED ACCOUNT admin password",
+			in:         `CREATE MANAGED ACCOUNT reader_1 ADMIN_NAME = 'r_admin', ADMIN_PASSWORD = 'Str0ng''Pass', TYPE = READER`,
+			wantMasked: []string{"ADMIN_NAME = 'r_admin'", "ADMIN_PASSWORD = '***'"},
+			wantGone:   []string{"Str0ng''Pass"},
+		},
+		{
 			name:       "stage AWS secret key and master key",
 			in:         `CREATE STAGE st CREDENTIALS=(AWS_KEY_ID='AKIA' AWS_SECRET_KEY='shh') ENCRYPTION=(MASTER_KEY='mk')`,
 			wantMasked: []string{"AWS_KEY_ID='AKIA'", "AWS_SECRET_KEY='***'", "MASTER_KEY='***'"},

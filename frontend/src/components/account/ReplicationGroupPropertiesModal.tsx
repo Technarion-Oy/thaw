@@ -51,6 +51,7 @@ import { useQuotedIdentifiers } from "../shared/createModalHooks";
 import {
   REPLICATION_INTEGRATION_TYPES,
   REPLICATION_OBJECT_TYPES,
+  buildGroupObjectsAlterParams,
   objectsPreloadWarnings,
   replicationGroupActions,
   resolvedIdentName,
@@ -104,7 +105,10 @@ export default function ReplicationGroupPropertiesModal({ initialRow, onClose }:
 
   const changed = useRef(false);
   const actions = replicationGroupActions({ isLocal, isPrimary });
-  const initialObjectTypesRef = useRef<string[]>(initialRow.objectTypes ?? []);
+  const savedObjectTypesRef = useRef<string[]>(initialRow.objectTypes ?? []);
+  const savedIntTypesRef = useRef<string[]>(initialRow.allowedIntegrationTypes ?? []);
+  const savedDbsRef = useRef<string[]>([]);
+  const savedSharesRef = useRef<string[]>([]);
 
   const loadObjects = useCallback(async (rgName: string, typesForWarn: string[]) => {
     if (!isLocal) {
@@ -114,8 +118,12 @@ export default function ReplicationGroupPropertiesModal({ initialRow, onClose }:
     setLoadingObjs(true);
     try {
       const res = await ListReplicationGroupObjects(rgName);
-      setAllowedDbs(res.databases ?? []);
-      setAllowedShares(res.shares ?? []);
+      const dbs = res.databases ?? [];
+      const shares = res.shares ?? [];
+      savedDbsRef.current = dbs;
+      savedSharesRef.current = shares;
+      setAllowedDbs(dbs);
+      setAllowedShares(shares);
       setPreloadWarnings(objectsPreloadWarnings(typesForWarn, res));
     } catch (e) {
       setPreloadWarnings([`Could not pre-load assigned databases/shares: ${friendlyError(e)}`]);
@@ -125,7 +133,7 @@ export default function ReplicationGroupPropertiesModal({ initialRow, onClose }:
   }, [isLocal]);
 
   useEffect(() => {
-    loadObjects(name, initialObjectTypesRef.current);
+    loadObjects(name, savedObjectTypesRef.current);
   }, [name, loadObjects]);
 
   useEffect(() => {
@@ -154,23 +162,22 @@ export default function ReplicationGroupPropertiesModal({ initialRow, onClose }:
     runAction(
       "objects",
       async () => {
-        const hasDbs = objectTypes.includes("DATABASES");
-        const hasShares = objectTypes.includes("SHARES");
-        const hasInts = objectTypes.includes("INTEGRATIONS");
-        const hasVols = objectTypes.includes("EXTERNAL VOLUMES");
-        await AlterReplicationGroupObjects({
+        const payload = buildGroupObjectsAlterParams({
           name,
-          updateObjectTypes: true,
+          initialObjectTypes: savedObjectTypesRef.current,
           objectTypes,
-          updateAllowedDatabases: hasDbs && allowedDbs.length > 0,
+          initialDatabases: savedDbsRef.current,
           allowedDatabases: allowedDbs,
-          updateAllowedShares: hasShares && allowedShares.length > 0,
-          allowedShares: allowedShares,
-          updateAllowedIntegrationTypes: hasInts && allowedIntTypes.length > 0,
+          initialShares: savedSharesRef.current,
+          allowedShares,
+          initialIntegrationTypes: savedIntTypesRef.current,
           allowedIntegrationTypes: allowedIntTypes,
-          updateAllowedExternalVolumes: hasVols && updateVols && allowedVols.length > 0,
+          updateExternalVolumes: updateVols,
           allowedExternalVolumes: allowedVols,
         });
+        await AlterReplicationGroupObjects(payload);
+        savedObjectTypesRef.current = [...objectTypes];
+        savedIntTypesRef.current = [...allowedIntTypes];
         await loadObjects(name, objectTypes);
       },
       "Replication group object lists updated",
