@@ -35,6 +35,7 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import TagsRow from "../shared/TagsRow";
 import { useQuotedIdentifiers } from "../shared/createModalHooks";
 import { useObjectTags } from "../shared/useObjectTags";
+import { resolvedIdentName } from "./accountObjectUtils";
 
 const { Text } = Typography;
 
@@ -145,7 +146,7 @@ export default function NetworkPolicyPropertiesModal({ initialRow, onClose }: Pr
     try {
       await RenameNetworkPolicy(name, trimmed, renameCS);
       changed.current = true;
-      const nextName = renameCS ? trimmed : trimmed.toUpperCase();
+      const nextName = resolvedIdentName(trimmed, renameCS);
       message.success(`Renamed to ${nextName}`);
       setName(nextName);
       setRenaming(false);

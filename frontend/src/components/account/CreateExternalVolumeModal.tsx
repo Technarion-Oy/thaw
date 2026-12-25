@@ -33,6 +33,17 @@ import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseContr
 import SqlPreview from "../shared/SqlPreview";
 import { useCreateSubmit, useQuotedIdentifiers, useSqlPreview } from "../shared/createModalHooks";
 import { useMcpFormSync } from "../shared/useMcpFormSync";
+import {
+  addLocation as appendLocation,
+  baseUrlPlaceholder,
+  emptyStorageLocation,
+  isS3Family,
+  removeLocationAt,
+  switchLocationProvider,
+  updateLocationAt,
+} from "./accountObjectUtils";
+
+export { emptyStorageLocation, isS3Family };
 
 const { Text } = Typography;
 
@@ -57,40 +68,6 @@ const GCS_ENCRYPTION_OPTIONS = [
   { value: "NONE", label: "NONE" },
   { value: "GCS_SSE_KMS", label: "GCS_SSE_KMS" },
 ];
-
-export function emptyStorageLocation(index = 1): externalvolume.StorageLocation {
-  return {
-    name: `loc_${index}`,
-    storageProvider: "S3",
-    storageBaseUrl: "",
-    storageAwsRoleArn: "",
-    storageAwsAccessPointArn: "",
-    storageAwsExternalId: "",
-    azureTenantId: "",
-    storageEndpoint: "",
-    awsKeyId: "",
-    awsSecretKey: "",
-    encryptionType: "",
-    kmsKeyId: "",
-    usePrivatelinkEndpoint: false,
-  };
-}
-
-export function isS3Family(provider: string): boolean {
-  return provider === "S3" || provider === "S3GOV" || provider === "S3CHINA";
-}
-
-function baseUrlPlaceholder(provider: string): string {
-  switch (provider) {
-    case "S3":       return "s3://my-bucket/iceberg/";
-    case "S3GOV":    return "s3gov://my-bucket/iceberg/";
-    case "S3CHINA":  return "s3china://my-bucket/iceberg/";
-    case "S3COMPAT": return "s3compat://my-bucket/iceberg/";
-    case "GCS":      return "gcs://my-bucket/iceberg/";
-    case "AZURE":    return "azure://myaccount.blob.core.windows.net/mycontainer/";
-    default:         return "s3://my-bucket/path/";
-  }
-}
 
 interface LocationEditorProps {
   loc: externalvolume.StorageLocation;
@@ -124,7 +101,7 @@ export function StorageLocationFields({ loc, onChange }: LocationEditorProps) {
           <Select
             size="small"
             value={provider}
-            onChange={(v) => patch({ storageProvider: v, encryptionType: "", kmsKeyId: "" })}
+            onChange={(v) => onChange(switchLocationProvider(loc, v))}
             options={STORAGE_PROVIDERS}
           />
         </Form.Item>
@@ -339,15 +316,15 @@ export default function CreateExternalVolumeModal({ onClose, onSuccess }: Props)
   const canSubmit = Boolean(params.name) && Boolean(previewSql);
 
   const updateLocation = (idx: number, next: externalvolume.StorageLocation) => {
-    setLocations((prev) => prev.map((l, i) => (i === idx ? next : l)));
+    setLocations((prev) => updateLocationAt(prev, idx, next));
   };
 
   const addLocation = () => {
-    setLocations((prev) => [...prev, emptyStorageLocation(prev.length + 1)]);
+    setLocations((prev) => appendLocation(prev));
   };
 
   const removeLocation = (idx: number) => {
-    setLocations((prev) => prev.filter((_, i) => i !== idx));
+    setLocations((prev) => removeLocationAt(prev, idx));
   };
 
   const handleSubmit = () => submit(async () => {

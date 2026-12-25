@@ -899,7 +899,7 @@ Right-click any **database**, **schema**, or **table** in the object browser and
 
 ### External Volumes
 
-Browse, create, inspect, verify, drop, and undrop Snowflake **External Volumes** from a collapsible, lazy-loaded section in the Administration panel:
+Browse, create, inspect, verify, drop, and undrop Snowflake **External Volumes** from a collapsible, lazy-loaded section in the Administration panel (gated behind the `integrationsManagement` feature flag):
 
 - **Create** — dynamic multi-location `CREATE EXTERNAL VOLUME` wizard supporting all documented `STORAGE_PROVIDER` values (`S3`, `S3GOV`, `S3CHINA`, `S3COMPAT`, `GCS`, `AZURE`), provider-specific encryption (`NONE`, `AWS_SSE_S3`, `AWS_SSE_KMS`, `GCS_SSE_KMS` + `KMS_KEY_ID`), optional `STORAGE_AWS_EXTERNAL_ID`, `STORAGE_AWS_ACCESS_POINT_ARN`, and `USE_PRIVATELINK_ENDPOINT`, `ALLOW_WRITES` toggle, `COMMENT`, live SQL preview, and a copyable post-create `DESCRIBE EXTERNAL VOLUME` command hint
 - **Properties** — reads `DESCRIBE EXTERNAL VOLUME`, displays cloud-generated identity fields (`STORAGE_AWS_IAM_USER_ARN`, `STORAGE_AWS_EXTERNAL_ID`, `STORAGE_GCP_SERVICE_ACCOUNT`, `AZURE_CONSENT_URL`, `AZURE_MULTI_TENANT_APP_NAME`) as copyable rows, supports inline editing of `ALLOW_WRITES` and `COMMENT`, adding/removing storage locations (`ALTER EXTERNAL VOLUME … ADD / REMOVE STORAGE_LOCATION`), and a **Verify Volume** button running `SYSTEM$VERIFY_EXTERNAL_VOLUME` with structured pass/fail diagnostics
@@ -907,7 +907,7 @@ Browse, create, inspect, verify, drop, and undrop Snowflake **External Volumes**
 
 ### Resource Monitors
 
-Manage Snowflake **Resource Monitors** from a collapsible, lazy-loaded section in the Administration panel:
+Manage Snowflake **Resource Monitors** from a collapsible, lazy-loaded section in the Administration panel (gated behind the `warehouseManagement` feature flag):
 
 - **Browse** — lists `SHOW RESOURCE MONITORS` with credit quota, used/remaining credits, level (`ACCOUNT` / `WAREHOUSE`), frequency, and trigger count
 - **Create & Edit** — configure credit quota, frequency (`MONTHLY` / `DAILY` / `WEEKLY` / `YEARLY` / `NEVER`), start/end timestamps (`IMMEDIATELY` or custom timestamp), `NOTIFY_USERS` picker (backed by `SHOW USERS`), and trigger rules (`ON <n> PERCENT DO { NOTIFY | SUSPEND | SUSPEND_IMMEDIATE }`), plus **Drop** with confirmation
@@ -915,7 +915,7 @@ Manage Snowflake **Resource Monitors** from a collapsible, lazy-loaded section i
 
 ### Network Policies
 
-Manage Snowflake **Network Policies** from a collapsible, lazy-loaded section in the Administration panel:
+Manage Snowflake **Network Policies** from a collapsible, lazy-loaded section in the Administration panel (gated behind the `userRoleManagement` feature flag):
 
 - **Browse** — lists `SHOW NETWORK POLICIES` with allowed/blocked rule and IP counts and comments
 - **Create & Edit** — configure `ALLOWED_NETWORK_RULE_LIST` / `BLOCKED_NETWORK_RULE_LIST` using live multi-select pickers sourced from `SHOW NETWORK RULES IN ACCOUNT`, legacy `ALLOWED_IP_LIST` / `BLOCKED_IP_LIST`, inline rename, comment, tags, and **Drop** with confirmation

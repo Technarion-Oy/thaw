@@ -178,6 +178,7 @@ func GetCodebaseSemanticMap() string {
         "frontend/src/components/account/ResourceMonitorPropertiesModal.tsx",
         "frontend/src/components/account/ResourceMonitorsPanel.tsx",
         "frontend/src/components/account/RolePropertiesModal.tsx",
+        "frontend/src/components/account/accountObjectUtils.ts",
         "frontend/src/components/account/userPropertyUtils.ts",
         "frontend/src/components/agent/AgentPropertiesModal.tsx",
         "frontend/src/components/agent/CreateAgentModal.tsx",

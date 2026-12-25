@@ -84,12 +84,14 @@ func BuildCreateWarehouseSQL(p CreateParams) (string, error) {
 
 	var props []string
 
+	var normalizedType string
 	if !p.Interactive {
 		if wt := strings.TrimSpace(p.WarehouseType); wt != "" {
 			v, err := snowflake.ValidateEnumValue("WAREHOUSE_TYPE", wt, "STANDARD", "SNOWPARK-OPTIMIZED")
 			if err != nil {
 				return "", err
 			}
+			normalizedType = v
 			if v == "SNOWPARK-OPTIMIZED" {
 				props = append(props, "WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'")
 			} else {
@@ -112,6 +114,9 @@ func BuildCreateWarehouseSQL(p CreateParams) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			if v == "2" && normalizedType == "SNOWPARK-OPTIMIZED" {
+				return "", fmt.Errorf("GENERATION = '2' is not supported with WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'")
+			}
 			props = append(props, fmt.Sprintf("GENERATION = '%s'", v))
 		}
 	}
@@ -121,6 +126,9 @@ func BuildCreateWarehouseSQL(p CreateParams) (string, error) {
 	}
 	if p.MinClusterCount < 0 {
 		return "", fmt.Errorf("MIN_CLUSTER_COUNT must be non-negative")
+	}
+	if p.MinClusterCount > 0 && p.MaxClusterCount > 0 && p.MinClusterCount > p.MaxClusterCount {
+		return "", fmt.Errorf("MIN_CLUSTER_COUNT (%d) cannot exceed MAX_CLUSTER_COUNT (%d)", p.MinClusterCount, p.MaxClusterCount)
 	}
 	if p.MaxClusterCount > 0 {
 		props = append(props, fmt.Sprintf("MAX_CLUSTER_COUNT = %d", p.MaxClusterCount))

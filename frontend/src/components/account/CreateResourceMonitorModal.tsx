@@ -30,6 +30,7 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import SqlPreview from "../shared/SqlPreview";
 import { useCreateSubmit, useQuotedIdentifiers, useSqlPreview } from "../shared/createModalHooks";
 import { useMcpFormSync } from "../shared/useMcpFormSync";
+import { addTrigger, removeTriggerAt, updateTriggerAt } from "./accountObjectUtils";
 
 const { Text } = Typography;
 
@@ -54,10 +55,10 @@ interface TriggerListEditorProps {
 }
 
 export function TriggerListEditor({ triggers, onChange }: TriggerListEditorProps) {
-  const add = () => onChange([...triggers, { threshold: 75, action: "NOTIFY" }]);
-  const remove = (idx: number) => onChange(triggers.filter((_, i) => i !== idx));
+  const add = () => onChange(addTrigger(triggers));
+  const remove = (idx: number) => onChange(removeTriggerAt(triggers, idx));
   const patch = (idx: number, p: Partial<resourcemonitor.Trigger>) =>
-    onChange(triggers.map((tr, i) => (i === idx ? { ...tr, ...p } : tr)));
+    onChange(updateTriggerAt(triggers, idx, p));
 
   return (
     <div>

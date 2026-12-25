@@ -120,6 +120,33 @@ func TestBuildAlterAndDropSQL(t *testing.T) {
 	}
 	assertValidSQL(t, sqlTrig)
 
+	// Clearing NOTIFY_USERS emits NOTIFY_USERS = ()
+	sqlClearUsers, err := BuildAlterSQL(AlterParams{
+		Name:              "RM1",
+		UpdateNotifyUsers: true,
+		NotifyUsers:       []string{},
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if sqlClearUsers != `ALTER RESOURCE MONITOR "RM1" SET NOTIFY_USERS = ()` {
+		t.Errorf("got %q", sqlClearUsers)
+	}
+	assertValidSQL(t, sqlClearUsers)
+
+	// Frequency-only alter without re-sending START_TIMESTAMP
+	sqlFreqOnly, err := BuildAlterSQL(AlterParams{
+		Name:      "RM1",
+		Frequency: "WEEKLY",
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if sqlFreqOnly != `ALTER RESOURCE MONITOR "RM1" SET FREQUENCY = WEEKLY` {
+		t.Errorf("got %q", sqlFreqOnly)
+	}
+	assertValidSQL(t, sqlFreqOnly)
+
 	// No changes error
 	if _, err := BuildAlterSQL(AlterParams{Name: "RM1"}); err == nil {
 		t.Error("expected error for no changes")

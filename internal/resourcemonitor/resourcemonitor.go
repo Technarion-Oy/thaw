@@ -201,6 +201,7 @@ func BuildAlterSQL(p AlterParams) (string, error) {
 		setOpts = append(setOpts, "END_TIMESTAMP = "+snowflake.QuoteTextLit(et))
 	}
 	if p.UpdateNotifyUsers {
+		// Snowflake clears the non-administrator notification list via NOTIFY_USERS = ().
 		setOpts = append(setOpts, "NOTIFY_USERS = "+formatNotifyUsers(p.NotifyUsers))
 	}
 

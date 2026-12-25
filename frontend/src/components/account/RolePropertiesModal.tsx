@@ -25,6 +25,7 @@ import ObjectNameCaseControl from "../shared/ObjectNameCaseControl";
 import TagsRow from "../shared/TagsRow";
 import { useQuotedIdentifiers } from "../shared/createModalHooks";
 import { useObjectTags } from "../shared/useObjectTags";
+import { resolvedIdentName } from "./accountObjectUtils";
 
 interface Props {
   name: string;
@@ -87,7 +88,7 @@ export default function RolePropertiesModal({ name: initialName, onClose, onRena
     setRenameErr(null);
     try {
       await RenameRole(name, trimmed, renameCS);
-      const nextName = renameCS ? trimmed : trimmed.toUpperCase();
+      const nextName = resolvedIdentName(trimmed, renameCS);
       message.success(`Renamed role to ${nextName}`);
       setName(nextName);
       onRename(nextName);

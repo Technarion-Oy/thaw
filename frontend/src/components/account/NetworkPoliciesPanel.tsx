@@ -18,6 +18,7 @@ import {
 } from "../../../bindings/thaw/internal/app/accountservice";
 import type * as networkpolicy from "../../../bindings/thaw/internal/networkpolicy/models";
 import { friendlyError } from "../common/PropertyRows";
+import { formatNetworkPolicyCounts } from "./accountObjectUtils";
 import CreateNetworkPolicyModal from "./CreateNetworkPolicyModal";
 import NetworkPolicyPropertiesModal from "./NetworkPolicyPropertiesModal";
 
@@ -94,16 +95,7 @@ export default function NetworkPoliciesPanel() {
     });
   };
 
-  const countsSummary = (r: networkpolicy.NetworkPolicyRow): string => {
-    const parts: string[] = [];
-    const ar = Number(r.entriesInAllowedNetworkRules || 0);
-    const br = Number(r.entriesInBlockedNetworkRules || 0);
-    const ai = Number(r.entriesInAllowedIpList || 0);
-    const bi = Number(r.entriesInBlockedIpList || 0);
-    if (ar || br) parts.push(`rules: +${ar}/-${br}`);
-    if (ai || bi) parts.push(`IPs: +${ai}/-${bi}`);
-    return parts.join(" · ") || "no rules/IPs";
-  };
+  const countsSummary = formatNetworkPolicyCounts;
 
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "4px 4px" }}>

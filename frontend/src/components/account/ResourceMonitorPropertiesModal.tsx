@@ -23,16 +23,16 @@ import {
 import type * as resourcemonitor from "../../../bindings/thaw/internal/resourcemonitor/models";
 import { EditRow, InfoRow, SECTION_HEAD, friendlyError } from "../common/PropertyRows";
 import { FREQUENCY_OPTIONS, TriggerListEditor } from "./CreateResourceMonitorModal";
+import {
+  buildNotifyUsersAlterPayload,
+  buildScheduleAlterPayload,
+  buildTriggersAlterPayload,
+  emptyResourceMonitorAlter,
+  parseNotifyUsersCell,
+  type StartTimestampMode,
+} from "./accountObjectUtils";
 
 const { Text } = Typography;
-
-function parseNotifyUsersCell(raw: string): string[] {
-  if (!raw.trim()) return [];
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
 
 interface Props {
   initialRow: resourcemonitor.ResourceMonitorRow;
@@ -43,10 +43,11 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
   const [row, setRow] = useState<resourcemonitor.ResourceMonitorRow>(initialRow);
   const [userOptions, setUserOptions] = useState<{ value: string; label: string }[]>([]);
 
-  // Schedule editor state
+  // Schedule editor state: default to KEEP so saving a FREQUENCY change does
+  // not re-send SHOW's start_time or reset the cycle unexpectedly.
   const [frequency, setFrequency] = useState(initialRow.frequency || "MONTHLY");
-  const [startMode, setStartMode] = useState<"IMMEDIATELY" | "CUSTOM">("IMMEDIATELY");
-  const [startCustom, setStartCustom] = useState(initialRow.startTime || "");
+  const [startMode, setStartMode] = useState<StartTimestampMode>("KEEP");
+  const [startCustom, setStartCustom] = useState("");
   const [endTimestamp, setEndTimestamp] = useState(initialRow.endTime || "");
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleErr, setScheduleErr] = useState<string | null>(null);
@@ -66,7 +67,8 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
   const syncFromRow = (r: resourcemonitor.ResourceMonitorRow) => {
     setRow(r);
     setFrequency(r.frequency || "MONTHLY");
-    setStartCustom(r.startTime || "");
+    setStartMode("KEEP");
+    setStartCustom("");
     setEndTimestamp(r.endTime || "");
     setNotifyUsers(parseNotifyUsersCell(r.notifyUsers));
     setTriggers(r.triggers ?? []);
@@ -94,35 +96,26 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
       .catch(() => {});
   }, []);
 
-  const emptyAlter = (): resourcemonitor.AlterParams => ({
-    name: row.name,
-    creditQuota: "",
-    frequency: "",
-    startTimestamp: "",
-    endTimestamp: "",
-    updateNotifyUsers: false,
-    notifyUsers: [],
-    updateTriggers: false,
-    triggers: [],
+  const schedulePayload = buildScheduleAlterPayload(row, {
+    frequency,
+    startMode,
+    startCustom,
+    endTimestamp,
   });
 
   const saveQuota = async (val: string) => {
-    await AlterResourceMonitor({ ...emptyAlter(), creditQuota: val });
+    await AlterResourceMonitor({ ...emptyResourceMonitorAlter(row.name), creditQuota: val });
     changed.current = true;
     message.success("Credit quota updated");
     await reload();
   };
 
   const saveSchedule = async () => {
+    if (!schedulePayload) return;
     setSavingSchedule(true);
     setScheduleErr(null);
     try {
-      await AlterResourceMonitor({
-        ...emptyAlter(),
-        frequency,
-        startTimestamp: startMode === "IMMEDIATELY" ? "IMMEDIATELY" : startCustom.trim(),
-        endTimestamp: endTimestamp.trim(),
-      });
+      await AlterResourceMonitor(schedulePayload);
       changed.current = true;
       message.success("Schedule updated");
       await reload();
@@ -137,11 +130,7 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
     setSavingUsers(true);
     setUsersErr(null);
     try {
-      await AlterResourceMonitor({
-        ...emptyAlter(),
-        updateNotifyUsers: true,
-        notifyUsers,
-      });
+      await AlterResourceMonitor(buildNotifyUsersAlterPayload(row.name, notifyUsers));
       changed.current = true;
       message.success("Notify users updated");
       await reload();
@@ -156,11 +145,7 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
     setSavingTriggers(true);
     setTriggersErr(null);
     try {
-      await AlterResourceMonitor({
-        ...emptyAlter(),
-        updateTriggers: true,
-        triggers,
-      });
+      await AlterResourceMonitor(buildTriggersAlterPayload(row.name, triggers));
       changed.current = true;
       message.success("Triggers updated");
       await reload();
@@ -227,11 +212,17 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
             onChange={(e) => setEndTimestamp(e.target.value)}
             placeholder="YYYY-MM-DD HH:MM"
           />
+          {row.endTime && (
+            <Text type="secondary" style={{ fontSize: 10, display: "block", marginTop: 2 }}>
+              Snowflake cannot clear an existing END_TIMESTAMP via ALTER; recreate the monitor to remove it.
+            </Text>
+          )}
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
         <Text type="secondary" style={{ fontSize: 11 }}>Start Timestamp:</Text>
         <Radio.Group size="small" value={startMode} onChange={(e) => setStartMode(e.target.value)}>
+          <Radio value="KEEP">Keep current</Radio>
           <Radio value="IMMEDIATELY">IMMEDIATELY</Radio>
           <Radio value="CUSTOM">Custom</Radio>
         </Radio.Group>
@@ -249,6 +240,7 @@ export default function ResourceMonitorPropertiesModal({ initialRow, onClose }: 
           type="primary"
           icon={<SaveOutlined />}
           loading={savingSchedule}
+          disabled={!schedulePayload}
           onClick={saveSchedule}
           style={{ marginLeft: "auto" }}
         >

@@ -184,10 +184,26 @@ export default function CreateWarehouseModal({ onClose, onSuccess }: Props) {
           {!interactive && (
             <>
               <Form.Item label="Type">
-                <Select value={warehouseType} onChange={setWarehouseType} options={TYPE_OPTIONS} />
+                <Select
+                  value={warehouseType}
+                  onChange={(v) => {
+                    setWarehouseType(v);
+                    if (v === "SNOWPARK-OPTIMIZED" && generation === "2") {
+                      setGeneration("");
+                    }
+                  }}
+                  options={TYPE_OPTIONS}
+                />
               </Form.Item>
               <Form.Item label="Generation">
-                <Select value={generation} onChange={setGeneration} options={GENERATION_OPTIONS} />
+                <Select
+                  value={generation}
+                  onChange={setGeneration}
+                  options={GENERATION_OPTIONS.map((o) => ({
+                    ...o,
+                    disabled: warehouseType === "SNOWPARK-OPTIMIZED" && o.value === "2",
+                  }))}
+                />
               </Form.Item>
             </>
           )}
@@ -197,7 +213,7 @@ export default function CreateWarehouseModal({ onClose, onSuccess }: Props) {
           <Form.Item label="Min Clusters">
             <InputNumber
               min={1}
-              max={10}
+              max={maxClusterCount}
               value={minClusterCount}
               onChange={(v) => setMinClusterCount(v ?? 1)}
               style={{ width: "100%" }}
@@ -208,7 +224,11 @@ export default function CreateWarehouseModal({ onClose, onSuccess }: Props) {
               min={1}
               max={10}
               value={maxClusterCount}
-              onChange={(v) => setMaxClusterCount(v ?? 1)}
+              onChange={(v) => {
+                const next = v ?? 1;
+                setMaxClusterCount(next);
+                if (minClusterCount > next) setMinClusterCount(next);
+              }}
               style={{ width: "100%" }}
             />
           </Form.Item>

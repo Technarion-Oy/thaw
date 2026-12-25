@@ -155,9 +155,13 @@ export default function AccountPanel() {
     event.preventDefault();
     const key = String(node.key);
     if (key === "group:roles") {
-      setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:roles", name: "" });
+      if (featureFlags.userRoleManagement) {
+        setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:roles", name: "" });
+      }
     } else if (key === "group:warehouses") {
-      setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:warehouses", name: "" });
+      if (featureFlags.warehouseManagement) {
+        setCtxMenu({ x: event.clientX, y: event.clientY, kind: "group:warehouses", name: "" });
+      }
     } else if (key.startsWith("role:")) {
       setCtxMenu({ x: event.clientX, y: event.clientY, kind: "role", name: key.slice("role:".length) });
     } else if (key.startsWith("warehouse:")) {
@@ -390,9 +394,9 @@ export default function AccountPanel() {
             {loaded && featureFlags.userRoleManagement && <UserManagementPanel />}
             {loaded && featureFlags.backupPoliciesAndSets && <BackupPoliciesPanel />}
             {loaded && featureFlags.integrationsManagement && <IntegrationsPanel />}
-            {loaded && <ExternalVolumesPanel />}
-            {loaded && <ResourceMonitorsPanel />}
-            {loaded && <NetworkPoliciesPanel />}
+            {loaded && featureFlags.integrationsManagement && <ExternalVolumesPanel />}
+            {loaded && featureFlags.warehouseManagement && <ResourceMonitorsPanel />}
+            {loaded && featureFlags.userRoleManagement && <NetworkPoliciesPanel />}
           </div>
         )}
       </>
@@ -468,15 +472,18 @@ export default function AccountPanel() {
                   {`Compare with: ${pendingDiff.label}`}
                 </div>
               )}
-              <div
-                style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "#f85149" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                onClick={() => handleDropObject(ctxMenu.kind as "role" | "warehouse", ctxMenu.name)}
-              >
-                <DeleteOutlined style={{ fontSize: 12 }} />
-                Drop
-              </div>
+              {((ctxMenu.kind === "role" && featureFlags.userRoleManagement) ||
+                (ctxMenu.kind === "warehouse" && featureFlags.warehouseManagement)) && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "#f85149" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  onClick={() => handleDropObject(ctxMenu.kind as "role" | "warehouse", ctxMenu.name)}
+                >
+                  <DeleteOutlined style={{ fontSize: 12 }} />
+                  Drop
+                </div>
+              )}
             </>
           )}
         </div>

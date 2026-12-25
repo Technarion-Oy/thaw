@@ -117,7 +117,7 @@ func TestBuildCreateAndDropWarehouseSQL(t *testing.T) {
 	sql, err := BuildCreateWarehouseSQL(CreateParams{
 		Name:                            "analytics_wh",
 		OrReplace:                       true,
-		WarehouseType:                   "SNOWPARK-OPTIMIZED",
+		WarehouseType:                   "STANDARD",
 		WarehouseSize:                   "2X-LARGE",
 		Generation:                      "2",
 		MaxClusterCount:                 4,
@@ -139,7 +139,7 @@ func TestBuildCreateAndDropWarehouseSQL(t *testing.T) {
 	}
 	for _, want := range []string{
 		"CREATE OR REPLACE WAREHOUSE analytics_wh",
-		"WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'",
+		"WAREHOUSE_TYPE = STANDARD",
 		"WAREHOUSE_SIZE = XXLARGE",
 		"GENERATION = '2'",
 		"MAX_CLUSTER_COUNT = 4",
@@ -161,6 +161,22 @@ func TestBuildCreateAndDropWarehouseSQL(t *testing.T) {
 		}
 	}
 	assertValidWarehouseSQL(t, sql)
+
+	snowparkSQL, err := BuildCreateWarehouseSQL(CreateParams{
+		Name:               "ml_wh",
+		WarehouseType:      "SNOWPARK-OPTIMIZED",
+		WarehouseSize:      "MEDIUM",
+		Generation:         "1",
+		AutoResume:         true,
+		InitiallySuspended: true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !strings.Contains(snowparkSQL, "WAREHOUSE_TYPE = 'SNOWPARK-OPTIMIZED'") {
+		t.Errorf("expected SNOWPARK-OPTIMIZED clause:\n%s", snowparkSQL)
+	}
+	assertValidWarehouseSQL(t, snowparkSQL)
 
 	interactiveSQL, err := BuildCreateWarehouseSQL(CreateParams{
 		Name:               "fast_wh",
@@ -190,6 +206,12 @@ func TestBuildCreateAndDropWarehouseSQL(t *testing.T) {
 	}
 	if _, err := BuildCreateWarehouseSQL(CreateParams{Name: "wh", WarehouseSize: "GIGANTIC"}); err == nil {
 		t.Error("expected error for invalid size")
+	}
+	if _, err := BuildCreateWarehouseSQL(CreateParams{Name: "wh", MinClusterCount: 4, MaxClusterCount: 2}); err == nil {
+		t.Error("expected error when MIN_CLUSTER_COUNT > MAX_CLUSTER_COUNT")
+	}
+	if _, err := BuildCreateWarehouseSQL(CreateParams{Name: "wh", WarehouseType: "SNOWPARK-OPTIMIZED", Generation: "2"}); err == nil {
+		t.Error("expected error for SNOWPARK-OPTIMIZED + GENERATION = '2'")
 	}
 
 	dropSQL, err := BuildDropWarehouseSQL("ANALYTICS_WH")
