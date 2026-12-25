@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // @thaw-domain: Object Browser & Administration
 
+import type * as ddl from "../../../bindings/thaw/internal/ddl/models";
 import type * as externalvolume from "../../../bindings/thaw/internal/externalvolume/models";
 import type * as failovergroup from "../../../bindings/thaw/internal/failovergroup/models";
+import type * as listing from "../../../bindings/thaw/internal/listing/models";
 import type * as managedaccount from "../../../bindings/thaw/internal/managedaccount/models";
+import type * as nativeapp from "../../../bindings/thaw/internal/nativeapp/models";
 import type * as networkpolicy from "../../../bindings/thaw/internal/networkpolicy/models";
+import type * as postgresinstance from "../../../bindings/thaw/internal/postgresinstance/models";
+import type * as provisionedthroughput from "../../../bindings/thaw/internal/provisionedthroughput/models";
 import type * as replicationgroup from "../../../bindings/thaw/internal/replicationgroup/models";
 import type * as resourcemonitor from "../../../bindings/thaw/internal/resourcemonitor/models";
 import type * as sfconnection from "../../../bindings/thaw/internal/sfconnection/models";
@@ -465,4 +470,116 @@ export function buildGroupObjectsAlterParams(
     updateAllowedExternalVolumes: hasVols && input.updateExternalVolumes && input.allowedExternalVolumes.length > 0,
     allowedExternalVolumes: input.allowedExternalVolumes,
   };
+}
+
+// ── Phase 3: Applications, Listings, Postgres, PTU, Account Policies & Export ─
+
+export function formatApplicationSubtitle(
+  r: Pick<nativeapp.ApplicationRow, "sourceType" | "source" | "upgradeState">,
+): string {
+  const parts: string[] = [];
+  if (r.source) parts.push(r.source);
+  else if (r.sourceType) parts.push(r.sourceType);
+  if (r.upgradeState) parts.push(r.upgradeState);
+  return parts.join(" · ") || "APPLICATION";
+}
+
+export function formatApplicationPackageSubtitle(
+  r: Pick<nativeapp.ApplicationPackageRow, "owner" | "comment" | "retentionTime">,
+): string {
+  const parts: string[] = [];
+  if (r.owner) parts.push(r.owner);
+  if (r.retentionTime) parts.push(`${r.retentionTime}d retention`);
+  if (r.comment) parts.push(r.comment);
+  return parts.join(" · ") || "PACKAGE";
+}
+
+export function formatListingSubtitle(
+  r: Pick<listing.ListingRow, "title" | "distribution" | "isApplication" | "owner">,
+): string {
+  const parts: string[] = [];
+  if (r.title) parts.push(r.title);
+  if (r.isApplication) parts.push("App");
+  if (r.distribution) parts.push(r.distribution);
+  if (parts.length === 0 && r.owner) parts.push(r.owner);
+  return parts.join(" · ") || "LISTING";
+}
+
+export function formatAvailableListingSubtitle(
+  r: Pick<listing.AvailableListingRow, "profile" | "globalName" | "isApplication" | "isPrivate">,
+): string {
+  const parts: string[] = [];
+  if (r.profile) parts.push(r.profile);
+  if (r.isApplication) parts.push("App");
+  if (r.isPrivate) parts.push("Private");
+  if (r.globalName) parts.push(r.globalName);
+  return parts.join(" · ");
+}
+
+export function formatPostgresInstanceSubtitle(
+  r: Pick<postgresinstance.PostgresInstanceRow, "computeFamily" | "storageSizeGb" | "postgresVersion">,
+): string {
+  const parts: string[] = [];
+  if (r.computeFamily) parts.push(r.computeFamily);
+  if (r.storageSizeGb) parts.push(`${r.storageSizeGb} GB`);
+  if (r.postgresVersion) parts.push(`PG ${r.postgresVersion}`);
+  return parts.join(" · ") || "POSTGRES";
+}
+
+export function formatProvisionedThroughputSubtitle(
+  r: Pick<provisionedthroughput.ProvisionedThroughputRow, "model" | "ptus" | "cloudProvider">,
+): string {
+  const parts: string[] = [];
+  if (r.model) parts.push(r.model);
+  if (r.ptus) parts.push(`${r.ptus} PTU`);
+  if (r.cloudProvider) parts.push(r.cloudProvider.toUpperCase());
+  return parts.join(" · ") || "PTU";
+}
+
+export const ACCOUNT_POLICY_KINDS = [
+  "NETWORK",
+  "AUTHENTICATION",
+  "SESSION",
+  "PASSWORD",
+  "PACKAGES",
+  "FEATURE",
+  "MAINTENANCE",
+] as const;
+
+export function accountPolicyKindLabel(kind: string): string {
+  switch (kind.toUpperCase()) {
+    case "NETWORK":        return "Network";
+    case "AUTHENTICATION": return "Authentication";
+    case "SESSION":        return "Session";
+    case "PASSWORD":       return "Password";
+    case "PACKAGES":       return "Packages";
+    case "FEATURE":        return "Feature";
+    case "MAINTENANCE":    return "Maintenance";
+    default:               return kind;
+  }
+}
+
+export function formatAccountExportSummary(res: ddl.AccountExportResult): string {
+  const entries: Array<[number, string, string]> = [
+    [res.roles, "role", "roles"],
+    [res.warehouses, "warehouse", "warehouses"],
+    [res.users, "user", "users"],
+    [res.resourceMonitors, "resource monitor", "resource monitors"],
+    [res.networkPolicies, "network policy", "network policies"],
+    [res.externalVolumes, "external volume", "external volumes"],
+    [res.integrations, "integration", "integrations"],
+    [res.failoverGroups, "failover group", "failover groups"],
+    [res.replicationGroups, "replication group", "replication groups"],
+    [res.connections, "connection", "connections"],
+    [res.applicationPackages, "application package", "application packages"],
+    [res.postgresInstances, "Postgres instance", "Postgres instances"],
+    [res.provisionedThroughput, "provisioned throughput", "provisioned throughput"],
+  ];
+  const parts = entries
+    .filter(([count]) => count > 0)
+    .map(([count, singular, plural]) => `${count} ${count === 1 ? singular : plural}`);
+  if (parts.length === 0) {
+    return "0 account objects exported.";
+  }
+  return `${parts.join(", ")} exported.`;
 }

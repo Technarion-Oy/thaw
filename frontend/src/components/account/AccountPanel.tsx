@@ -53,6 +53,12 @@ import FailoverGroupsPanel from "./FailoverGroupsPanel";
 import ReplicationGroupsPanel from "./ReplicationGroupsPanel";
 import ConnectionsPanel from "./ConnectionsPanel";
 import ManagedAccountsPanel from "./ManagedAccountsPanel";
+import AccountPoliciesPanel from "./AccountPoliciesPanel";
+import ApplicationsPanel from "./ApplicationsPanel";
+import ListingsPanel from "./ListingsPanel";
+import PostgresInstancesPanel from "./PostgresInstancesPanel";
+import ProvisionedThroughputPanel from "./ProvisionedThroughputPanel";
+import { formatAccountExportSummary } from "./accountObjectUtils";
 
 const { Text } = Typography;
 const CLR_SECONDARY = "var(--text-muted)";
@@ -280,7 +286,7 @@ export default function AccountPanel() {
     try {
       const result = await ExportAccountObjectsDDL(exportDir);
       const errs   = result.errors?.length ?? 0;
-      const summary = `${result.roles} role${result.roles !== 1 ? "s" : ""}, ${result.warehouses} warehouse${result.warehouses !== 1 ? "s" : ""} exported.`;
+      const summary = formatAccountExportSummary(result);
       if (errs > 0) {
         message.warning(`${summary} ${errs} error(s).`);
       } else {
@@ -353,7 +359,7 @@ export default function AccountPanel() {
               type="text"
               icon={<ExportOutlined style={{ fontSize: 11 }} />}
               loading={exporting}
-              title="Export roles & warehouses to files"
+              title="Export account objects to files"
               onClick={exportAll}
               style={{ height: 20, padding: "0 4px", minWidth: 0 }}
             />
@@ -401,10 +407,15 @@ export default function AccountPanel() {
             {loaded && featureFlags.integrationsManagement && <ExternalVolumesPanel />}
             {loaded && featureFlags.warehouseManagement && <ResourceMonitorsPanel />}
             {loaded && featureFlags.userRoleManagement && <NetworkPoliciesPanel />}
+            {loaded && featureFlags.userRoleManagement && <AccountPoliciesPanel />}
             {loaded && <FailoverGroupsPanel />}
             {loaded && <ReplicationGroupsPanel />}
             {loaded && <ConnectionsPanel />}
             {loaded && <ManagedAccountsPanel />}
+            {loaded && <ApplicationsPanel />}
+            {loaded && <ListingsPanel />}
+            {loaded && <PostgresInstancesPanel />}
+            {loaded && <ProvisionedThroughputPanel />}
           </div>
         )}
       </>

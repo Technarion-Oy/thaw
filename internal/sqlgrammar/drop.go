@@ -1473,3 +1473,17 @@ func (v *Validator) ParseDropEventRoutingTable() bool {
 		v.parseIdentPath,
 	)
 }
+
+// ParseDropProvisionedThroughput validates the Snowflake `DROP PROVISIONED THROUGHPUT` command.
+//
+// Syntax:
+//
+//	DROP PROVISIONED THROUGHPUT [ IF EXISTS ] <name>
+func (v *Validator) ParseDropProvisionedThroughput() bool {
+	return v.Sequence(
+		func() bool { return v.MatchKeyword("DROP") },
+		func() bool { return v.phrase("PROVISIONED", "THROUGHPUT") },
+		func() bool { return v.ifExists() },
+		v.parseIdentPath,
+	)
+}

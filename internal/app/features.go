@@ -26,6 +26,8 @@ const (
 	FeatureBackup        = "Backup"         // backup sets, policies, restore
 	FeatureIntegrations  = "Integrations"   // integrations, secrets, external volumes
 	FeatureReplication   = "Replication"    // failover groups, replication groups, connections, managed accounts
+	FeatureApplications  = "Applications"   // native applications, application packages, listings
+	FeatureAccountAdmin  = "Account Admin"  // postgres instances, provisioned throughput, account-level policies
 	FeatureUsersRoles    = "Users & Roles"  // user administration
 	FeatureTags          = "Tags"           // object tagging
 	FeatureDbtProjects   = "dbt Projects"   // dbt project objects

@@ -1231,3 +1231,16 @@ func (v *Validator) ParseDescribeArtifactRepository() bool {
 		v.parseIdentPath,
 	)
 }
+
+// ParseDescribeProvisionedThroughput validates the Snowflake `DESCRIBE PROVISIONED THROUGHPUT` command.
+//
+// Syntax:
+//
+//	{ DESC | DESCRIBE } PROVISIONED THROUGHPUT <name>
+func (v *Validator) ParseDescribeProvisionedThroughput() bool {
+	return v.Sequence(
+		v.wordsValue("DESC", "DESCRIBE"),
+		func() bool { return v.phrase("PROVISIONED", "THROUGHPUT") },
+		v.parseIdentPath,
+	)
+}

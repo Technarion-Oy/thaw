@@ -7,6 +7,17 @@
 export interface AccountExportResult {
     "roles": number;
     "warehouses": number;
+    "users": number;
+    "resourceMonitors": number;
+    "networkPolicies": number;
+    "externalVolumes": number;
+    "integrations": number;
+    "failoverGroups": number;
+    "replicationGroups": number;
+    "connections": number;
+    "applicationPackages": number;
+    "postgresInstances": number;
+    "provisionedThroughput": number;
     "errors"?: string[] | null;
 }
 

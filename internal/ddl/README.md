@@ -19,7 +19,7 @@ A separate `account.go` sub-pipeline handles account-level objects (roles, wareh
 | `object.go` | `Object`, `Kind` constants, `Parse(sql) Object`, `FilePath()`, `FilePathFor(template, db, naming)`, `parseArgSig`/`parseArgSigFull`, `nameTracker` (collision resolver) |
 | `naming.go` | `OverloadNaming` strategies (`argtypes` / `signature` / `grouped`), `overloadSuffix`, and `planFiles` — the deterministic object→path planner (collision numbering + overload grouping) |
 | `exporter.go` | `ExportDatabases(ctx, dbs, fetch, opts, progress)` — parallel export pipeline; `ExportOptions` (path template, overload naming, object-type/schema filters, skip-existing, dollar-quoted bodies, concurrency), `ExportResult`, `ProgressFunc`, `FetchDDL` |
-| `account.go` | `ExportAccountObjects(ctx, client, outputDir)` — exports roles and warehouses to `_account/roles/` and `_account/warehouses/` |
+| `account.go` | `ExportAccountObjects(ctx, client, outputDir)` — exports account-level objects (roles, warehouses, users, resource monitors, network policies, external volumes, integrations, local failover/replication groups, local connections, application packages, Postgres instances, provisioned throughput) to `_account/<kind>/` |
 | `doc.go` | Package doc + `thaw:domain` annotation |
 
 ## Key types & functions
@@ -95,7 +95,7 @@ func ExportDatabases(
 - `opts.DollarQuoteBodies` rewrites FUNCTION / PROCEDURE bodies from the single-quoted string literal `GET_DDL` returns into the dollar-quoted (`$$…$$`) form via `snowflake.DollarQuoteBody`. It runs per object right after `Parse`, *before* `planFiles`, so the rewritten text is what the overload sort key (`overloadKey`, which includes `SQL`) and every path decision see. The helper is a no-op for anything it cannot convert faithfully, so the flag never produces a half-rewritten statement.
 
 ### Account-level export
-`ExportAccountObjects(ctx, client, outputDir)` calls `client.ListRoles`/`client.GetRoleDDL` and `client.ListWarehouses`/`client.GetWarehouseDDL`, writing results under `outputDir/_account/{roles,warehouses}/`.
+`ExportAccountObjects(ctx, client, outputDir)` exports accessible account-level objects under `outputDir/_account/<kind>/` using `GET_DDL` where supported (`warehouses`, `integrations`, `failover_groups`, `replication_groups`) and deterministic SQL reconstruction (`roles`, `users`, `resource_monitors`, `network_policies`, `external_volumes`, `connections`, `application_packages`, `postgres_instances`, `provisioned_throughput`, plus fallback reconstruction for failover/replication groups). Non-fatal per-object/per-kind errors (e.g. insufficient privileges or unavailable Snowflake features) are collected in `AccountExportResult.Errors` without aborting the remaining categories.
 
 ## Patterns & integration
 

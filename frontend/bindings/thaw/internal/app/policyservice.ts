@@ -531,6 +531,22 @@ export function ListAccountAuthenticationPolicies(): $CancellablePromise<snowfla
 }
 
 /**
+ * ListAccountFeaturePolicies returns all feature policies across the account
+ * via SHOW FEATURE POLICIES IN ACCOUNT.
+ */
+export function ListAccountFeaturePolicies(): $CancellablePromise<snowflake$0.QueryResult | null> {
+    return $Call.ByID(2136535415);
+}
+
+/**
+ * ListAccountMaintenancePolicies returns all maintenance policies across the
+ * account via SHOW MAINTENANCE POLICIES IN ACCOUNT.
+ */
+export function ListAccountMaintenancePolicies(): $CancellablePromise<snowflake$0.QueryResult | null> {
+    return $Call.ByID(4047791890);
+}
+
+/**
  * ListAccountMaskingPolicies returns every masking policy in the account via
  * SHOW MASKING POLICIES IN ACCOUNT (name, database_name, schema_name, owner,
  * comment, …). It backs the masking-policy picker in the column properties
@@ -539,6 +555,14 @@ export function ListAccountAuthenticationPolicies(): $CancellablePromise<snowfla
  */
 export function ListAccountMaskingPolicies(): $CancellablePromise<snowflake$0.QueryResult | null> {
     return $Call.ByID(3236659373);
+}
+
+/**
+ * ListAccountPackagesPolicies returns all packages policies across the account
+ * via SHOW PACKAGES POLICIES IN ACCOUNT.
+ */
+export function ListAccountPackagesPolicies(): $CancellablePromise<snowflake$0.QueryResult | null> {
+    return $Call.ByID(1634067802);
 }
 
 /**
