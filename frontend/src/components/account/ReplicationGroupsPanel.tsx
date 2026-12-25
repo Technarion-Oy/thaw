@@ -24,7 +24,13 @@ import {
 } from "../../../bindings/thaw/internal/app/accountservice";
 import type * as replicationgroup from "../../../bindings/thaw/internal/replicationgroup/models";
 import { friendlyError } from "../common/PropertyRows";
-import { formatGroupSubtitle, groupRowKey } from "./accountObjectUtils";
+import AccountCtxMenuItem from "./AccountCtxMenuItem";
+import {
+  formatGroupSubtitle,
+  groupRowKey,
+  replicationGroupActions,
+  sortTopologyRows,
+} from "./accountObjectUtils";
 import CreateReplicationGroupModal from "./CreateReplicationGroupModal";
 import ReplicationGroupPropertiesModal from "./ReplicationGroupPropertiesModal";
 
@@ -66,7 +72,7 @@ export default function ReplicationGroupsPanel() {
     setError(null);
     try {
       const data = await ListReplicationGroups();
-      setRows((data ?? []).sort((a, b) => a.name.localeCompare(b.name) || a.accountName.localeCompare(b.accountName)));
+      setRows(sortTopologyRows(data ?? []));
       setLoaded(true);
     } catch (e) {
       setError(friendlyError(e));
@@ -118,7 +124,7 @@ export default function ReplicationGroupsPanel() {
     setCtxMenu(null);
     modal.confirm({
       title: `Drop replication group "${name}"?`,
-      content: "This action cannot be undone.",
+      content: "This drops the replication group in the current account and cannot be undone.",
       okText: "Drop",
       okButtonProps: { danger: true },
       onOk: async () => {
@@ -128,21 +134,12 @@ export default function ReplicationGroupsPanel() {
           await load();
         } catch (e) {
           message.error(friendlyError(e));
-          throw e;
         }
       },
     });
   };
 
-  const itemStyle: React.CSSProperties = {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "6px 14px",
-    fontSize: 13,
-    cursor: "pointer",
-    color: "var(--text)",
-  };
+  const ctxActions = ctxMenu?.row ? replicationGroupActions(ctxMenu.row) : null;
 
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "4px 4px" }}>
@@ -207,7 +204,7 @@ export default function ReplicationGroupsPanel() {
                 borderRadius: 4,
                 cursor: "pointer",
                 fontSize: 12,
-                color: "var(--text)",
+                color: r.isLocal ? "var(--text)" : "var(--text-muted)",
               }}
               onClick={() => setPropsRow(r)}
               onContextMenu={(e) => {
@@ -216,13 +213,18 @@ export default function ReplicationGroupsPanel() {
               }}
               onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
               onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              title={r.comment ? `${r.name} — ${r.comment}` : r.name}
+              title={`${r.name} (${r.accountName || "unknown account"}${r.isLocal ? " — local" : " — remote, read-only"})${r.comment ? ` — ${r.comment}` : ""}`}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <CopyOutlined style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }} />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
                   {r.name}
                 </span>
+                {!r.isLocal && (
+                  <Tag style={{ margin: 0, fontSize: 9, lineHeight: "14px", padding: "0 4px" }}>
+                    REMOTE
+                  </Tag>
+                )}
                 <Tag
                   color={r.isPrimary ? "blue" : "default"}
                   style={{ margin: 0, fontSize: 9, lineHeight: "14px", padding: "0 4px" }}
@@ -230,7 +232,7 @@ export default function ReplicationGroupsPanel() {
                   {r.isPrimary ? "PRI" : "SEC"}
                 </Tag>
               </div>
-              <div style={{ fontSize: 10, color: "var(--text-muted)", paddingLeft: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div style={{ fontSize: 10, color: "var(--text-muted)", paddingLeft: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {formatGroupSubtitle(r)}
               </div>
             </div>
@@ -257,66 +259,47 @@ export default function ReplicationGroupsPanel() {
           onMouseLeave={() => setCtxMenu(null)}
         >
           {ctxMenu.kind === "header" ? (
-            <div
-              style={itemStyle}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            <AccountCtxMenuItem
+              icon={<PlusOutlined style={{ fontSize: 12 }} />}
+              label="Create Replication Group…"
               onClick={() => { setCtxMenu(null); setCreateOpen(true); }}
-            >
-              <PlusOutlined style={{ fontSize: 12 }} />
-              Create Replication Group…
-            </div>
-          ) : ctxMenu.row && (
+            />
+          ) : ctxMenu.row && ctxActions && (
             <>
-              <div
-                style={itemStyle}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              <AccountCtxMenuItem
+                icon={<FileOutlined style={{ fontSize: 12 }} />}
+                label={ctxMenu.row.isLocal ? "Properties…" : "View Details…"}
                 onClick={() => { const r = ctxMenu.row; setCtxMenu(null); if (r) setPropsRow(r); }}
-              >
-                <FileOutlined style={{ fontSize: 12 }} />
-                Properties…
-              </div>
-              {!ctxMenu.row.isPrimary && (
+              />
+              {ctxActions.canRefresh && (
+                <AccountCtxMenuItem
+                  icon={<SyncOutlined style={{ fontSize: 12 }} />}
+                  label="Refresh Now"
+                  onClick={() => handleRefresh(ctxMenu.row!.name)}
+                />
+              )}
+              {ctxActions.canSuspendResume && (
                 <>
-                  <div
-                    style={itemStyle}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    onClick={() => handleRefresh(ctxMenu.row!.name)}
-                  >
-                    <SyncOutlined style={{ fontSize: 12 }} />
-                    Refresh Now
-                  </div>
-                  <div
-                    style={itemStyle}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  <AccountCtxMenuItem
+                    icon={<PauseCircleOutlined style={{ fontSize: 12 }} />}
+                    label="Suspend"
                     onClick={() => handleSuspend(ctxMenu.row!.name)}
-                  >
-                    <PauseCircleOutlined style={{ fontSize: 12 }} />
-                    Suspend
-                  </div>
-                  <div
-                    style={itemStyle}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  />
+                  <AccountCtxMenuItem
+                    icon={<PlayCircleOutlined style={{ fontSize: 12 }} />}
+                    label="Resume"
                     onClick={() => handleResume(ctxMenu.row!.name)}
-                  >
-                    <PlayCircleOutlined style={{ fontSize: 12 }} />
-                    Resume
-                  </div>
+                  />
                 </>
               )}
-              <div
-                style={{ ...itemStyle, color: "#f85149" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                onClick={() => handleDrop(ctxMenu.row!.name)}
-              >
-                <DeleteOutlined style={{ fontSize: 12 }} />
-                Drop
-              </div>
+              {ctxActions.canDrop && (
+                <AccountCtxMenuItem
+                  icon={<DeleteOutlined style={{ fontSize: 12 }} />}
+                  label="Drop"
+                  danger
+                  onClick={() => handleDrop(ctxMenu.row!.name)}
+                />
+              )}
             </>
           )}
         </div>

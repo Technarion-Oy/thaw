@@ -39,15 +39,15 @@ func TestBuildCreateSQL_PrimaryAndReplica(t *testing.T) {
 	for _, want := range []string{
 		"CREATE FAILOVER GROUP IF NOT EXISTS dr_fg",
 		"OBJECT_TYPES = DATABASES, ROLES, ACCOUNT PARAMETERS, INTEGRATIONS, EXTERNAL VOLUMES, SHARES",
-		"ALLOWED_DATABASES = PROD_DB, ANALYTICS",
-		"ALLOWED_EXTERNAL_VOLUMES = EV_PROD",
-		"ALLOWED_SHARES = SHARE_1",
+		"ALLOWED_DATABASES = \"PROD_DB\", \"ANALYTICS\"",
+		"ALLOWED_EXTERNAL_VOLUMES = \"EV_PROD\"",
+		"ALLOWED_SHARES = \"SHARE_1\"",
 		"ALLOWED_INTEGRATION_TYPES = SECURITY INTEGRATIONS, EXTERNAL ACCESS INTEGRATIONS",
 		"ALLOWED_ACCOUNTS = MYORG.DR_ACCT, MYORG.BACKUP_ACCT",
 		"IGNORE EDITION CHECK",
 		"REPLICATION_SCHEDULE = '10 MINUTE'",
 		"OPTIMIZED_REFRESH = TRUE",
-		"ERROR_INTEGRATION = ERR_NOTIF_INT",
+		"ERROR_INTEGRATION = \"ERR_NOTIF_INT\"",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("expected %q in SQL:\n%s", want, sql)
@@ -121,7 +121,7 @@ func TestBuildAlterAndLifecycleSQL(t *testing.T) {
 		}, `ALTER FAILOVER GROUP "DR_FG" ADD ORG.A1, ORG.A2 TO ALLOWED_ACCOUNTS IGNORE EDITION CHECK`},
 		{"remove db", func() (string, error) {
 			return BuildAlterListMemberSQL("DR_FG", "REMOVE", "ALLOWED_DATABASES", []string{"DB1"}, false)
-		}, `ALTER FAILOVER GROUP "DR_FG" REMOVE DB1 FROM ALLOWED_DATABASES`},
+		}, `ALTER FAILOVER GROUP "DR_FG" REMOVE "DB1" FROM ALLOWED_DATABASES`},
 		{"set schedule", func() (string, error) { return BuildAlterScheduleSQL("DR_FG", "USING CRON 0 2 * * * UTC") },
 			`ALTER FAILOVER GROUP "DR_FG" SET REPLICATION_SCHEDULE = 'USING CRON 0 2 * * * UTC'`},
 		{"unset schedule", func() (string, error) { return BuildAlterScheduleSQL("DR_FG", "") },
@@ -131,7 +131,7 @@ func TestBuildAlterAndLifecycleSQL(t *testing.T) {
 		{"unset opt refresh", func() (string, error) { return BuildAlterOptimizedRefreshSQL("DR_FG", "") },
 			`ALTER FAILOVER GROUP "DR_FG" UNSET OPTIMIZED_REFRESH`},
 		{"set err int", func() (string, error) { return BuildAlterErrorIntegrationSQL("DR_FG", "NOTIF_1") },
-			`ALTER FAILOVER GROUP "DR_FG" SET ERROR_INTEGRATION = NOTIF_1`},
+			`ALTER FAILOVER GROUP "DR_FG" SET ERROR_INTEGRATION = "NOTIF_1"`},
 		{"unset err int", func() (string, error) { return BuildAlterErrorIntegrationSQL("DR_FG", "") },
 			`ALTER FAILOVER GROUP "DR_FG" UNSET ERROR_INTEGRATION`},
 		{"set comment", func() (string, error) { return BuildAlterCommentSQL("DR_FG", "prod dr") },
@@ -199,7 +199,7 @@ func TestParseShowAndNameList(t *testing.T) {
 		t.Fatalf("expected 1 row, got %d", len(rows))
 	}
 	r := rows[0]
-	if r.Name != "DR_FG" || !r.IsPrimary || !r.IsOptimizedRefreshEnabled || r.ErrorIntegration != "ERR_INT" {
+	if r.Name != "DR_FG" || !r.IsPrimary || !r.IsOptimizedRefreshEnabled || r.OptimizedRefresh != "TRUE" || r.ErrorIntegration != "ERR_INT" {
 		t.Fatalf("unexpected parsed row: %+v", r)
 	}
 	if len(r.ObjectTypes) != 3 || r.ObjectTypes[2] != "ACCOUNT PARAMETERS" {
@@ -212,6 +212,31 @@ func TestParseShowAndNameList(t *testing.T) {
 		t.Errorf("unexpected allowed accounts: %+v", r.AllowedAccounts)
 	}
 
+	// Unset/null optimized_refresh stays "" (distinct from FALSE)
+	unsetRows := ParseShowResult(&snowflake.QueryResult{
+		Columns: []string{"name", "is_optimized_refresh_enabled"},
+		Rows:    [][]any{{"FG_UNSET", nil}, {"FG_FALSE", false}},
+	})
+	if unsetRows[0].OptimizedRefresh != "" || unsetRows[1].OptimizedRefresh != "FALSE" {
+		t.Fatalf("unexpected tri-state optimized refresh: %+v", unsetRows)
+	}
+
+	// MarkLocalRows distinguishes local from remote rows and fails closed on empty identity
+	marked := MarkLocalRows(
+		[]FailoverGroupRow{
+			{Name: "DR_FG", OrganizationName: "MYORG", AccountName: "PROD", AccountLocator: "XY12345"},
+			{Name: "DR_FG", OrganizationName: "MYORG", AccountName: "DR1", AccountLocator: "AB99999"},
+		},
+		snowflake.AccountIdentity{OrganizationName: "MYORG", AccountName: "DR1", AccountLocator: "AB99999"},
+	)
+	if marked[0].IsLocal || !marked[1].IsLocal {
+		t.Fatalf("unexpected local flags: %+v", marked)
+	}
+	failClosed := MarkLocalRows(marked, snowflake.AccountIdentity{})
+	if failClosed[0].IsLocal || failClosed[1].IsLocal {
+		t.Fatalf("expected fail-closed IsLocal=false, got %+v", failClosed)
+	}
+
 	names := ParseNameListResult(&snowflake.QueryResult{
 		Columns: []string{"name"},
 		Rows:    [][]any{{"DB1"}, {"DB2"}},
@@ -219,4 +244,61 @@ func TestParseShowAndNameList(t *testing.T) {
 	if len(names) != 2 || names[1] != "DB2" {
 		t.Fatalf("unexpected names: %+v", names)
 	}
+}
+
+func TestCanonicalLowercaseIdentifiersAreQuoted(t *testing.T) {
+	createSQL, err := BuildCreateSQL(CreateParams{
+		Name:                   "fg",
+		ObjectTypes:            []string{"DATABASES", "SHARES", "EXTERNAL VOLUMES"},
+		AllowedDatabases:       []string{"sales_db", `"already_quoted"`, "MY DB"},
+		AllowedShares:          []string{"partner_share"},
+		AllowedExternalVolumes: []string{"iceberg_vol", "ALL"},
+		AllowedAccounts:        []string{"MYORG.DR1"},
+		ErrorIntegration:       "notif_int",
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	for _, want := range []string{
+		`ALLOWED_DATABASES = "sales_db", "already_quoted", "MY DB"`,
+		`ALLOWED_SHARES = "partner_share"`,
+		`ALLOWED_EXTERNAL_VOLUMES = "iceberg_vol", ALL`,
+		`ERROR_INTEGRATION = "notif_int"`,
+	} {
+		if !strings.Contains(createSQL, want) {
+			t.Errorf("expected %q in SQL:\n%s", want, createSQL)
+		}
+	}
+	assertValidSQL(t, createSQL)
+
+	alterSetSQL, err := BuildAlterSetObjectsSQL(AlterSetParams{
+		Name:                   "FG",
+		UpdateAllowedDatabases: true,
+		AllowedDatabases:       []string{"sales_db", "MY DB"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !strings.Contains(alterSetSQL, `ALLOWED_DATABASES = "sales_db", "MY DB"`) {
+		t.Errorf("lowercase canonical db was not quoted:\n%s", alterSetSQL)
+	}
+	assertValidSQL(t, alterSetSQL)
+
+	addSQL, err := BuildAlterListMemberSQL("FG", "ADD", "ALLOWED_DATABASES", []string{"sales_db"}, false)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if addSQL != `ALTER FAILOVER GROUP "FG" ADD "sales_db" TO ALLOWED_DATABASES` {
+		t.Errorf("got %q", addSQL)
+	}
+	assertValidSQL(t, addSQL)
+
+	errIntSQL, err := BuildAlterErrorIntegrationSQL("FG", "lower_notif")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if errIntSQL != `ALTER FAILOVER GROUP "FG" SET ERROR_INTEGRATION = "lower_notif"` {
+		t.Errorf("got %q", errIntSQL)
+	}
+	assertValidSQL(t, errIntSQL)
 }

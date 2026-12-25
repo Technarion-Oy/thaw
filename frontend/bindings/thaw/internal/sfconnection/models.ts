@@ -17,6 +17,7 @@ export interface ConnectionRow {
     "organizationName": string;
     "accountLocator": string;
     "comment": string;
+    "isLocal": boolean;
 }
 
 /**

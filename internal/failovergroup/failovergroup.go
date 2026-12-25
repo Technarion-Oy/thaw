@@ -60,13 +60,17 @@ type FailoverGroupRow struct {
 	IsListingAutoFulfillmentGroup bool     `json:"isListingAutoFulfillmentGroup"`
 	ErrorIntegration              string   `json:"errorIntegration"`
 	IsOptimizedRefreshEnabled     bool     `json:"isOptimizedRefreshEnabled"`
+	OptimizedRefresh              string   `json:"optimizedRefresh"` // "TRUE", "FALSE", or "" when unset/absent
+	IsLocal                       bool     `json:"isLocal"`
 }
 
 // ObjectsResult holds the databases and shares currently assigned to a failover
 // group, loaded via SHOW DATABASES/SHARES IN FAILOVER GROUP <name>.
 type ObjectsResult struct {
-	Databases []string `json:"databases"`
-	Shares    []string `json:"shares"`
+	Databases      []string `json:"databases"`
+	Shares         []string `json:"shares"`
+	DatabasesError string   `json:"databasesError,omitempty"`
+	SharesError    string   `json:"sharesError,omitempty"`
 }
 
 // CreateParams holds parameters for CREATE FAILOVER GROUP (primary or replica).
@@ -151,6 +155,14 @@ func renderAccountList(accounts []string) ([]string, error) {
 	return out, nil
 }
 
+// renderIdentItem quotes a canonical Snowflake identifier for SQL interpolation.
+// Values arrive from Snowflake metadata pickers (ListDatabases, ListShares,
+// ListExternalVolumes, ListNotificationIntegrations) and SHOW pre-loads, where
+// a lowercase/mixed-case identifier like `sales_db` is a canonical stored name
+// that MUST be double-quoted to avoid folding to SALES_DB. If the caller passed
+// an already-quoted single-part identifier (e.g. `"sales_db"`), it is unwrapped
+// first so it is not double-double-quoted. When allowAll is true, the keyword
+// ALL is emitted unquoted.
 func renderIdentItem(what, raw string, allowAll bool) (string, error) {
 	t := strings.TrimSpace(raw)
 	if t == "" {
@@ -160,9 +172,13 @@ func renderIdentItem(what, raw string, allowAll bool) (string, error) {
 		return "ALL", nil
 	}
 	if strings.HasPrefix(t, `"`) {
-		return snowflake.RenderQualifiedName(what, t, 1)
+		parts, err := snowflake.SplitQualifiedName(t, 1)
+		if err != nil || len(parts) != 1 {
+			return "", fmt.Errorf("invalid %s %q", what, raw)
+		}
+		return snowflake.QuoteIdent(parts[0].Text), nil
 	}
-	return snowflake.QuoteOrBare(t, false), nil
+	return snowflake.QuoteIdent(t), nil
 }
 
 func renderIdentList(what string, items []string, allowAll bool) ([]string, error) {
@@ -564,6 +580,7 @@ func ParseShowResult(res *snowflake.QueryResult) []FailoverGroupRow {
 			continue
 		}
 		var isPrimary, autoFulfill, optRefresh bool
+		var optRefreshState string
 		if isPrimaryIdx >= 0 && isPrimaryIdx < len(row) {
 			isPrimary = snowflake.CellBool(row[isPrimaryIdx])
 		}
@@ -571,7 +588,15 @@ func ParseShowResult(res *snowflake.QueryResult) []FailoverGroupRow {
 			autoFulfill = snowflake.CellBool(row[autoFulfillIdx])
 		}
 		if optRefreshIdx >= 0 && optRefreshIdx < len(row) {
-			optRefresh = snowflake.CellBool(row[optRefreshIdx])
+			rawOpt := strings.TrimSpace(snowflake.Cell(row, optRefreshIdx))
+			if rawOpt != "" && !strings.EqualFold(rawOpt, "null") {
+				optRefresh = snowflake.CellBool(row[optRefreshIdx])
+				if optRefresh {
+					optRefreshState = "TRUE"
+				} else {
+					optRefreshState = "FALSE"
+				}
+			}
 		}
 		out = append(out, FailoverGroupRow{
 			RegionGroup:                   snowflake.Cell(row, regionGroupIdx),
@@ -595,9 +620,19 @@ func ParseShowResult(res *snowflake.QueryResult) []FailoverGroupRow {
 			IsListingAutoFulfillmentGroup: autoFulfill,
 			ErrorIntegration:              snowflake.Cell(row, errIntIdx),
 			IsOptimizedRefreshEnabled:     optRefresh,
+			OptimizedRefresh:              optRefreshState,
 		})
 	}
 	return out
+}
+
+// MarkLocalRows sets IsLocal on each row by matching against the connected
+// account's identity. Fails closed (IsLocal = false) when id is empty.
+func MarkLocalRows(rows []FailoverGroupRow, id snowflake.AccountIdentity) []FailoverGroupRow {
+	for i := range rows {
+		rows[i].IsLocal = id.MatchesRow(rows[i].OrganizationName, rows[i].AccountName, rows[i].AccountLocator)
+	}
+	return rows
 }
 
 // ParseNameListResult extracts non-empty "name" column values from
@@ -621,17 +656,22 @@ func ParseNameListResult(res *snowflake.QueryResult) []string {
 
 // ── Live execution helpers ────────────────────────────────────────────────────
 
-// List runs SHOW FAILOVER GROUPS and returns structured rows.
+// List runs SHOW FAILOVER GROUPS and marks rows belonging to the connected
+// account via CurrentAccountIdentity (failing closed if identity lookup fails).
 func List(ctx context.Context, client *snowflake.Client) ([]FailoverGroupRow, error) {
 	res, err := client.Execute(ctx, "SHOW FAILOVER GROUPS")
 	if err != nil {
 		return nil, err
 	}
-	return ParseShowResult(res), nil
+	rows := ParseShowResult(res)
+	if id, idErr := client.CurrentAccountIdentity(ctx); idErr == nil {
+		rows = MarkLocalRows(rows, id)
+	}
+	return rows, nil
 }
 
 // ListObjects queries SHOW DATABASES IN FAILOVER GROUP and SHOW SHARES IN
-// FAILOVER GROUP (best-effort per kind when a group does not replicate that kind).
+// FAILOVER GROUP, recording per-kind errors so the UI can warn when pre-load fails.
 func ListObjects(ctx context.Context, client *snowflake.Client, name string) (ObjectsResult, error) {
 	out := ObjectsResult{
 		Databases: []string{},
@@ -645,11 +685,15 @@ func ListObjects(ctx context.Context, client *snowflake.Client, name string) (Ob
 	if err != nil {
 		return out, err
 	}
-	if res, err := client.Execute(ctx, dbSQL); err == nil {
+	if res, dbErr := client.Execute(ctx, dbSQL); dbErr == nil {
 		out.Databases = ParseNameListResult(res)
+	} else {
+		out.DatabasesError = dbErr.Error()
 	}
-	if res, err := client.Execute(ctx, shSQL); err == nil {
+	if res, shErr := client.Execute(ctx, shSQL); shErr == nil {
 		out.Shares = ParseNameListResult(res)
+	} else {
+		out.SharesError = shErr.Error()
 	}
 	return out, nil
 }

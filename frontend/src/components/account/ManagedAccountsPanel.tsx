@@ -20,6 +20,7 @@ import {
 import type * as managedaccount from "../../../bindings/thaw/internal/managedaccount/models";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { InfoRow, SECTION_HEAD, friendlyError } from "../common/PropertyRows";
+import AccountCtxMenuItem from "./AccountCtxMenuItem";
 import { formatManagedAccountSubtitle } from "./accountObjectUtils";
 import CreateManagedAccountModal from "./CreateManagedAccountModal";
 
@@ -98,20 +99,9 @@ export default function ManagedAccountsPanel() {
           await load();
         } catch (e) {
           message.error(friendlyError(e));
-          throw e;
         }
       },
     });
-  };
-
-  const itemStyle: React.CSSProperties = {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "6px 14px",
-    fontSize: 13,
-    cursor: "pointer",
-    color: "var(--text)",
   };
 
   return (
@@ -222,46 +212,31 @@ export default function ManagedAccountsPanel() {
           onMouseLeave={() => setCtxMenu(null)}
         >
           {ctxMenu.kind === "header" ? (
-            <div
-              style={itemStyle}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            <AccountCtxMenuItem
+              icon={<PlusOutlined style={{ fontSize: 12 }} />}
+              label="Create Reader Account…"
               onClick={() => { setCtxMenu(null); setCreateOpen(true); }}
-            >
-              <PlusOutlined style={{ fontSize: 12 }} />
-              Create Reader Account…
-            </div>
+            />
           ) : ctxMenu.row && (
             <>
-              <div
-                style={itemStyle}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              <AccountCtxMenuItem
+                icon={<FileOutlined style={{ fontSize: 12 }} />}
+                label="Details…"
                 onClick={() => { const r = ctxMenu.row; setCtxMenu(null); if (r) setDetailRow(r); }}
-              >
-                <FileOutlined style={{ fontSize: 12 }} />
-                Details…
-              </div>
+              />
               {ctxMenu.row.accountUrl && (
-                <div
-                  style={itemStyle}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                <AccountCtxMenuItem
+                  icon={<CopyOutlined style={{ fontSize: 12 }} />}
+                  label="Copy Account URL"
                   onClick={() => handleCopy("Account URL", ctxMenu.row!.accountUrl)}
-                >
-                  <CopyOutlined style={{ fontSize: 12 }} />
-                  Copy Account URL
-                </div>
+                />
               )}
-              <div
-                style={{ ...itemStyle, color: "#f85149" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              <AccountCtxMenuItem
+                icon={<DeleteOutlined style={{ fontSize: 12 }} />}
+                label="Drop"
+                danger
                 onClick={() => handleDrop(ctxMenu.row!.accountName)}
-              >
-                <DeleteOutlined style={{ fontSize: 12 }} />
-                Drop
-              </div>
+              />
             </>
           )}
         </div>

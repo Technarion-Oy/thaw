@@ -15,8 +15,10 @@ import {
   buildNotifyUsersAlterPayload,
   buildScheduleAlterPayload,
   buildTriggersAlterPayload,
+  connectionActions,
   connectionRowKey,
   emptyStorageLocation,
+  failoverGroupActions,
   formatConnectionSubtitle,
   formatGroupSubtitle,
   formatManagedAccountSubtitle,
@@ -24,10 +26,13 @@ import {
   groupRowKey,
   isS3Family,
   maskManagedAccountPreviewParams,
+  objectsPreloadWarnings,
   parseNotifyUsersCell,
   removeLocationAt,
   removeTriggerAt,
+  replicationGroupActions,
   resolvedIdentName,
+  sortTopologyRows,
   switchLocationProvider,
   updateLocationAt,
   updateTriggerAt,
@@ -300,5 +305,137 @@ describe("Phase 2 replication, connection, and managed account helpers", () => {
         comment: "",
       }).adminPassword,
     ).toBe("");
+  });
+});
+
+describe("Phase 2 local/remote & primary/secondary action gating", () => {
+  it("disables all mutating failover group actions on remote rows", () => {
+    expect(failoverGroupActions({ isLocal: false, isPrimary: true })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: false,
+      canDrop: false,
+    });
+    expect(failoverGroupActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: false,
+      canDrop: false,
+    });
+  });
+
+  it("gates local failover group actions strictly by primary vs secondary role", () => {
+    expect(failoverGroupActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditPrimary: true,
+      canRefresh: false,
+      canSuspendResume: false,
+      canPromote: false,
+      canRename: true,
+      canDrop: true,
+    });
+    expect(failoverGroupActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: true,
+      canSuspendResume: true,
+      canPromote: true,
+      canRename: true,
+      canDrop: true,
+    });
+  });
+
+  it("disables mutating replication group actions on remote rows and gates by role locally", () => {
+    expect(replicationGroupActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: false,
+      canSuspendResume: false,
+      canRename: false,
+      canDrop: false,
+    });
+    expect(replicationGroupActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditPrimary: true,
+      canRefresh: false,
+      canSuspendResume: false,
+      canRename: true,
+      canDrop: true,
+    });
+    expect(replicationGroupActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditPrimary: false,
+      canRefresh: true,
+      canSuspendResume: true,
+      canRename: true,
+      canDrop: true,
+    });
+  });
+
+  it("disables mutating connection actions on remote rows and gates by role locally", () => {
+    expect(connectionActions({ isLocal: false, isPrimary: true })).toEqual({
+      canEditFailover: false,
+      canPromote: false,
+      canEditComment: false,
+      canDrop: false,
+    });
+    expect(connectionActions({ isLocal: false, isPrimary: false })).toEqual({
+      canEditFailover: false,
+      canPromote: false,
+      canEditComment: false,
+      canDrop: false,
+    });
+    expect(connectionActions({ isLocal: true, isPrimary: true })).toEqual({
+      canEditFailover: true,
+      canPromote: false,
+      canEditComment: true,
+      canDrop: true,
+    });
+    expect(connectionActions({ isLocal: true, isPrimary: false })).toEqual({
+      canEditFailover: false,
+      canPromote: true,
+      canEditComment: true,
+      canDrop: true,
+    });
+  });
+
+  it("sorts topology rows by name with the local account row first", () => {
+    const sorted = sortTopologyRows([
+      { name: "FG_B", isLocal: false, accountName: "AAA" },
+      { name: "FG_A", isLocal: false, accountName: "AAA" },
+      { name: "FG_A", isLocal: true, accountName: "ZZZ" },
+      { name: "FG_A", isLocal: false, accountName: "MMM" },
+    ]);
+    expect(sorted.map((r) => `${r.name}:${r.accountName}:${r.isLocal}`)).toEqual([
+      "FG_A:ZZZ:true",
+      "FG_A:AAA:false",
+      "FG_A:MMM:false",
+      "FG_B:AAA:false",
+    ]);
+  });
+
+  it("surfaces object pre-load warnings only for included object types", () => {
+    expect(
+      objectsPreloadWarnings(["DATABASES"], {
+        databasesError: "access denied",
+        sharesError: "group has no shares",
+      }),
+    ).toEqual(["Could not pre-load ALLOWED_DATABASES: access denied"]);
+
+    expect(
+      objectsPreloadWarnings(["ROLES"], {
+        databasesError: "ignored",
+        sharesError: "ignored",
+      }),
+    ).toEqual([]);
+
+    expect(
+      objectsPreloadWarnings(["DATABASES", "SHARES"], {
+        databasesError: "err1",
+        sharesError: "err2",
+      }),
+    ).toEqual([
+      "Could not pre-load ALLOWED_DATABASES: err1",
+      "Could not pre-load ALLOWED_SHARES: err2",
+    ]);
   });
 });

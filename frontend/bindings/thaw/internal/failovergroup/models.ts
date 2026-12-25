@@ -68,6 +68,12 @@ export interface FailoverGroupRow {
     "isListingAutoFulfillmentGroup": boolean;
     "errorIntegration": string;
     "isOptimizedRefreshEnabled": boolean;
+
+    /**
+     * "TRUE", "FALSE", or "" when unset/absent
+     */
+    "optimizedRefresh": string;
+    "isLocal": boolean;
 }
 
 /**
@@ -77,4 +83,6 @@ export interface FailoverGroupRow {
 export interface ObjectsResult {
     "databases": string[] | null;
     "shares": string[] | null;
+    "databasesError"?: string;
+    "sharesError"?: string;
 }

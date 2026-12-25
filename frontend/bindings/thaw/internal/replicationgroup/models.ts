@@ -45,6 +45,8 @@ export interface CreateParams {
 export interface ObjectsResult {
     "databases": string[] | null;
     "shares": string[] | null;
+    "databasesError"?: string;
+    "sharesError"?: string;
 }
 
 /**
@@ -71,4 +73,5 @@ export interface ReplicationGroupRow {
     "owner": string;
     "isListingAutoFulfillmentGroup": boolean;
     "errorIntegration": string;
+    "isLocal": boolean;
 }

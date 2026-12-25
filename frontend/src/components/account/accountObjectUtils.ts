@@ -308,3 +308,101 @@ export function maskManagedAccountPreviewParams(
     adminPassword: p.adminPassword ? "********" : "",
   };
 }
+
+// ── Phase 2: Local-vs-Remote & Primary-vs-Secondary Action Gating ─────────────
+
+export interface FailoverGroupActionFlags {
+  canEditPrimary: boolean;
+  canRefresh: boolean;
+  canSuspendResume: boolean;
+  canPromote: boolean;
+  canRename: boolean;
+  canDrop: boolean;
+}
+
+export function failoverGroupActions(
+  r: Pick<failovergroup.FailoverGroupRow, "isLocal" | "isPrimary">,
+): FailoverGroupActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditPrimary: local && r.isPrimary,
+    canRefresh: local && !r.isPrimary,
+    canSuspendResume: local && !r.isPrimary,
+    canPromote: local && !r.isPrimary,
+    canRename: local,
+    canDrop: local,
+  };
+}
+
+export interface ReplicationGroupActionFlags {
+  canEditPrimary: boolean;
+  canRefresh: boolean;
+  canSuspendResume: boolean;
+  canRename: boolean;
+  canDrop: boolean;
+}
+
+export function replicationGroupActions(
+  r: Pick<replicationgroup.ReplicationGroupRow, "isLocal" | "isPrimary">,
+): ReplicationGroupActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditPrimary: local && r.isPrimary,
+    canRefresh: local && !r.isPrimary,
+    canSuspendResume: local && !r.isPrimary,
+    canRename: local,
+    canDrop: local,
+  };
+}
+
+export interface ConnectionActionFlags {
+  canEditFailover: boolean;
+  canPromote: boolean;
+  canEditComment: boolean;
+  canDrop: boolean;
+}
+
+export function connectionActions(
+  r: Pick<sfconnection.ConnectionRow, "isLocal" | "isPrimary">,
+): ConnectionActionFlags {
+  const local = Boolean(r.isLocal);
+  return {
+    canEditFailover: local && r.isPrimary,
+    canPromote: local && !r.isPrimary,
+    canEditComment: local,
+    canDrop: local,
+  };
+}
+
+/**
+ * Sorts org-wide topology rows (failover groups, replication groups,
+ * connections) grouped by object name, with the local account's row first.
+ */
+export function sortTopologyRows<T extends { name: string; isLocal: boolean; accountName: string }>(
+  rows: T[],
+): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      Number(b.isLocal) - Number(a.isLocal) ||
+      a.accountName.localeCompare(b.accountName),
+  );
+}
+
+/**
+ * Collects human-readable pre-load warnings when SHOW DATABASES/SHARES IN
+ * FAILOVER/REPLICATION GROUP fails for an object type included in the group.
+ */
+export function objectsPreloadWarnings(
+  objectTypes: string[],
+  res: { databasesError?: string; sharesError?: string },
+): string[] {
+  const warnings: string[] = [];
+  if (objectTypes.includes("DATABASES") && res.databasesError) {
+    warnings.push(`Could not pre-load ALLOWED_DATABASES: ${res.databasesError}`);
+  }
+  if (objectTypes.includes("SHARES") && res.sharesError) {
+    warnings.push(`Could not pre-load ALLOWED_SHARES: ${res.sharesError}`);
+  }
+  return warnings;
+}

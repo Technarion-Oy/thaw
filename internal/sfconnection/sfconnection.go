@@ -24,6 +24,7 @@ type ConnectionRow struct {
 	OrganizationName          string   `json:"organizationName"`
 	AccountLocator            string   `json:"accountLocator"`
 	Comment                   string   `json:"comment"`
+	IsLocal                   bool     `json:"isLocal"`
 }
 
 // CreateParams holds parameters for CREATE CONNECTION (primary or replica).
@@ -218,15 +219,29 @@ func ParseShowResult(res *snowflake.QueryResult) []ConnectionRow {
 	return out
 }
 
+// MarkLocalRows sets IsLocal on each row by matching against the connected
+// account's identity. Fails closed (IsLocal = false) when id is empty.
+func MarkLocalRows(rows []ConnectionRow, id snowflake.AccountIdentity) []ConnectionRow {
+	for i := range rows {
+		rows[i].IsLocal = id.MatchesRow(rows[i].OrganizationName, rows[i].AccountName, rows[i].AccountLocator)
+	}
+	return rows
+}
+
 // ── Live execution helpers ────────────────────────────────────────────────────
 
-// List runs SHOW CONNECTIONS and returns structured rows.
+// List runs SHOW CONNECTIONS and marks rows belonging to the connected account
+// via CurrentAccountIdentity (failing closed if identity lookup fails).
 func List(ctx context.Context, client *snowflake.Client) ([]ConnectionRow, error) {
 	res, err := client.Execute(ctx, "SHOW CONNECTIONS")
 	if err != nil {
 		return nil, err
 	}
-	return ParseShowResult(res), nil
+	rows := ParseShowResult(res)
+	if id, idErr := client.CurrentAccountIdentity(ctx); idErr == nil {
+		rows = MarkLocalRows(rows, id)
+	}
+	return rows, nil
 }
 
 // Create builds and executes CREATE CONNECTION.

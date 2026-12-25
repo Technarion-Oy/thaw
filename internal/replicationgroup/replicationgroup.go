@@ -33,13 +33,16 @@ type ReplicationGroupRow struct {
 	Owner                         string   `json:"owner"`
 	IsListingAutoFulfillmentGroup bool     `json:"isListingAutoFulfillmentGroup"`
 	ErrorIntegration              string   `json:"errorIntegration"`
+	IsLocal                       bool     `json:"isLocal"`
 }
 
 // ObjectsResult holds the databases and shares currently assigned to a
 // replication group, loaded via SHOW DATABASES/SHARES IN REPLICATION GROUP <name>.
 type ObjectsResult struct {
-	Databases []string `json:"databases"`
-	Shares    []string `json:"shares"`
+	Databases      []string `json:"databases"`
+	Shares         []string `json:"shares"`
+	DatabasesError string   `json:"databasesError,omitempty"`
+	SharesError    string   `json:"sharesError,omitempty"`
 }
 
 // CreateParams holds parameters for CREATE REPLICATION GROUP (primary or replica).
@@ -123,6 +126,9 @@ func renderAccountList(accounts []string) ([]string, error) {
 	return out, nil
 }
 
+// renderIdentItem quotes a canonical Snowflake identifier for SQL interpolation
+// so lowercase/mixed-case stored names (e.g. `sales_db`) are preserved instead
+// of folding to uppercase. Already-quoted single-part names are unwrapped first.
 func renderIdentItem(what, raw string, allowAll bool) (string, error) {
 	t := strings.TrimSpace(raw)
 	if t == "" {
@@ -132,9 +138,13 @@ func renderIdentItem(what, raw string, allowAll bool) (string, error) {
 		return "ALL", nil
 	}
 	if strings.HasPrefix(t, `"`) {
-		return snowflake.RenderQualifiedName(what, t, 1)
+		parts, err := snowflake.SplitQualifiedName(t, 1)
+		if err != nil || len(parts) != 1 {
+			return "", fmt.Errorf("invalid %s %q", what, raw)
+		}
+		return snowflake.QuoteIdent(parts[0].Text), nil
 	}
-	return snowflake.QuoteOrBare(t, false), nil
+	return snowflake.QuoteIdent(t), nil
 }
 
 func renderIdentList(what string, items []string, allowAll bool) ([]string, error) {
@@ -539,6 +549,15 @@ func ParseShowResult(res *snowflake.QueryResult) []ReplicationGroupRow {
 	return out
 }
 
+// MarkLocalRows sets IsLocal on each row by matching against the connected
+// account's identity. Fails closed (IsLocal = false) when id is empty.
+func MarkLocalRows(rows []ReplicationGroupRow, id snowflake.AccountIdentity) []ReplicationGroupRow {
+	for i := range rows {
+		rows[i].IsLocal = id.MatchesRow(rows[i].OrganizationName, rows[i].AccountName, rows[i].AccountLocator)
+	}
+	return rows
+}
+
 // ParseNameListResult extracts non-empty "name" column values from
 // SHOW DATABASES/SHARES IN REPLICATION GROUP output.
 func ParseNameListResult(res *snowflake.QueryResult) []string {
@@ -560,17 +579,22 @@ func ParseNameListResult(res *snowflake.QueryResult) []string {
 
 // ── Live execution helpers ────────────────────────────────────────────────────
 
-// List runs SHOW REPLICATION GROUPS and returns structured REPLICATION-type rows.
+// List runs SHOW REPLICATION GROUPS, filters to REPLICATION-type rows, and
+// marks rows belonging to the connected account via CurrentAccountIdentity.
 func List(ctx context.Context, client *snowflake.Client) ([]ReplicationGroupRow, error) {
 	res, err := client.Execute(ctx, "SHOW REPLICATION GROUPS")
 	if err != nil {
 		return nil, err
 	}
-	return ParseShowResult(res), nil
+	rows := ParseShowResult(res)
+	if id, idErr := client.CurrentAccountIdentity(ctx); idErr == nil {
+		rows = MarkLocalRows(rows, id)
+	}
+	return rows, nil
 }
 
 // ListObjects queries SHOW DATABASES IN REPLICATION GROUP and SHOW SHARES IN
-// REPLICATION GROUP (best-effort per kind).
+// REPLICATION GROUP, recording per-kind errors so the UI can warn on failure.
 func ListObjects(ctx context.Context, client *snowflake.Client, name string) (ObjectsResult, error) {
 	out := ObjectsResult{
 		Databases: []string{},
@@ -584,11 +608,15 @@ func ListObjects(ctx context.Context, client *snowflake.Client, name string) (Ob
 	if err != nil {
 		return out, err
 	}
-	if res, err := client.Execute(ctx, dbSQL); err == nil {
+	if res, dbErr := client.Execute(ctx, dbSQL); dbErr == nil {
 		out.Databases = ParseNameListResult(res)
+	} else {
+		out.DatabasesError = dbErr.Error()
 	}
-	if res, err := client.Execute(ctx, shSQL); err == nil {
+	if res, shErr := client.Execute(ctx, shSQL); shErr == nil {
 		out.Shares = ParseNameListResult(res)
+	} else {
+		out.SharesError = shErr.Error()
 	}
 	return out, nil
 }

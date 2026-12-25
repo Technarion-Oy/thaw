@@ -22,7 +22,13 @@ import {
 import type * as sfconnection from "../../../bindings/thaw/internal/sfconnection/models";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { friendlyError } from "../common/PropertyRows";
-import { connectionRowKey, formatConnectionSubtitle } from "./accountObjectUtils";
+import AccountCtxMenuItem from "./AccountCtxMenuItem";
+import {
+  connectionActions,
+  connectionRowKey,
+  formatConnectionSubtitle,
+  sortTopologyRows,
+} from "./accountObjectUtils";
 import CreateConnectionModal from "./CreateConnectionModal";
 import ConnectionPropertiesModal from "./ConnectionPropertiesModal";
 
@@ -64,7 +70,7 @@ export default function ConnectionsPanel() {
     setError(null);
     try {
       const data = await ListSnowflakeConnections();
-      setRows((data ?? []).sort((a, b) => a.name.localeCompare(b.name) || a.accountName.localeCompare(b.accountName)));
+      setRows(sortTopologyRows(data ?? []));
       setLoaded(true);
     } catch (e) {
       setError(friendlyError(e));
@@ -100,7 +106,6 @@ export default function ConnectionsPanel() {
           await load();
         } catch (e) {
           message.error(friendlyError(e));
-          throw e;
         }
       },
     });
@@ -110,7 +115,7 @@ export default function ConnectionsPanel() {
     setCtxMenu(null);
     modal.confirm({
       title: `Drop connection "${name}"?`,
-      content: "This action cannot be undone.",
+      content: "This drops the connection in the current account and cannot be undone.",
       okText: "Drop",
       okButtonProps: { danger: true },
       onOk: async () => {
@@ -120,21 +125,12 @@ export default function ConnectionsPanel() {
           await load();
         } catch (e) {
           message.error(friendlyError(e));
-          throw e;
         }
       },
     });
   };
 
-  const itemStyle: React.CSSProperties = {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "6px 14px",
-    fontSize: 13,
-    cursor: "pointer",
-    color: "var(--text)",
-  };
+  const ctxActions = ctxMenu?.row ? connectionActions(ctxMenu.row) : null;
 
   return (
     <div style={{ borderTop: "1px solid var(--border)", padding: "4px 4px" }}>
@@ -199,7 +195,7 @@ export default function ConnectionsPanel() {
                 borderRadius: 4,
                 cursor: "pointer",
                 fontSize: 12,
-                color: "var(--text)",
+                color: r.isLocal ? "var(--text)" : "var(--text-muted)",
               }}
               onClick={() => setPropsRow(r)}
               onContextMenu={(e) => {
@@ -208,13 +204,18 @@ export default function ConnectionsPanel() {
               }}
               onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
               onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              title={r.connectionUrl ? `${r.name} — ${r.connectionUrl}` : r.name}
+              title={`${r.name} (${r.accountName || "unknown account"}${r.isLocal ? " — local" : " — remote, read-only"})${r.connectionUrl ? ` — ${r.connectionUrl}` : ""}`}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <GlobalOutlined style={{ color: "var(--text-muted)", fontSize: 11, flexShrink: 0 }} />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
                   {r.name}
                 </span>
+                {!r.isLocal && (
+                  <Tag style={{ margin: 0, fontSize: 9, lineHeight: "14px", padding: "0 4px" }}>
+                    REMOTE
+                  </Tag>
+                )}
                 <Tag
                   color={r.isPrimary ? "blue" : "default"}
                   style={{ margin: 0, fontSize: 9, lineHeight: "14px", padding: "0 4px" }}
@@ -222,7 +223,7 @@ export default function ConnectionsPanel() {
                   {r.isPrimary ? "PRI" : "SEC"}
                 </Tag>
               </div>
-              <div style={{ fontSize: 10, color: "var(--text-muted)", paddingLeft: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div style={{ fontSize: 10, color: "var(--text-muted)", paddingLeft: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {formatConnectionSubtitle(r)}
               </div>
             </div>
@@ -249,57 +250,41 @@ export default function ConnectionsPanel() {
           onMouseLeave={() => setCtxMenu(null)}
         >
           {ctxMenu.kind === "header" ? (
-            <div
-              style={itemStyle}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            <AccountCtxMenuItem
+              icon={<PlusOutlined style={{ fontSize: 12 }} />}
+              label="Create Connection…"
               onClick={() => { setCtxMenu(null); setCreateOpen(true); }}
-            >
-              <PlusOutlined style={{ fontSize: 12 }} />
-              Create Connection…
-            </div>
-          ) : ctxMenu.row && (
+            />
+          ) : ctxMenu.row && ctxActions && (
             <>
-              <div
-                style={itemStyle}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              <AccountCtxMenuItem
+                icon={<FileOutlined style={{ fontSize: 12 }} />}
+                label={ctxMenu.row.isLocal ? "Properties…" : "View Details…"}
                 onClick={() => { const r = ctxMenu.row; setCtxMenu(null); if (r) setPropsRow(r); }}
-              >
-                <FileOutlined style={{ fontSize: 12 }} />
-                Properties…
-              </div>
+              />
               {ctxMenu.row.connectionUrl && (
-                <div
-                  style={itemStyle}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                <AccountCtxMenuItem
+                  icon={<CopyOutlined style={{ fontSize: 12 }} />}
+                  label="Copy Connection URL"
                   onClick={() => handleCopyUrl(ctxMenu.row!.connectionUrl)}
-                >
-                  <CopyOutlined style={{ fontSize: 12 }} />
-                  Copy Connection URL
-                </div>
+                />
               )}
-              {!ctxMenu.row.isPrimary && (
-                <div
-                  style={{ ...itemStyle, color: "#f85149" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              {ctxActions.canPromote && (
+                <AccountCtxMenuItem
+                  icon={<SwapOutlined style={{ fontSize: 12 }} />}
+                  label="Promote to Primary…"
+                  danger
                   onClick={() => handlePromote(ctxMenu.row!.name)}
-                >
-                  <SwapOutlined style={{ fontSize: 12 }} />
-                  Promote to Primary…
-                </div>
+                />
               )}
-              <div
-                style={{ ...itemStyle, color: "#f85149" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                onClick={() => handleDrop(ctxMenu.row!.name)}
-              >
-                <DeleteOutlined style={{ fontSize: 12 }} />
-                Drop
-              </div>
+              {ctxActions.canDrop && (
+                <AccountCtxMenuItem
+                  icon={<DeleteOutlined style={{ fontSize: 12 }} />}
+                  label="Drop"
+                  danger
+                  onClick={() => handleDrop(ctxMenu.row!.name)}
+                />
+              )}
             </>
           )}
         </div>

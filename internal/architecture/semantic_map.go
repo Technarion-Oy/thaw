@@ -168,6 +168,7 @@ func GetCodebaseSemanticMap() string {
         "internal/warehouse/"
       ],
       "frontend_paths": [
+        "frontend/src/components/account/AccountCtxMenuItem.tsx",
         "frontend/src/components/account/AccountPanel.tsx",
         "frontend/src/components/account/ConnectionPropertiesModal.tsx",
         "frontend/src/components/account/ConnectionsPanel.tsx",

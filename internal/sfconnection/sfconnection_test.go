@@ -117,4 +117,15 @@ func TestParseShowResult(t *testing.T) {
 	if len(r.FailoverAllowedToAccounts) != 2 || r.FailoverAllowedToAccounts[1] != "MYORG.DR_EU" {
 		t.Errorf("unexpected failover accounts: %+v", r.FailoverAllowedToAccounts)
 	}
+
+	marked := MarkLocalRows(
+		[]ConnectionRow{
+			{Name: "GLOBAL_CONN", OrganizationName: "MYORG", AccountName: "PROD", AccountLocator: "AB12345"},
+			{Name: "GLOBAL_CONN", OrganizationName: "MYORG", AccountName: "DR", AccountLocator: "CD67890"},
+		},
+		snowflake.AccountIdentity{OrganizationName: "MYORG", AccountName: "DR", AccountLocator: "CD67890"},
+	)
+	if marked[0].IsLocal || !marked[1].IsLocal {
+		t.Fatalf("unexpected local flags: %+v", marked)
+	}
 }
