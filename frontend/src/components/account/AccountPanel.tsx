@@ -19,6 +19,9 @@ import {
   DisconnectOutlined,
   PlusOutlined,
   DeleteOutlined,
+  SafetyCertificateOutlined,
+  SafetyOutlined,
+  ApartmentOutlined,
 } from "@ant-design/icons";
 import type { DataNode } from "antd/es/tree";
 import type { Key } from "react";
@@ -41,7 +44,10 @@ import UserManagementPanel from "./UserManagementPanel";
 import WarehousePropertiesModal from "./WarehousePropertiesModal";
 import CreateWarehouseModal from "./CreateWarehouseModal";
 import CreateRoleModal from "./CreateRoleModal";
-import RolePropertiesModal from "./RolePropertiesModal";
+import RolePropertiesModal, { type RoleModalTab } from "./RolePropertiesModal";
+import GrantRoleModal from "./GrantRoleModal";
+import ObjectGrantsModal from "./ObjectGrantsModal";
+import type * as grants from "../../../bindings/thaw/internal/grants/models";
 // Lazy — pulls in recharts (+ its d3 deps) only when the metering chart opens.
 const WarehouseMeteringModal = lazy(() => import("./WarehouseMeteringModal"));
 import BackupPoliciesPanel from "../backup/BackupPoliciesPanel";
@@ -121,7 +127,9 @@ export default function AccountPanel() {
   const [exporting,  setExporting]  = useState(false);
   const [ddlModal,   setDdlModal]   = useState<DdlModal | null>(null);
   const [ctxMenu,    setCtxMenu]    = useState<AccountCtxMenu | null>(null);
-  const [rolePropsName, setRolePropsName] = useState<string | null>(null);
+  const [roleProps, setRoleProps] = useState<{ name: string; tab: RoleModalTab } | null>(null);
+  const [grantRoleTarget, setGrantRoleTarget] = useState<string | null>(null);
+  const [objectGrantsTarget, setObjectGrantsTarget] = useState<grants.ObjectTarget | null>(null);
   const [whPropsName,  setWhPropsName]  = useState<string | null>(null);
   const [createWhOpen, setCreateWhOpen] = useState(false);
   const [createRoleOpen, setCreateRoleOpen] = useState(false);
@@ -197,7 +205,7 @@ export default function AccountPanel() {
       setWhPropsName(name);
       return;
     }
-    setRolePropsName(name);
+    setRoleProps({ name, tab: "overview" });
   };
 
   const handleDropObject = (kind: "role" | "warehouse", name: string) => {
@@ -333,6 +341,25 @@ export default function AccountPanel() {
               Administration
             </Text>
           </div>
+          {featureFlags.userRoleManagement && (
+            <Button
+              size="small"
+              type="text"
+              icon={<SafetyCertificateOutlined style={{ fontSize: 11 }} />}
+              title="Account Grants & Privileges"
+              onClick={() =>
+                setObjectGrantsTarget({
+                  objectType: "ACCOUNT",
+                  database: "",
+                  schema: "",
+                  name: "",
+                  args: "",
+                  rawName: "",
+                })
+              }
+              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
+            />
+          )}
           {featureFlags.queryActivityHistory && (
             <Button
               size="small"
@@ -471,6 +498,58 @@ export default function AccountPanel() {
                 <FileOutlined style={{ fontSize: 12 }} />
                 Properties
               </div>
+              {ctxMenu.kind === "role" && (
+                <>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    onClick={() => {
+                      const roleName = ctxMenu.name;
+                      setCtxMenu(null);
+                      setRoleProps({ name: roleName, tab: "hierarchy" });
+                    }}
+                  >
+                    <ApartmentOutlined style={{ fontSize: 12 }} />
+                    Grants &amp; Hierarchy…
+                  </div>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    onClick={() => {
+                      const roleName = ctxMenu.name;
+                      setCtxMenu(null);
+                      setGrantRoleTarget(roleName);
+                    }}
+                  >
+                    <SafetyOutlined style={{ fontSize: 12 }} />
+                    Grant Role…
+                  </div>
+                </>
+              )}
+              {ctxMenu.kind === "warehouse" && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  onClick={() => {
+                    const whName = ctxMenu.name;
+                    setCtxMenu(null);
+                    setObjectGrantsTarget({
+                      objectType: "WAREHOUSE",
+                      database: "",
+                      schema: "",
+                      name: whName,
+                      args: "",
+                      rawName: "",
+                    });
+                  }}
+                >
+                  <SafetyCertificateOutlined style={{ fontSize: 12 }} />
+                  Grants &amp; Privileges…
+                </div>
+              )}
               <div
                 style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 14px", fontSize: 13, cursor: "pointer", color: "var(--text)" }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
@@ -543,15 +622,34 @@ export default function AccountPanel() {
         />
       )}
 
-      {/* Role properties modal (editable) */}
-      {rolePropsName && (
+      {/* Role properties modal (editable + hierarchy & privileges) */}
+      {roleProps && (
         <RolePropertiesModal
-          name={rolePropsName}
-          onClose={() => setRolePropsName(null)}
+          name={roleProps.name}
+          initialTab={roleProps.tab}
+          onClose={() => setRoleProps(null)}
           onRename={(newName) => {
-            setRoles((prev) => prev.map((r) => (r === rolePropsName ? newName : r)));
-            setRolePropsName(newName);
+            setRoles((prev) => prev.map((r) => (r === roleProps.name ? newName : r)));
+            setRoleProps((prev) => (prev ? { ...prev, name: newName } : null));
           }}
+        />
+      )}
+
+      {/* Quick Grant Role modal from role context menu */}
+      {grantRoleTarget && (
+        <GrantRoleModal
+          initialRole={grantRoleTarget}
+          lockRole
+          onClose={() => setGrantRoleTarget(null)}
+          onSuccess={refresh}
+        />
+      )}
+
+      {/* Account / Warehouse Grants & Privileges modal */}
+      {objectGrantsTarget && (
+        <ObjectGrantsModal
+          target={objectGrantsTarget}
+          onClose={() => setObjectGrantsTarget(null)}
         />
       )}
 

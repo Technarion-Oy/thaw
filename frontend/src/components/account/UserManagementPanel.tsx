@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { App as AntApp, Input, Spin, Button, Modal, Typography, message, Tag, Space } from "antd";
+import { Alert, App as AntApp, Input, Spin, Button, Modal, Typography, message, Tag, Space } from "antd";
 import {
   UserOutlined,
   UserAddOutlined,
@@ -14,6 +14,7 @@ import {
   KeyOutlined,
   EditOutlined,
   CloseCircleOutlined,
+  SafetyOutlined,
 } from "@ant-design/icons";
 import {
   ListUsers,
@@ -27,7 +28,8 @@ import { useSessionStore } from "../../store/sessionStore";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
 import UserPropertiesModal from "./UserPropertiesModal";
 import { friendlyError } from "../common/PropertyRows";
-import CreateUserModal from "./CreateUserModal";
+import CreateUserModal, { type CreatedUserInfo } from "./CreateUserModal";
+import GrantRoleModal from "./GrantRoleModal";
 
 const { Text } = Typography;
 
@@ -52,6 +54,8 @@ export default function UserManagementPanel() {
   const [renameUser,     setRenameUser]     = useState<snowflake.SnowflakeUser | null>(null);
   const [renameValue,    setRenameValue]    = useState("");
   const [renaming,       setRenaming]       = useState(false);
+  const [grantModal,     setGrantModal]     = useState<{ role?: string; user?: string; lockGrantee?: boolean } | null>(null);
+  const [pendingGrantHint, setPendingGrantHint] = useState<CreatedUserInfo | null>(null);
   const ctxRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -270,6 +274,36 @@ export default function UserManagementPanel() {
         </Space>
       </div>
 
+      {/* Post-create non-blocking hint to explicitly grant DEFAULT_ROLE */}
+      {pendingGrantHint && (
+        <div style={{ padding: "0 4px 6px" }}>
+          <Alert
+            type="info"
+            showIcon
+            closable
+            onClose={() => setPendingGrantHint(null)}
+            message={
+              <div style={{ fontSize: 11, lineHeight: 1.4 }}>
+                <code>{pendingGrantHint.defaultRole}</code> was set as default role for{" "}
+                <code>{pendingGrantHint.name}</code> (not granted).{" "}
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0, height: "auto", fontSize: 11 }}
+                  onClick={() => {
+                    const hint = pendingGrantHint;
+                    setPendingGrantHint(null);
+                    setGrantModal({ role: hint.defaultRole, user: hint.name, lockGrantee: true });
+                  }}
+                >
+                  Grant role now…
+                </Button>
+              </div>
+            }
+          />
+        </div>
+      )}
+
       {/* Search */}
       <div style={{ padding: "0 4px 6px" }}>
         <Input
@@ -355,6 +389,11 @@ export default function UserManagementPanel() {
             setCtxMenu(null);
             setEditUser(u);
           })}
+          {menuItem("Grant Role…", <SafetyOutlined style={{ fontSize: 12 }} />, () => {
+            const u = ctxMenu.user;
+            setCtxMenu(null);
+            setGrantModal({ user: u.name, lockGrantee: true });
+          })}
           {menuItem(
             ctxMenu.user.disabled ? "Enable" : "Disable",
             ctxMenu.user.disabled
@@ -407,7 +446,30 @@ export default function UserManagementPanel() {
       {showCreate && (
         <CreateUserModal
           onClose={() => setShowCreate(false)}
-          onSuccess={() => { setShowCreate(false); load(); }}
+          onSuccess={(created) => {
+            setShowCreate(false);
+            load();
+            if (created?.defaultRole) {
+              setPendingGrantHint(created);
+            }
+          }}
+          onOpenGrantRole={(defaultRole) => {
+            setShowCreate(false);
+            setGrantModal({ role: defaultRole, lockGrantee: false });
+          }}
+        />
+      )}
+
+      {/* Explicit Grant Role modal */}
+      {grantModal && (
+        <GrantRoleModal
+          initialRole={grantModal.role}
+          initialGranteeKind="USER"
+          lockGranteeKind={Boolean(grantModal.lockGrantee)}
+          initialGranteeName={grantModal.user}
+          lockGrantee={Boolean(grantModal.lockGrantee)}
+          onClose={() => setGrantModal(null)}
+          onSuccess={load}
         />
       )}
     </div>

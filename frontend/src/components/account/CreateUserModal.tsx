@@ -3,9 +3,9 @@
 import { useState, useEffect } from "react";
 import {
   Form, Input, Select, Checkbox, Space,
-  Divider, InputNumber, Button, message,
+  Divider, InputNumber, Button, Alert, message,
 } from "antd";
-import { UserAddOutlined, KeyOutlined } from "@ant-design/icons";
+import { UserAddOutlined, KeyOutlined, SafetyOutlined } from "@ant-design/icons";
 import { ListWarehouses, ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import { ExecuteQuery } from "../../../bindings/thaw/internal/app/queryservice";
 import ObjectNameCaseControl, { identToken } from "../shared/ObjectNameCaseControl";
@@ -13,6 +13,7 @@ import CreateModalShell from "../shared/CreateModalShell";
 import SqlPreview from "../shared/SqlPreview";
 import { useQuotedIdentifiers } from "../shared/createModalHooks";
 import KeyPairAuthModal from "./KeyPairAuthModal";
+import { resolvedIdentName } from "./accountObjectUtils";
 
 interface FormState {
   name: string;
@@ -76,12 +77,19 @@ function buildCreateSql(form: FormState): string {
   return `CREATE USER ${nameToken}\n${props.join("\n")};`;
 }
 
-interface Props {
-  onClose: () => void;
-  onSuccess: () => void;
+export interface CreatedUserInfo {
+  name: string;
+  defaultRole: string;
 }
 
-export default function CreateUserModal({ onClose, onSuccess }: Props) {
+interface Props {
+  onClose: () => void;
+  onSuccess: (created?: CreatedUserInfo) => void;
+  /** Optional shortcut to open the explicit Grant Role dialog (e.g. for an existing user). */
+  onOpenGrantRole?: (defaultRole: string) => void;
+}
+
+export default function CreateUserModal({ onClose, onSuccess, onOpenGrantRole }: Props) {
   const [form, setForm]             = useState<FormState>(DEFAULTS);
   const [warehouses, setWarehouses] = useState<string[]>([]);
   const [roles, setRoles]           = useState<string[]>([]);
@@ -103,8 +111,9 @@ export default function CreateUserModal({ onClose, onSuccess }: Props) {
     setSaving(true);
     try {
       await ExecuteQuery(buildCreateSql(form));
-      message.success(`Created user ${form.name.trim()}`);
-      onSuccess();
+      const resolvedName = resolvedIdentName(form.name.trim(), form.caseSensitive);
+      message.success(`Created user ${resolvedName}`);
+      onSuccess({ name: resolvedName, defaultRole: form.defaultRole.trim() });
     } catch (e) {
       message.error(String(e));
     } finally {
@@ -203,6 +212,37 @@ export default function CreateUserModal({ onClose, onSuccess }: Props) {
             />
           </Form.Item>
         </div>
+
+        {form.defaultRole.trim() !== "" && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 10 }}
+            message={
+              <span style={{ fontSize: 12 }}>
+                <code>DEFAULT_ROLE</code> sets the login preference only — <code>CREATE USER</code> does{" "}
+                <strong>not</strong> grant <code>{form.defaultRole}</code> to the user. After creating the user, grant it separately with{" "}
+                <code>GRANT ROLE</code>
+                {onOpenGrantRole && (
+                  <>
+                    {" "}
+                    (or{" "}
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<SafetyOutlined />}
+                      style={{ padding: 0, height: "auto", fontSize: 12 }}
+                      onClick={() => onOpenGrantRole(form.defaultRole.trim())}
+                    >
+                      open Grant Role…
+                    </Button>
+                    ).
+                  </>
+                )}
+              </span>
+            }
+          />
+        )}
 
         <Form.Item label="Default namespace" style={itemStyle}
           help={<span style={{ fontSize: 11 }}>DATABASE or DATABASE.SCHEMA</span>}
