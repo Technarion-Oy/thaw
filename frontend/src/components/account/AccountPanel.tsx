@@ -325,80 +325,94 @@ export default function AccountPanel() {
       ) : (
       <>
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", padding: "0 4px 0 8px", marginBottom: expanded ? 4 : 0, gap: 2 }}>
+        <div style={{ display: "flex", alignItems: "center", padding: "0 2px 0 4px", marginBottom: expanded ? 4 : 0, gap: 1, minWidth: 0 }}>
           <div
-            style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", flex: 1, padding: "2px 4px", borderRadius: 4 }}
+            title="Administration"
+            style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", flex: 1, minWidth: 0, overflow: "hidden", padding: "2px 4px", borderRadius: 4 }}
             onClick={() => { setExpanded((v) => !v); if (!expanded) loadIfNeeded(); }}
             onMouseEnter={(e) => (e.currentTarget.style.background = "var(--border)")}
             onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
           >
             {expanded
-              ? <CaretDownFilled style={{ fontSize: 9, color: "var(--text-muted)" }} />
-              : <CaretRightFilled style={{ fontSize: 9, color: "var(--text-muted)" }} />
+              ? <CaretDownFilled style={{ fontSize: 9, color: "var(--text-muted)", flexShrink: 0 }} />
+              : <CaretRightFilled style={{ fontSize: 9, color: "var(--text-muted)", flexShrink: 0 }} />
             }
-            <TeamOutlined style={{ color: "var(--text)", fontSize: 13 }} />
-            <Text style={{ fontSize: 11, color: "var(--text)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+            <TeamOutlined style={{ color: "var(--text)", fontSize: 13, flexShrink: 0 }} />
+            <Text
+              style={{
+                fontSize: 11,
+                color: "var(--text)",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                minWidth: 0,
+              }}
+            >
               Administration
             </Text>
           </div>
-          {featureFlags.userRoleManagement && (
-            <Button
-              size="small"
-              type="text"
-              icon={<SafetyCertificateOutlined style={{ fontSize: 11 }} />}
-              title="Account Grants & Privileges"
-              onClick={() =>
-                setObjectGrantsTarget({
-                  objectType: "ACCOUNT",
-                  database: "",
-                  schema: "",
-                  name: "",
-                  args: "",
-                  rawName: "",
-                })
-              }
-              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-            />
-          )}
-          {featureFlags.queryActivityHistory && (
-            <Button
-              size="small"
-              type="text"
-              icon={<HistoryOutlined style={{ fontSize: 11 }} />}
-              title="Query Activity"
-              onClick={() => useDeepLinkStore.getState().openQueryHistory()}
-              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-            />
-          )}
-          {featureFlags.warehouseCreditUsage && (
-            <Button
-              size="small"
-              type="text"
-              icon={<BarChartOutlined style={{ fontSize: 11 }} />}
-              title="Warehouse Credit Usage"
-              onClick={() => setMeteringOpen(true)}
-              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-            />
-          )}
-          {loaded && <>
-            <Button
-              size="small"
-              type="text"
-              icon={<ExportOutlined style={{ fontSize: 11 }} />}
-              loading={exporting}
-              title="Export account objects to files"
-              onClick={exportAll}
-              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-            />
-            <Button
-              size="small"
-              type="text"
-              icon={<ReloadOutlined style={{ fontSize: 11 }} />}
-              loading={loading}
-              onClick={(e) => { e.stopPropagation(); refresh(); }}
-              style={{ height: 20, padding: "0 4px", minWidth: 0 }}
-            />
-          </>}
+          <div style={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
+            {featureFlags.userRoleManagement && (
+              <Button
+                size="small"
+                type="text"
+                icon={<SafetyCertificateOutlined style={{ fontSize: 11 }} />}
+                title="Account Grants & Privileges"
+                onClick={() =>
+                  setObjectGrantsTarget({
+                    objectType: "ACCOUNT",
+                    database: "",
+                    schema: "",
+                    name: "",
+                    args: "",
+                    rawName: "",
+                  })
+                }
+                style={{ height: 20, width: 20, padding: 0, minWidth: 0 }}
+              />
+            )}
+            {featureFlags.queryActivityHistory && (
+              <Button
+                size="small"
+                type="text"
+                icon={<HistoryOutlined style={{ fontSize: 11 }} />}
+                title="Query Activity"
+                onClick={() => useDeepLinkStore.getState().openQueryHistory()}
+                style={{ height: 20, width: 20, padding: 0, minWidth: 0 }}
+              />
+            )}
+            {featureFlags.warehouseCreditUsage && (
+              <Button
+                size="small"
+                type="text"
+                icon={<BarChartOutlined style={{ fontSize: 11 }} />}
+                title="Warehouse Credit Usage"
+                onClick={() => setMeteringOpen(true)}
+                style={{ height: 20, width: 20, padding: 0, minWidth: 0 }}
+              />
+            )}
+            {loaded && <>
+              <Button
+                size="small"
+                type="text"
+                icon={<ExportOutlined style={{ fontSize: 11 }} />}
+                loading={exporting}
+                title="Export account objects to files"
+                onClick={exportAll}
+                style={{ height: 20, width: 20, padding: 0, minWidth: 0 }}
+              />
+              <Button
+                size="small"
+                type="text"
+                icon={<ReloadOutlined style={{ fontSize: 11 }} />}
+                loading={loading}
+                onClick={(e) => { e.stopPropagation(); refresh(); }}
+                style={{ height: 20, width: 20, padding: 0, minWidth: 0 }}
+              />
+            </>}
+          </div>
         </div>
 
         {/* Content */}
