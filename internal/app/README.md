@@ -59,13 +59,13 @@ Wails-bound services registered with the runtime:
   account DDL export (`ddl:progress`, `CancelExport`), cross-schema dependency
   analysis, pure SQL CREATE/ALTER/column DDL builders, and SQL string-formatting
   helpers.
-- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `failovergroup.go`, `replicationgroup.go`, `sfconnection.go`, `managedaccount.go`, `nativeapp.go`, `listing.go`, `postgresinstance.go`, `provisionedthroughput.go`, `accountpolicy.go`, `backup.go`) —
-  account-level administration: users, key-pair generation, roles, warehouses,
-  integrations, external volumes, resource monitors, network policies, failover
-  groups, replication groups, Client Redirect connections, managed reader
-  accounts, native applications & application packages, listings, Postgres
-  instances, provisioned throughput, account-level policy attachments, and
-  backup policies/sets.
+- `AccountService` (`users.go`, `warehouse.go`, `role.go`, `grants.go`, `integrations.go`, `externalvolume.go`, `resourcemonitor.go`, `networkpolicy.go`, `failovergroup.go`, `replicationgroup.go`, `sfconnection.go`, `managedaccount.go`, `nativeapp.go`, `listing.go`, `postgresinstance.go`, `provisionedthroughput.go`, `accountpolicy.go`, `backup.go`) —
+  account-level administration: users, key-pair generation, roles, access
+  management grants/privileges, warehouses, integrations, external volumes,
+  resource monitors, network policies, failover groups, replication groups,
+  Client Redirect connections, managed reader accounts, native applications &
+  application packages, listings, Postgres instances, provisioned throughput,
+  account-level policy attachments, and backup policies/sets.
 - `PolicyService` (`tag.go`, `maskingpolicy.go`, `rowaccesspolicy.go`,
   `aggregationpolicy.go`, `projectionpolicy.go`, `joinpolicy.go`, `privacypolicy.go`,
   `storagelifecyclepolicy.go`, `passwordpolicy.go`, `sessionpolicy.go`,
@@ -113,6 +113,7 @@ nil-check → delegate → return.
 | `objects.go` | `ListDatabases`, `ListUserDatabases` (databases minus shared/imported ones, for DDL/governance target pickers like SWAP WITH), `ListSchemas`, `ListUserSchemas` (schemas minus the read-only `INFORMATION_SCHEMA`, for object/DDL/governance target pickers), `ListObjects`, `ListBasicObjects`, `SearchAccountObjects` (account-wide object search for the sidebar search box — one `SHOW … IN ACCOUNT` per kind, optional LIKE pushdown), `ClearObjectCache`, `ClearObjectCacheForDatabase`, `DropDatabase`, `DropSchema`, `GetObjectDDL`, `GetObjectDependencies` (DDL-parsed depends-on tree), `GetObjectUsageDependencies` (ACCOUNT_USAGE.OBJECT_DEPENDENCIES edges in either direction — the unified Dependencies & References modal), and related object-management methods. |
 | `warehouse.go` | Warehouse IPC: `GetWarehouseDDL`, `BuildCreateWarehouseSQL`, `CreateWarehouse`, `DropWarehouse`, `AlterWarehouseProperty`/`Suspend`/`Resume`/`AbortAllQueries`/`Rename`, `AlterWarehouse` (free-form `ALTER WAREHOUSE <name> <clause>` — backs the object-level Tags section of the warehouse Properties modal; account-level, so the name is a bare double-quoted identifier), `GetWarehouseParameters`, `GetWarehouseMeteringHistory`. Delegates to `internal/warehouse`. |
 | `role.go` | Role lifecycle IPC: `BuildCreateRoleSQL`, `CreateRole`, `AlterRoleComment`, `RenameRole`, `AlterRole` (free-form `ALTER ROLE <name> <clause>` for `useObjectTags`), and `DropRole`. Delegates to `internal/role`. |
+| `grants.go` | Access management IPC on `AccountService`: `GetGrantObjectTypeSpecs`, pure preview builders (`BuildGrantRoleSQL`, `BuildRevokeRoleSQL`, `BuildGrantPrivilegeSQL`, `BuildRevokePrivilegeSQL`), grant readers (`ListGrantsToUser`, `ListGrantsOfRole`, `ListGrantsToRole`, `ListFutureGrantsToRole`, `ListGrantsOnObject`, `ListFutureGrantsInContainer`), and executors (`GrantRole`, `RevokeRole`, `GrantPrivilege`, `RevokePrivilege`). Delegates to `internal/grants`. |
 | `externalvolume.go` | External volume IPC: `ListExternalVolumesDetailed` (`SHOW EXTERNAL VOLUMES`), `DescribeExternalVolume` (`DESCRIBE EXTERNAL VOLUME`), `BuildCreateExternalVolumeSQL`, `CreateExternalVolume`, `AlterExternalVolumeProperty`, `AddExternalVolumeStorageLocation`, `RemoveExternalVolumeStorageLocation`, `VerifyExternalVolume` (`SYSTEM$VERIFY_EXTERNAL_VOLUME`), `DropExternalVolume`, and `UndropExternalVolume`. Delegates to `internal/externalvolume`. |
 | `resourcemonitor.go` | Resource monitor IPC: `ListResourceMonitors` (`SHOW RESOURCE MONITORS`), `BuildCreateResourceMonitorSQL`, `CreateResourceMonitor`, `AlterResourceMonitor`, and `DropResourceMonitor`. Delegates to `internal/resourcemonitor`. |
 | `networkpolicy.go` | Network policy IPC: `ListNetworkPolicies` (`SHOW NETWORK POLICIES`), `ListAccountNetworkRules` (`SHOW NETWORK RULES IN ACCOUNT`), `DescribeNetworkPolicy`, `BuildCreateNetworkPolicySQL`, `CreateNetworkPolicy`, `AlterNetworkPolicyList`, `AlterNetworkPolicyComment`, `RenameNetworkPolicy`, `AlterNetworkPolicy` (free-form `ALTER NETWORK POLICY <name> <clause>` for `useObjectTags`), and `DropNetworkPolicy`. Delegates to `internal/networkpolicy`. |

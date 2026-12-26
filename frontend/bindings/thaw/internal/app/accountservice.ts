@@ -26,6 +26,9 @@ import * as externalvolume$0 from "../externalvolume/models.js";
 import * as failovergroup$0 from "../failovergroup/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as grants$0 from "../grants/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as integrations$0 from "../integrations/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -511,6 +514,38 @@ export function BuildCreateWarehouseSQL(params: warehouse$0.CreateParams): $Canc
 }
 
 /**
+ * BuildGrantPrivilegeSQL builds a GRANT <privileges> ON ... statement for live
+ * SQL preview without executing it.
+ */
+export function BuildGrantPrivilegeSQL(params: grants$0.PrivilegeGrantParams): $CancellablePromise<string> {
+    return $Call.ByID(1503497642, params);
+}
+
+/**
+ * BuildGrantRoleSQL builds `GRANT ROLE "<role>" TO { USER | ROLE } "<grantee>"`
+ * for live SQL preview without executing it.
+ */
+export function BuildGrantRoleSQL(params: grants$0.RoleGrantParams): $CancellablePromise<string> {
+    return $Call.ByID(72497533, params);
+}
+
+/**
+ * BuildRevokePrivilegeSQL builds a REVOKE [GRANT OPTION FOR] <privileges> ON ...
+ * statement for live SQL preview without executing it.
+ */
+export function BuildRevokePrivilegeSQL(params: grants$0.PrivilegeGrantParams): $CancellablePromise<string> {
+    return $Call.ByID(3225568264, params);
+}
+
+/**
+ * BuildRevokeRoleSQL builds `REVOKE ROLE "<role>" FROM { USER | ROLE } "<grantee>"`
+ * for live SQL preview without executing it.
+ */
+export function BuildRevokeRoleSQL(params: grants$0.RoleGrantParams): $CancellablePromise<string> {
+    return $Call.ByID(2975357155, params);
+}
+
+/**
  * BuildSetAccountPolicySQL returns ALTER ACCOUNT SET ... POLICY SQL for live preview.
  */
 export function BuildSetAccountPolicySQL(params: accountpolicy$0.SetPolicyParams): $CancellablePromise<string> {
@@ -924,6 +959,15 @@ export function GenerateKeyPair(method: string, privateKeyPath: string, passphra
 }
 
 /**
+ * GetGrantObjectTypeSpecs returns the canonical catalog of Snowflake securable
+ * object types, their plural forms for future grants, and documented privileges.
+ * Connection-free.
+ */
+export function GetGrantObjectTypeSpecs(): $CancellablePromise<grants$0.ObjectTypeSpec[] | null> {
+    return $Call.ByID(1298154816);
+}
+
+/**
  * GetRoleDDL returns the DDL definition of a Snowflake role.
  */
 export function GetRoleDDL(name: string): $CancellablePromise<string> {
@@ -1000,6 +1044,20 @@ export function GetWarehouseMeteringHistory(wh: string, startDate: string, endDa
  */
 export function GetWarehouseParameters(name: string): $CancellablePromise<snowflake$0.PropertyPair[] | null> {
     return $Call.ByID(2652413486, name);
+}
+
+/**
+ * GrantPrivilege executes GRANT <privileges> ON ... TO <grantee> [WITH GRANT OPTION].
+ */
+export function GrantPrivilege(params: grants$0.PrivilegeGrantParams): $CancellablePromise<void> {
+    return $Call.ByID(3839969648, params);
+}
+
+/**
+ * GrantRole executes GRANT ROLE "<role>" TO { USER | ROLE } "<grantee>".
+ */
+export function GrantRole(params: grants$0.RoleGrantParams): $CancellablePromise<void> {
+    return $Call.ByID(2044843125, params);
 }
 
 /**
@@ -1105,6 +1163,51 @@ export function ListFailoverGroupObjects(name: string): $CancellablePromise<fail
  */
 export function ListFailoverGroups(): $CancellablePromise<failovergroup$0.FailoverGroupRow[] | null> {
     return $Call.ByID(1243921295);
+}
+
+/**
+ * ListFutureGrantsInContainer runs SHOW FUTURE GRANTS IN DATABASE|SCHEMA.
+ */
+export function ListFutureGrantsInContainer(scope: string, database: string, schema: string): $CancellablePromise<grants$0.PrivilegeGrant[] | null> {
+    return $Call.ByID(3224969669, scope, database, schema);
+}
+
+/**
+ * ListFutureGrantsToRole runs SHOW FUTURE GRANTS TO ROLE "<role>".
+ */
+export function ListFutureGrantsToRole(role: string): $CancellablePromise<grants$0.PrivilegeGrant[] | null> {
+    return $Call.ByID(1389731940, role);
+}
+
+/**
+ * ListGrantsOfRole runs SHOW GRANTS OF ROLE "<role>" and returns every user and
+ * parent role to whom the role has been granted.
+ */
+export function ListGrantsOfRole(role: string): $CancellablePromise<grants$0.RoleGrant[] | null> {
+    return $Call.ByID(3025606679, role);
+}
+
+/**
+ * ListGrantsOnObject runs SHOW GRANTS ON ACCOUNT or SHOW GRANTS ON <type> <name>.
+ */
+export function ListGrantsOnObject(target: grants$0.ObjectTarget): $CancellablePromise<grants$0.PrivilegeGrant[] | null> {
+    return $Call.ByID(3028311424, target);
+}
+
+/**
+ * ListGrantsToRole runs SHOW GRANTS TO ROLE "<role>" and returns all privileges
+ * and child roles granted to the role.
+ */
+export function ListGrantsToRole(role: string): $CancellablePromise<grants$0.PrivilegeGrant[] | null> {
+    return $Call.ByID(165928691, role);
+}
+
+/**
+ * ListGrantsToUser runs SHOW GRANTS TO USER "<user>" and returns the roles
+ * granted to the user.
+ */
+export function ListGrantsToUser(user: string): $CancellablePromise<grants$0.RoleGrant[] | null> {
+    return $Call.ByID(3004043124, user);
 }
 
 /**
@@ -1373,6 +1476,20 @@ export function ResumePostgresInstance(name: string): $CancellablePromise<void> 
  */
 export function ResumeReplicationGroup(name: string): $CancellablePromise<void> {
     return $Call.ByID(4082834099, name);
+}
+
+/**
+ * RevokePrivilege executes REVOKE [GRANT OPTION FOR] <privileges> ON ... FROM <grantee> [CASCADE|RESTRICT].
+ */
+export function RevokePrivilege(params: grants$0.PrivilegeGrantParams): $CancellablePromise<void> {
+    return $Call.ByID(1990806358, params);
+}
+
+/**
+ * RevokeRole executes REVOKE ROLE "<role>" FROM { USER | ROLE } "<grantee>".
+ */
+export function RevokeRole(params: grants$0.RoleGrantParams): $CancellablePromise<void> {
+    return $Call.ByID(3443841179, params);
 }
 
 /**

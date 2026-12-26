@@ -188,6 +188,8 @@ import AlertPropertiesModal from "../alert/AlertPropertiesModal";
 import CreateTagModal from "../tag/CreateTagModal";
 import TagPropertiesModal from "../tag/TagPropertiesModal";
 import TagReferencesModal from "../tag/TagReferencesModal";
+import ObjectGrantsModal from "../account/ObjectGrantsModal";
+import type * as grants from "../../../bindings/thaw/internal/grants/models";
 import CreateMaskingPolicyModal from "../maskingpolicy/CreateMaskingPolicyModal";
 import MaskingPolicyPropertiesModal from "../maskingpolicy/MaskingPolicyPropertiesModal";
 import CreatePasswordPolicyModal from "../passwordpolicy/CreatePasswordPolicyModal";
@@ -845,6 +847,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
     setSubmenuDirs([]);
   }, [ctxMenu]);
   const [ddlModal, setDdlModal]   = useState<ObjectDDL | null>(null);
+  const [grantsModal, setGrantsModal] = useState<grants.ObjectTarget | null>(null);
   const [callModal, setCallModal] = useState<{ db: string; schema: string; name: string; rawArgs: string } | null>(null);
   const [selectFunctionModal, setSelectFunctionModal] = useState<{ db: string; schema: string; name: string; rawArgs: string } | null>(null);
   const [executeNotebookModal, setExecuteNotebookModal] = useState<{ db: string; schema: string; name: string } | null>(null);
@@ -2743,6 +2746,32 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
     const db = ctxMenu.nodeKey.slice("db:".length);
     setCtxMenu(null);
     setTagRefsModal({ db, schema: "", name: db, kind: "DATABASE" });
+  };
+
+  const openObjectGrants = () => {
+    if (!ctxMenu) return;
+    const parts = ctxMenu.nodeKey.split(":");
+    const db = parts[1];
+    const schema = parts[2];
+    const name = parts.slice(4).join(":");
+    const kind = ctxMenu.objKind ?? "";
+    const args = ctxMenu.objArgs ?? "";
+    setCtxMenu(null);
+    setGrantsModal({ objectType: kind, database: db, schema, name, args, rawName: "" });
+  };
+
+  const openSchemaGrants = () => {
+    if (!ctxMenu) return;
+    const [, db, schema] = ctxMenu.nodeKey.split(":");
+    setCtxMenu(null);
+    setGrantsModal({ objectType: "SCHEMA", database: db, schema, name: "", args: "", rawName: "" });
+  };
+
+  const openDatabaseGrants = () => {
+    if (!ctxMenu) return;
+    const db = ctxMenu.nodeKey.slice("db:".length);
+    setCtxMenu(null);
+    setGrantsModal({ objectType: "DATABASE", database: db, schema: "", name: "", args: "", rawName: "" });
   };
 
   const openCreateMaskingPolicy = () => {
@@ -4956,6 +4985,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
             </>
           ))}
           {ctxMenu.nodeType === "db" && menuItem("Backup Sets…", <SaveOutlined style={{ fontSize: 12 }} />, openBackupSets, undefined, !featureFlags.backupPoliciesAndSets, "Backup Policies & Sets is disabled. Enable it under View → Enabled Features…")}
+          {ctxMenu.nodeType === "db" && menuItem("Grants & Privileges…", <SafetyCertificateOutlined style={{ fontSize: 12 }} />, openDatabaseGrants)}
           {ctxMenu.nodeType === "db" && menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openDatabaseTagReferences)}
           {ctxMenu.nodeType === "db" && menuItem("Properties", <FileOutlined style={{ fontSize: 12 }} />, viewProperties)}
           {ctxMenu.nodeType === "db" && menuItem("Copy Thaw Link", <LinkOutlined style={{ fontSize: 12 }} />, copyThawLink)}
@@ -5076,6 +5106,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Export Data…", <DownloadOutlined style={{ fontSize: 12 }} />, openSchemaExportModal, undefined, !featureFlags.exportTableData, "Table Data Export is disabled. Enable it under View → Enabled Features…")}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Import Data…", <UploadOutlined style={{ fontSize: 12 }} />, openSchemaImportModal, undefined, !featureFlags.tableDataImport, "Table Data Import is disabled. Enable it under View → Enabled Features…")}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Backup Sets…", <SaveOutlined style={{ fontSize: 12 }} />, openBackupSets, undefined, !featureFlags.backupPoliciesAndSets, "Backup Policies & Sets is disabled. Enable it under View → Enabled Features…")}
+          {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Grants & Privileges…", <SafetyCertificateOutlined style={{ fontSize: 12 }} />, openSchemaGrants)}
           {ctxMenu.nodeType === "schema" && !isInfoSchema(ctxMenu.nodeKey) && menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openSchemaTagReferences)}
           {ctxMenu.nodeType === "schema" && menuItem("Properties", <FileOutlined style={{ fontSize: 12 }} />, viewProperties)}
           {ctxMenu.nodeType === "schema" && menuItem("Copy Thaw Link", <LinkOutlined style={{ fontSize: 12 }} />, copyThawLink)}
@@ -5416,6 +5447,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
               {menuItemSub("Tools", <BuildOutlined style={{ fontSize: 12 }} />, "table-tools", (
                 <>
                   {menuItem("Backup Sets…", <SaveOutlined style={{ fontSize: 12 }} />, openBackupSets, undefined, !featureFlags.backupPoliciesAndSets, "Backup Policies & Sets is disabled. Enable it under View → Enabled Features…")}
+                  {menuItem("Grants & Privileges…", <SafetyCertificateOutlined style={{ fontSize: 12 }} />, openObjectGrants)}
                   {menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openTagReferences)}
                   {menuItem("Select for Comparison", <DiffOutlined style={{ fontSize: 12 }} />, selectObjForComparison)}
                   {pendingDiff !== null &&
@@ -5490,6 +5522,7 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
             menuItem("Execute Notebook…", <PlayCircleOutlined style={{ fontSize: 12 }} />, executeNotebook, undefined, !featureFlags.snowparkNotebooks, "Snowpark & Notebooks is disabled. Enable it under View → Enabled Features…")}
           {ctxMenu.nodeType === "obj" && ctxMenu.objKind === "NOTEBOOK" &&
             menuItem("Make Live", <CloudUploadOutlined style={{ fontSize: 12 }} />, makeNotebookLive, undefined, !featureFlags.snowparkNotebooks, "Snowpark & Notebooks is disabled. Enable it under View → Enabled Features…")}
+          {ctxMenu.nodeType === "obj" && ctxMenu.objKind !== "TABLE" && menuItem("Grants & Privileges…", <SafetyCertificateOutlined style={{ fontSize: 12 }} />, openObjectGrants)}
           {ctxMenu.nodeType === "obj" && ctxMenu.objKind !== "TABLE" && menuItem("Tag References…", <TagsOutlined style={{ fontSize: 12 }} />, openTagReferences)}
           {ctxMenu.nodeType === "obj" && ctxMenu.objKind !== "TABLE" && menuItem("Insert Full Name", <CodeOutlined style={{ fontSize: 12 }} />, insertFullName)}
           {ctxMenu.nodeType === "obj" && ctxMenu.objKind !== "TABLE" && kindSupportsDdl(ctxMenu.objKind) && menuItem("View Definition", null, viewDefinition)}
@@ -6118,6 +6151,13 @@ export default function Sidebar({ hideAccountPanel = false }: { hideAccountPanel
           args={tagRefsModal.args}
           column={tagRefsModal.column}
           onClose={() => setTagRefsModal(null)}
+        />
+      )}
+
+      {grantsModal && (
+        <ObjectGrantsModal
+          target={grantsModal}
+          onClose={() => setGrantsModal(null)}
         />
       )}
 

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Modal, Spin, Button, Input, Tag, Popconfirm, message,
 } from "antd";
 import {
   CopyOutlined, CheckOutlined, CloseOutlined,
   PauseCircleOutlined, PlayCircleOutlined, StopOutlined, FontSizeOutlined, SearchOutlined,
+  SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
 import { PickerRow } from "../shared/PropertyRows";
 import ObjectParametersModal from "../common/ObjectParametersModal";
+import ObjectGrantsModal from "./ObjectGrantsModal";
 import { ClipboardSetText } from "../../utils/wailsRuntime";
 import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
@@ -81,6 +83,15 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
   const [loadError,  setLoadError]  = useState<string | null>(null);
   const [search,     setSearch]     = useState("");
   const [showParams, setShowParams] = useState(false);
+  const [showGrants, setShowGrants] = useState(false);
+  const grantsTarget = useMemo(() => ({
+    objectType: "WAREHOUSE",
+    database: "",
+    schema: "",
+    name,
+    args: "",
+    rawName: "",
+  }), [name]);
 
   // Rename state
   const [renaming,     setRenaming]     = useState(false);
@@ -232,6 +243,7 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
       styles={{ body: { maxHeight: "75vh", overflowY: "auto" } }}
       footer={[
         <Button key="params" onClick={() => setShowParams(true)} style={{ float: "left" }}>Parameters…</Button>,
+        <Button key="grants" icon={<SafetyCertificateOutlined />} onClick={() => setShowGrants(true)} style={{ float: "left" }}>Grants…</Button>,
         <Button key="copy" icon={<CopyOutlined />} disabled={!rows} onClick={copyAll}>Copy</Button>,
         <Button key="close" onClick={onClose}>Close</Button>,
       ]}
@@ -487,6 +499,12 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
         nameParts={[name]}
         title={name}
         onClose={() => setShowParams(false)}
+      />
+    )}
+    {showGrants && (
+      <ObjectGrantsModal
+        target={grantsTarget}
+        onClose={() => setShowGrants(false)}
       />
     )}
     </>

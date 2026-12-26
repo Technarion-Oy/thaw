@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState, useEffect, useCallback } from "react";
-import { App as AntApp, Modal, Spin, Button, Input, Space, Typography, Alert, Checkbox, Select, Tag, message } from "antd";
-import { UserOutlined, CheckOutlined, SearchOutlined, KeyOutlined, DeleteOutlined, TagsOutlined, SafetyOutlined, ApiOutlined, PlusOutlined } from "@ant-design/icons";
+import { App as AntApp, Modal, Spin, Button, Input, Space, Typography, Alert, Checkbox, Select, Tag, Table, Empty, message } from "antd";
+import { UserOutlined, CheckOutlined, SearchOutlined, KeyOutlined, DeleteOutlined, TagsOutlined, SafetyOutlined, ApiOutlined, PlusOutlined, TeamOutlined } from "@ant-design/icons";
 import { GetObjectProperties } from "../../../bindings/thaw/internal/app/objectsservice";
 import {
   AlterUserProperty,
@@ -18,6 +18,7 @@ import {
   ListNetworkPolicies,
   GetUserTagReferences,
   GetUserPolicyReferences,
+  ListGrantsToUser,
 } from "../../../bindings/thaw/internal/app/accountservice";
 import {
   ParseSecondaryRoles,
@@ -28,11 +29,15 @@ import {
 } from "../../../bindings/thaw/internal/app/policyservice";
 import { ListWarehouses, ListRoles } from "../../../bindings/thaw/internal/app/connectionservice";
 import type * as snowflake from "../../../bindings/thaw/internal/snowflake/models";
+import type * as grants from "../../../bindings/thaw/internal/grants/models";
 import { EditRow, InfoRow, SECTION_HEAD, LABEL_TD, friendlyError } from "../common/PropertyRows";
 import SnowflakeErrorAlert from "../common/SnowflakeErrorAlert";
 import { isNoActiveWarehouseError } from "../common/errors";
 import TagsRow, { type EditableTag } from "../shared/TagsRow";
 import KeyPairAuthModal, { type KeySlot, SLOT_PROPERTY } from "./KeyPairAuthModal";
+import GrantRoleModal from "./GrantRoleModal";
+import RevokeGrantModal, { type RevokeRequest } from "./RevokeGrantModal";
+import { formatGrantTime, userHasGrantedRole } from "./grantUtils";
 import {
   type NameOption, type MfaMethod, type PolicyKind, type PolicyRef,
   PolicyKindLabel, nameOptionsFromShow, userTagsToEditable, parseMfaMethods, parsePolicyReferences,
@@ -500,8 +505,24 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
   const [tagNameOpts, setTagNameOpts]   = useState<NameOption[]>([]);
   const [userTags, setUserTags]         = useState<EditableTag[]>([]);
   const [policyRefs, setPolicyRefs]     = useState<PolicyRef[]>([]);
+  const [roleGrants, setRoleGrants]     = useState<grants.RoleGrant[] | null>(null);
+  const [roleGrantsErr, setRoleGrantsErr] = useState<string | null>(null);
+  const [grantRoleOpen, setGrantRoleOpen] = useState<{ initialRole?: string } | null>(null);
+  const [revokeReq, setRevokeReq]       = useState<RevokeRequest | null>(null);
 
   const [govWarehouseErr, setGovWarehouseErr] = useState<string | null>(null);
+
+  // Reload roles granted to this user via SHOW GRANTS TO USER.
+  const reloadRoleGrants = useCallback(async () => {
+    setRoleGrantsErr(null);
+    try {
+      const res = await ListGrantsToUser(name);
+      setRoleGrants(res ?? []);
+    } catch (e) {
+      setRoleGrants(null);
+      setRoleGrantsErr(String(e));
+    }
+  }, [name]);
 
   // Reload the tags currently applied to the user (removable chips). Best-effort:
   // account-level TAG_REFERENCES needs a current database, so this may return
@@ -550,6 +571,7 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
   }, [name]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { reloadRoleGrants(); }, [reloadRoleGrants]);
   useEffect(() => { reloadTags(); }, [reloadTags]);
   useEffect(() => { reloadPolicies(); }, [reloadPolicies]);
   // Populate the picker lists once per open — all best-effort.
@@ -589,9 +611,15 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
 
   const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: 12 };
 
-  // Search visibility for the side-by-side Access policies / Tags columns.
+  // Search visibility for the Roles and side-by-side Access policies / Tags sections.
+  const showRoles    = !search || "roles granted grant revoke".includes(search.toLowerCase()) ||
+    (roleGrants ?? []).some((g) => g.role.toLowerCase().includes(search.toLowerCase()));
   const showPolicies = !search || "access policies authentication password session".includes(search.toLowerCase());
   const showTags     = !search || "tags".includes(search.toLowerCase());
+  const currentDefaultRole = val("DEFAULT_ROLE");
+  const defaultRoleNotGranted = Boolean(
+    currentDefaultRole && roleGrants !== null && !roleGrantsErr && !userHasGrantedRole(roleGrants, currentDefaultRole),
+  );
 
   return (
     <Modal
@@ -672,6 +700,30 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
               loadOptions={roleOptions}
               onSave={save("defaultRole")}
             />
+            {defaultRoleNotGranted && (!search || "default role".includes(search.toLowerCase())) && (
+              <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                <td style={LABEL_TD} />
+                <td style={{ padding: "4px 0 8px" }}>
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message={
+                      <span style={{ fontSize: 11 }}>
+                        Default role <code>{currentDefaultRole}</code> is not granted to this user.{" "}
+                        <Button
+                          type="link"
+                          size="small"
+                          style={{ padding: 0, height: "auto", fontSize: 11 }}
+                          onClick={() => setGrantRoleOpen({ initialRole: currentDefaultRole })}
+                        >
+                          Grant {currentDefaultRole}…
+                        </Button>
+                      </span>
+                    }
+                  />
+                </td>
+              </tr>
+            )}
             <EditRow
               label="Default namespace" value={val("DEFAULT_NAMESPACE")} type="text" search={search}
               hint="DATABASE or DATABASE.SCHEMA — clear to unset"
@@ -688,6 +740,103 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
               onSave={save("networkPolicy")}
             />
           </tbody></table>
+
+          {showRoles && (
+            <>
+              <div style={{ ...SECTION_HEAD, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <Space size={6}>
+                  <TeamOutlined />
+                  <span>Roles ({roleGrants ? roleGrants.length : "…"})</span>
+                </Space>
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => setGrantRoleOpen({})}
+                >
+                  Grant Role…
+                </Button>
+              </div>
+              {roleGrantsErr ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 8 }}
+                  message="Could not list granted roles (SHOW GRANTS TO USER)"
+                  description={roleGrantsErr}
+                />
+              ) : roleGrants === null ? (
+                <div style={{ padding: "10px 0", textAlign: "center" }}><Spin size="small" /></div>
+              ) : roleGrants.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="No roles granted to this user"
+                  style={{ margin: "8px 0" }}
+                />
+              ) : (
+                <Table<grants.RoleGrant>
+                  size="small"
+                  rowKey={(r, i) => `${r.role}:${i}`}
+                  dataSource={
+                    search
+                      ? roleGrants.filter(
+                          (g) =>
+                            "roles granted grant revoke".includes(search.toLowerCase()) ||
+                            g.role.toLowerCase().includes(search.toLowerCase()),
+                        )
+                      : roleGrants
+                  }
+                  pagination={roleGrants.length > 8 ? { pageSize: 8, size: "small" } : false}
+                  style={{ marginBottom: 8 }}
+                  columns={[
+                    {
+                      title: "Role",
+                      dataIndex: "role",
+                      key: "role",
+                      render: (v: string) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{v}</span>,
+                    },
+                    {
+                      title: "Granted By",
+                      dataIndex: "grantedBy",
+                      key: "grantedBy",
+                      width: 150,
+                      render: (v: string) => <span style={{ fontFamily: "monospace", fontSize: 11, color: "var(--text-muted)" }}>{v}</span>,
+                    },
+                    {
+                      title: "Created",
+                      dataIndex: "createdOn",
+                      key: "createdOn",
+                      width: 130,
+                      render: (v: string) => <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{formatGrantTime(v)}</span>,
+                    },
+                    {
+                      title: "",
+                      key: "actions",
+                      width: 82,
+                      align: "right",
+                      render: (_v, g) => (
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          onClick={() =>
+                            setRevokeReq({
+                              kind: "role",
+                              params: { role: g.role, granteeKind: "USER", granteeName: name },
+                              summary: `Revoke role ${g.role} from user ${name}?`,
+                            })
+                          }
+                        >
+                          Revoke
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              )}
+            </>
+          )}
 
           <div style={SECTION_HEAD}>Security</div>
           <table style={tableStyle}><tbody>
@@ -821,6 +970,26 @@ export default function UserPropertiesModal({ name, onClose }: Props) {
           }
           onApplied={load}
           onClose={() => setKeyModal(null)}
+        />
+      )}
+
+      {grantRoleOpen && (
+        <GrantRoleModal
+          initialRole={grantRoleOpen.initialRole}
+          initialGranteeKind="USER"
+          lockGranteeKind
+          initialGranteeName={name}
+          lockGrantee
+          onClose={() => setGrantRoleOpen(null)}
+          onSuccess={reloadRoleGrants}
+        />
+      )}
+
+      {revokeReq && (
+        <RevokeGrantModal
+          request={revokeReq}
+          onClose={() => setRevokeReq(null)}
+          onSuccess={reloadRoleGrants}
         />
       )}
     </Modal>

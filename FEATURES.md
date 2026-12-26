@@ -924,7 +924,17 @@ Manage Snowflake **Network Policies** from a collapsible, lazy-loaded section in
 ### Warehouse & Role Management
 
 - **Create & Drop Warehouses** — right-click the **Warehouses** group in Administration to open **Create Warehouse…** (supports standard, Snowpark-Optimized, and `CREATE INTERACTIVE WAREHOUSE`, multi-cluster scaling, live resource monitor picker, query acceleration, timeouts, and live SQL preview), or right-click any warehouse to **Drop**
-- **Create, Edit & Drop Roles** — right-click the **Roles** group to open **Create Role…**, right-click any role to **Properties** (inline rename, editable comment, and object tags via `ALTER ROLE`), or **Drop**
+- **Create, Edit & Drop Roles** — right-click the **Roles** group to open **Create Role…**, right-click any role to **Properties** (inline rename, editable comment, object tags via `ALTER ROLE`, plus **Hierarchy** and **Privileges** tabs), or **Drop**
+
+### Access Management (Grants & Privileges)
+
+Explicit, first-class access control actions with live backend-generated SQL preview for every grant and revoke (never issuing hidden or implicit `GRANT` statements as a side effect of another action):
+
+- **User roles** — **Roles** section in `UserPropertiesModal` (`SHOW GRANTS TO USER`) to inspect, grant (`GRANT ROLE … TO USER …`), and revoke (`REVOKE ROLE … FROM USER …`) roles, plus a **Grant Role…** context-menu action in `UserManagementPanel` and a non-blocking warning/link when a user's `DEFAULT_ROLE` is not currently granted
+- **Create User default-role hint** — selecting a `Default role` in `CreateUserModal` displays a non-blocking note explaining that `DEFAULT_ROLE` is a login preference only and `CREATE USER` does not grant the role, with a quick link to open the explicit **Grant Role** dialog (and a post-create banner offering one-click prefilled **Grant role now…**)
+- **Role hierarchy** — **Hierarchy** tab in `RolePropertiesModal` (also reachable via **Grants & Hierarchy…** on any role) lists users and parent roles holding the role (`SHOW GRANTS OF ROLE`) alongside child roles granted to it (`SHOW GRANTS TO ROLE`), with explicit **Grant to User / Role…**, **Grant Child Role…**, and **Revoke** actions
+- **Object, account & future privileges** — **Privileges** tab in `RolePropertiesModal` (`SHOW GRANTS TO ROLE` + `SHOW FUTURE GRANTS TO ROLE`), **Account Grants & Privileges** button in the Administration header (`SHOW GRANTS ON ACCOUNT`), **Grants…** in `WarehousePropertiesModal`, and **Grants & Privileges…** context-menu actions across databases, schemas, warehouses, and schema objects in the Object Browser (`SHOW GRANTS ON <object>` + `SHOW FUTURE GRANTS IN DATABASE|SCHEMA`). Supports multi-select privileges from the documented Snowflake catalog (plus `ALL PRIVILEGES` or custom privilege entry), `WITH GRANT OPTION`, `REVOKE GRANT OPTION FOR`, `CASCADE`/`RESTRICT` revoke handling, and future grants at database and schema scope
+- **Verbatim error surfacing** — actions are never pre-disabled by unreliable privilege probes; Snowflake permission errors (such as missing `MANAGE GRANTS` or ownership) surface verbatim inside the grant/revoke modal
 
 ### Failover Groups
 
