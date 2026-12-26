@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Modal, Spin, Button, Input, Tag, Popconfirm, message,
 } from "antd";
@@ -84,6 +84,14 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
   const [search,     setSearch]     = useState("");
   const [showParams, setShowParams] = useState(false);
   const [showGrants, setShowGrants] = useState(false);
+  const grantsTarget = useMemo(() => ({
+    objectType: "WAREHOUSE",
+    database: "",
+    schema: "",
+    name,
+    args: "",
+    rawName: "",
+  }), [name]);
 
   // Rename state
   const [renaming,     setRenaming]     = useState(false);
@@ -495,14 +503,7 @@ export default function WarehousePropertiesModal({ name: initialName, onClose, o
     )}
     {showGrants && (
       <ObjectGrantsModal
-        target={{
-          objectType: "WAREHOUSE",
-          database: "",
-          schema: "",
-          name,
-          args: "",
-          rawName: "",
-        }}
+        target={grantsTarget}
         onClose={() => setShowGrants(false)}
       />
     )}

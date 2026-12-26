@@ -13,6 +13,7 @@ import {
 import type * as grants from "../../../bindings/thaw/internal/grants/models";
 import SqlPreview from "../shared/SqlPreview";
 import { useSqlPreview } from "../shared/createModalHooks";
+import { isDatabaseRoleUsageParams } from "./grantUtils";
 
 const { Text } = Typography;
 
@@ -48,14 +49,23 @@ export default function RevokeGrantModal({ request, onClose, onSuccess }: Props)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isDbRoleMembership = request.kind === "privilege" && isDatabaseRoleUsageParams(request.params);
+
   const effectivePrivParams: grants.PrivilegeGrantParams | null = useMemo(() => {
     if (request.kind !== "privilege") return null;
+    if (isDbRoleMembership) {
+      return {
+        ...request.params,
+        grantOptionOnly: false,
+        cascadeMode: "",
+      };
+    }
     return {
       ...request.params,
       grantOptionOnly,
       cascadeMode: request.params.isFuture ? "" : cascadeMode,
     };
-  }, [request, grantOptionOnly, cascadeMode]);
+  }, [request, isDbRoleMembership, grantOptionOnly, cascadeMode]);
 
   const previewSql = useSqlPreview(
     () => {
@@ -133,7 +143,7 @@ export default function RevokeGrantModal({ request, onClose, onSuccess }: Props)
         {request.summary}
       </Text>
 
-      {request.kind === "privilege" && (
+      {request.kind === "privilege" && !isDbRoleMembership && (
         <Form layout="vertical" size="small" style={{ marginBottom: 8 }}>
           {request.hasGrantOption && (
             <Form.Item style={{ marginBottom: 8 }}>

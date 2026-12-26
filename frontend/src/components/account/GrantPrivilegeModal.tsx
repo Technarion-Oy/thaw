@@ -136,14 +136,19 @@ export default function GrantPrivilegeModal({
     }
   }, [mode, futureScope, futureObjectType, futureTypeOptions]);
 
+  const isDatabaseRoleTarget = mode === "object" && activeSpec?.scope === "DATABASE_ROLE";
+
   const privilegeOptions = useMemo(() => {
     const list = activeSpec?.privileges ?? [];
+    if (isDatabaseRoleTarget) {
+      return list.map((p) => ({ value: p, label: p }));
+    }
     const opts = [{ value: "ALL PRIVILEGES", label: "ALL PRIVILEGES" }];
     for (const p of list) {
       opts.push({ value: p, label: p });
     }
     return opts;
-  }, [activeSpec]);
+  }, [activeSpec, isDatabaseRoleTarget]);
 
   const params: grants.PrivilegeGrantParams = useMemo(() => {
     const target: grants.ObjectTarget = lockTarget && initialTarget
@@ -162,7 +167,7 @@ export default function GrantPrivilegeModal({
       target,
       granteeKind,
       granteeName: granteeName.trim(),
-      withGrantOption,
+      withGrantOption: isDatabaseRoleTarget ? false : withGrantOption,
       grantOptionOnly: false,
       cascadeMode: "",
       isFuture: mode === "future",
@@ -172,7 +177,7 @@ export default function GrantPrivilegeModal({
   }, [
     privileges, lockTarget, initialTarget, objectType, database, schema,
     objectName, objectArgs, granteeKind, granteeName, withGrantOption,
-    mode, futureScope, futureObjectType,
+    isDatabaseRoleTarget, mode, futureScope, futureObjectType,
   ]);
 
   const previewSql = useSqlPreview(
@@ -257,7 +262,7 @@ export default function GrantPrivilegeModal({
                 value={objectType}
                 onChange={(v) => {
                   setObjectType(v);
-                  setPrivileges([]);
+                  setPrivileges(v === "DATABASE ROLE" ? ["USAGE"] : []);
                   setObjectName("");
                   setObjectArgs("");
                 }}
@@ -266,7 +271,7 @@ export default function GrantPrivilegeModal({
               />
             </Form.Item>
 
-            {(scope === "DATABASE" || scope === "SCHEMA" || scope === "SCHEMA_OBJECT") && (
+            {(scope === "DATABASE" || scope === "SCHEMA" || scope === "SCHEMA_OBJECT" || scope === "DATABASE_ROLE") && (
               <div style={{ display: "grid", gridTemplateColumns: scope === "DATABASE" ? "1fr" : "1fr 1fr", gap: "0 12px" }}>
                 <Form.Item label="Database" required>
                   <Select
@@ -290,6 +295,15 @@ export default function GrantPrivilegeModal({
                       placeholder={database ? "Select schema…" : "Select database first"}
                       options={schemas.map((s) => ({ value: s, label: s }))}
                       style={{ width: "100%" }}
+                    />
+                  </Form.Item>
+                )}
+                {scope === "DATABASE_ROLE" && (
+                  <Form.Item label="Database role name" required>
+                    <Input
+                      value={objectName}
+                      onChange={(e) => setObjectName(e.target.value)}
+                      placeholder="Enter database role name…"
                     />
                   </Form.Item>
                 )}
@@ -462,19 +476,21 @@ export default function GrantPrivilegeModal({
           </div>
         )}
 
-        <Form.Item style={{ marginBottom: 10 }}>
-          <Space direction="vertical" size={2}>
-            <Checkbox
-              checked={withGrantOption}
-              onChange={(e) => setWithGrantOption(e.target.checked)}
-            >
-              <code>WITH GRANT OPTION</code>
-            </Checkbox>
-            <Text type="secondary" style={{ fontSize: 11, paddingLeft: 24 }}>
-              Allows the grantee role to grant these privileges to other roles.
-            </Text>
-          </Space>
-        </Form.Item>
+        {!isDatabaseRoleTarget && (
+          <Form.Item style={{ marginBottom: 10 }}>
+            <Space direction="vertical" size={2}>
+              <Checkbox
+                checked={withGrantOption}
+                onChange={(e) => setWithGrantOption(e.target.checked)}
+              >
+                <code>WITH GRANT OPTION</code>
+              </Checkbox>
+              <Text type="secondary" style={{ fontSize: 11, paddingLeft: 24 }}>
+                Allows the grantee role to grant these privileges to other roles.
+              </Text>
+            </Space>
+          </Form.Item>
+        )}
 
         <SqlPreview sql={previewSql} placeholder="-- Select privileges and target details" />
       </Form>

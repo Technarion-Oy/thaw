@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"thaw/internal/snowflake"
+	"thaw/internal/sqltok"
 )
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -93,6 +94,7 @@ const (
 	ScopeAccountObject = "ACCOUNT_OBJECT"
 	ScopeDatabase      = "DATABASE"
 	ScopeSchema        = "SCHEMA"
+	ScopeDatabaseRole  = "DATABASE_ROLE"
 	ScopeSchemaObject  = "SCHEMA_OBJECT"
 )
 
@@ -160,6 +162,7 @@ var objectSpecs = []ObjectTypeSpec{
 	{ObjectType: "WAREHOUSE", Plural: "WAREHOUSES", Scope: ScopeAccountObject, Privileges: []string{"APPLYBUDGET", "MODIFY", "MONITOR", "OPERATE", "USAGE"}},
 	{ObjectType: "USER", Plural: "USERS", Scope: ScopeAccountObject, Privileges: []string{"MONITOR"}},
 	{ObjectType: "ROLE", Plural: "ROLES", Scope: ScopeAccountObject, Privileges: []string{"USAGE"}},
+	{ObjectType: "DATABASE ROLE", Plural: "DATABASE ROLES", Scope: ScopeDatabaseRole, Privileges: []string{"USAGE"}},
 	{ObjectType: "COMPUTE POOL", Plural: "COMPUTE POOLS", Scope: ScopeAccountObject, Privileges: []string{"APPLYBUDGET", "MODIFY", "MONITOR", "OPERATE", "USAGE"}},
 	{ObjectType: "RESOURCE MONITOR", Plural: "RESOURCE MONITORS", Scope: ScopeAccountObject, Privileges: []string{"MODIFY", "MONITOR"}},
 	{ObjectType: "INTEGRATION", Plural: "INTEGRATIONS", Scope: ScopeAccountObject, Privileges: []string{"USAGE", "USE_ANY_ROLE"}},
@@ -466,6 +469,12 @@ func formatRawObjectRef(spec ObjectTypeSpec, rawName string) (string, error) {
 			return "", fmt.Errorf("invalid schema name %q: expected DATABASE.SCHEMA", rawName)
 		}
 		return snowflake.Qualify(parts[0].Text, parts[1].Text), nil
+	case ScopeDatabaseRole:
+		parts, err := snowflake.SplitQualifiedName(raw, 2)
+		if err != nil || len(parts) != 2 {
+			return "", fmt.Errorf("invalid database role name %q: expected DATABASE.ROLE", rawName)
+		}
+		return snowflake.Qualify(parts[0].Text, parts[1].Text), nil
 	case ScopeSchemaObject:
 		if spec.HasArgs {
 			return formatRawCallableRef(raw)
@@ -530,9 +539,11 @@ func formatRawCallableRef(raw string) (string, error) {
 	argsPart := raw[openIdx+1 : closeIdx]
 
 	// Handle Snowflake's quoted-leaf pattern `DB.SCHEMA."FN(NUMBER):NUMBER"`:
-	// namePart ends with an unterminated opening quote like `DB.SCHEMA."FN`.
+	// namePart ends with an unterminated opening quote like `DB.SCHEMA."FN`,
+	// and any embedded quotes inside argsPart are doubled (`""x""`).
 	if strings.Count(namePart, `"`)%2 == 1 {
 		namePart += `"`
+		argsPart = strings.ReplaceAll(argsPart, `""`, `"`)
 	}
 
 	parts, err := snowflake.SplitQualifiedName(namePart, 3)
@@ -543,11 +554,167 @@ func formatRawCallableRef(raw string) (string, error) {
 	for i, p := range parts {
 		segs[i] = p.Text
 	}
-	validArgs, err := validateArgs(argsPart)
+	validArgs, err := validateArgs(stripCallableArgNames(argsPart))
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s(%s)", snowflake.Qualify(segs...), validArgs), nil
+}
+
+// stripCallableArgNames converts a Snowflake SHOW GRANTS callable argument list
+// (which in recent Snowflake versions includes parameter names and optional
+// DEFAULT values, e.g. `X NUMBER, Y VARCHAR(100) DEFAULT 'a'` or
+// `ARG1 TABLE(COL1 NUMBER, COL2 VARCHAR)`) into the types-only signature that
+// GRANT/REVOKE ON FUNCTION/PROCEDURE expects (`NUMBER, VARCHAR(100)`,
+// `TABLE(NUMBER, VARCHAR)`). Types-only input (`VARCHAR, NUMBER`,
+// `DOUBLE PRECISION`) passes through unchanged.
+func stripCallableArgNames(rawArgs string) string {
+	trimmed := strings.TrimSpace(rawArgs)
+	if trimmed == "" {
+		return ""
+	}
+	params := splitTopLevelCommas(trimmed)
+	out := make([]string, 0, len(params))
+	for _, p := range params {
+		if t := stripSingleParamName(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+func splitTopLevelCommas(s string) []string {
+	var parts []string
+	depth := 0
+	inSingle := false
+	inDouble := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case inSingle:
+			if c == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+		case inDouble:
+			if c == '"' {
+				if i+1 < len(s) && s[i+1] == '"' {
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+		default:
+			switch c {
+			case '\'':
+				inSingle = true
+			case '"':
+				inDouble = true
+			case '(':
+				depth++
+			case ')':
+				if depth > 0 {
+					depth--
+				}
+			case ',':
+				if depth == 0 {
+					parts = append(parts, strings.TrimSpace(s[start:i]))
+					start = i + 1
+				}
+			}
+		}
+	}
+	if tail := strings.TrimSpace(s[start:]); tail != "" {
+		parts = append(parts, tail)
+	}
+	return parts
+}
+
+func stripSingleParamName(param string) string {
+	src := strings.TrimSpace(param)
+	if src == "" {
+		return ""
+	}
+	toks := sqltok.SignificantTokens(src)
+	if len(toks) == 0 {
+		return src
+	}
+
+	// Trim any trailing DEFAULT <expr> clause at paren depth 0.
+	depth := 0
+	endTok := len(toks)
+	for i, tk := range toks {
+		switch tk.Kind {
+		case sqltok.LParen:
+			depth++
+		case sqltok.RParen:
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth == 0 && tk.Kind.IsIdentLike() && strings.EqualFold(tk.Text(src), "DEFAULT") {
+				endTok = i
+			}
+		}
+		if endTok < len(toks) {
+			break
+		}
+	}
+	toks = toks[:endTok]
+	if len(toks) == 0 {
+		return ""
+	}
+
+	// Determine whether toks[0] is a parameter name rather than a type keyword.
+	// Types-only cases:
+	//   - single token (`NUMBER`)
+	//   - token immediately followed by `(` (`VARCHAR(100)`, `TABLE(...)`)
+	//   - multi-word SQL data type starting at toks[0] (`DOUBLE PRECISION`,
+	//     `CHARACTER VARYING`, `TIMESTAMP WITH TIME ZONE`, ...)
+	startTok := 0
+	if len(toks) >= 2 && toks[1].Kind != sqltok.LParen {
+		if toks[0].Kind == sqltok.QuotedIdent || !startsWithMultiWordType(src, toks) {
+			startTok = 1
+		}
+	}
+
+	typeSlice := strings.TrimSpace(src[toks[startTok].Start:toks[len(toks)-1].End])
+	// Recursively strip column names inside TABLE(COL1 NUMBER, COL2 VARCHAR).
+	if len(toks)-startTok >= 3 &&
+		toks[startTok].Kind.IsIdentLike() &&
+		strings.EqualFold(toks[startTok].Text(src), "TABLE") &&
+		toks[startTok+1].Kind == sqltok.LParen &&
+		toks[len(toks)-1].Kind == sqltok.RParen {
+		inner := src[toks[startTok+1].End:toks[len(toks)-1].Start]
+		return fmt.Sprintf("TABLE(%s)", stripCallableArgNames(inner))
+	}
+	return typeSlice
+}
+
+func startsWithMultiWordType(src string, toks []sqltok.Token) bool {
+	word := func(i int) string {
+		if i >= len(toks) || toks[i].Kind == sqltok.QuotedIdent || !toks[i].Kind.IsIdentLike() {
+			return ""
+		}
+		return strings.ToUpper(toks[i].Text(src))
+	}
+	w0, w1 := word(0), word(1)
+	switch w0 {
+	case "DOUBLE":
+		return w1 == "PRECISION"
+	case "CHARACTER", "CHAR", "NCHAR":
+		return w1 == "VARYING"
+	case "NATIONAL":
+		return w1 == "CHAR" || w1 == "CHARACTER"
+	case "TIME", "TIMESTAMP":
+		return (w1 == "WITH" || w1 == "WITHOUT") && (word(2) == "TIME" || word(2) == "LOCAL")
+	default:
+		return false
+	}
 }
 
 func buildObjectOnClause(target ObjectTarget) (string, error) {
@@ -598,6 +765,13 @@ func buildObjectOnClause(target ObjectTarget) (string, error) {
 			return "ON SCHEMA " + ref, nil
 		}
 		return "", fmt.Errorf("database and schema names are required")
+
+	case ScopeDatabaseRole:
+		ref, err := formatDatabaseRoleRef(target)
+		if err != nil {
+			return "", err
+		}
+		return "ON DATABASE ROLE " + ref, nil
 
 	case ScopeAccountObject:
 		if name == "" && raw != "" {
@@ -697,39 +871,58 @@ func formatPrivilegeGrantee(kind, name string) (string, error) {
 	}
 }
 
-func buildPrivilegeList(privs []string, allowOwnership bool) (string, error) {
+func formatDatabaseRoleRef(target ObjectTarget) (string, error) {
+	db := strings.TrimSpace(target.Database)
+	name := strings.TrimSpace(target.Name)
+	if name == "" {
+		name = strings.TrimSpace(target.Schema)
+	}
+	if db != "" && name != "" {
+		return snowflake.Qualify(db, name), nil
+	}
+	if raw := strings.TrimSpace(target.RawName); raw != "" {
+		spec, _ := NormalizeObjectType("DATABASE ROLE")
+		return formatRawObjectRef(spec, raw)
+	}
+	return "", fmt.Errorf("database and database role names are required")
+}
+
+func isDatabaseRoleUsage(p PrivilegeGrantParams, privs []string) bool {
+	if p.IsFuture || len(privs) != 1 || privs[0] != "USAGE" {
+		return false
+	}
+	spec, ok := NormalizeObjectType(p.Target.ObjectType)
+	return ok && spec.Scope == ScopeDatabaseRole
+}
+
+func buildPrivilegeList(privs []string, action string) ([]string, error) {
 	if len(privs) == 0 {
-		return "", fmt.Errorf("at least one privilege is required")
+		return nil, fmt.Errorf("at least one privilege is required")
 	}
 	cleaned := make([]string, 0, len(privs))
 	for _, raw := range privs {
 		p, err := normalizePrivilege(raw)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if !allowOwnership && p == "OWNERSHIP" {
-			return "", fmt.Errorf("OWNERSHIP cannot be revoked in Snowflake; transfer ownership with GRANT OWNERSHIP")
+		if p == "OWNERSHIP" {
+			if action == "grant" {
+				return nil, fmt.Errorf("OWNERSHIP is not supported here; transfer ownership with GRANT OWNERSHIP")
+			}
+			return nil, fmt.Errorf("OWNERSHIP cannot be revoked in Snowflake; transfer ownership with GRANT OWNERSHIP")
 		}
 		if !slices.Contains(cleaned, p) {
 			cleaned = append(cleaned, p)
 		}
 	}
-	return strings.Join(cleaned, ", "), nil
+	return cleaned, nil
 }
 
 // BuildGrantPrivilegeSQL builds a GRANT <privileges> ON ... TO <grantee>
-// [WITH GRANT OPTION] statement.
+// [WITH GRANT OPTION] statement (or `GRANT DATABASE ROLE <db>.<role> TO <grantee>`
+// for USAGE on a DATABASE ROLE).
 func BuildGrantPrivilegeSQL(p PrivilegeGrantParams) (string, error) {
-	privList, err := buildPrivilegeList(p.Privileges, false)
-	if err != nil {
-		return "", err
-	}
-	var onClause string
-	if p.IsFuture {
-		onClause, err = buildFutureOnClause(p)
-	} else {
-		onClause, err = buildObjectOnClause(p.Target)
-	}
+	cleaned, err := buildPrivilegeList(p.Privileges, "grant")
 	if err != nil {
 		return "", err
 	}
@@ -737,20 +930,15 @@ func BuildGrantPrivilegeSQL(p PrivilegeGrantParams) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "GRANT %s %s TO %s", privList, onClause, grantee)
-	if p.WithGrantOption {
-		b.WriteString(" WITH GRANT OPTION")
-	}
-	return b.String(), nil
-}
-
-// BuildRevokePrivilegeSQL builds a REVOKE [GRANT OPTION FOR] <privileges> ON ...
-// FROM <grantee> [CASCADE | RESTRICT] statement.
-func BuildRevokePrivilegeSQL(p PrivilegeGrantParams) (string, error) {
-	privList, err := buildPrivilegeList(p.Privileges, false)
-	if err != nil {
-		return "", err
+	if isDatabaseRoleUsage(p, cleaned) {
+		if p.WithGrantOption {
+			return "", fmt.Errorf("WITH GRANT OPTION is not supported for GRANT DATABASE ROLE")
+		}
+		ref, err := formatDatabaseRoleRef(p.Target)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("GRANT DATABASE ROLE %s TO %s", ref, grantee), nil
 	}
 	var onClause string
 	if p.IsFuture {
@@ -758,6 +946,22 @@ func BuildRevokePrivilegeSQL(p PrivilegeGrantParams) (string, error) {
 	} else {
 		onClause, err = buildObjectOnClause(p.Target)
 	}
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "GRANT %s %s TO %s", strings.Join(cleaned, ", "), onClause, grantee)
+	if p.WithGrantOption {
+		b.WriteString(" WITH GRANT OPTION")
+	}
+	return b.String(), nil
+}
+
+// BuildRevokePrivilegeSQL builds a REVOKE [GRANT OPTION FOR] <privileges> ON ...
+// FROM <grantee> [CASCADE | RESTRICT] statement (or `REVOKE DATABASE ROLE
+// <db>.<role> FROM <grantee>` for USAGE on a DATABASE ROLE).
+func BuildRevokePrivilegeSQL(p PrivilegeGrantParams) (string, error) {
+	cleaned, err := buildPrivilegeList(p.Privileges, "revoke")
 	if err != nil {
 		return "", err
 	}
@@ -769,6 +973,28 @@ func BuildRevokePrivilegeSQL(p PrivilegeGrantParams) (string, error) {
 	if cascade != "" && cascade != "CASCADE" && cascade != "RESTRICT" {
 		return "", fmt.Errorf("invalid cascade mode %q: expected CASCADE or RESTRICT", p.CascadeMode)
 	}
+	if isDatabaseRoleUsage(p, cleaned) {
+		if p.GrantOptionOnly {
+			return "", fmt.Errorf("GRANT OPTION FOR is not supported for REVOKE DATABASE ROLE")
+		}
+		if cascade != "" {
+			return "", fmt.Errorf("CASCADE/RESTRICT is not supported for REVOKE DATABASE ROLE")
+		}
+		ref, err := formatDatabaseRoleRef(p.Target)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("REVOKE DATABASE ROLE %s FROM %s", ref, grantee), nil
+	}
+	var onClause string
+	if p.IsFuture {
+		onClause, err = buildFutureOnClause(p)
+	} else {
+		onClause, err = buildObjectOnClause(p.Target)
+	}
+	if err != nil {
+		return "", err
+	}
 	if p.IsFuture && cascade != "" {
 		return "", fmt.Errorf("CASCADE/RESTRICT is not supported for REVOKE ON FUTURE grants")
 	}
@@ -778,7 +1004,7 @@ func BuildRevokePrivilegeSQL(p PrivilegeGrantParams) (string, error) {
 	if p.GrantOptionOnly {
 		b.WriteString("GRANT OPTION FOR ")
 	}
-	fmt.Fprintf(&b, "%s %s FROM %s", privList, onClause, grantee)
+	fmt.Fprintf(&b, "%s %s FROM %s", strings.Join(cleaned, ", "), onClause, grantee)
 	if cascade != "" {
 		b.WriteString(" ")
 		b.WriteString(cascade)

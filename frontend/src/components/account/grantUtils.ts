@@ -46,16 +46,30 @@ export function isRevocablePrivilege(g: grants.PrivilegeGrant): boolean {
 }
 
 /**
- * Reports whether a role name appears in a user's granted roles list
- * (case-insensitive for standard uppercase Snowflake identifiers, exact match
- * otherwise — Snowflake returns canonical stored case in both).
+ * Reports whether a role name is held by a user.
+ *
+ * Snowflake grants the system role `PUBLIC` implicitly to every user and omits
+ * it from `SHOW GRANTS TO USER`, so `PUBLIC` always counts as granted. Other
+ * roles are compared by exact stored case because Snowflake returns canonical
+ * identifier casing in both `SHOW USERS`/`DESCRIBE USER` and `SHOW GRANTS`.
  */
 export function userHasGrantedRole(roleGrants: grants.RoleGrant[], roleName: string): boolean {
   const want = roleName.trim();
-  if (!want) return true;
-  return roleGrants.some(
-    (g) => g.role === want || g.role.toUpperCase() === want.toUpperCase(),
-  );
+  if (!want || want === "PUBLIC") return true;
+  return roleGrants.some((g) => g.role === want);
+}
+
+/**
+ * Reports whether a PrivilegeGrantParams represents a DATABASE ROLE membership
+ * (`USAGE` on `DATABASE ROLE`), which Snowflake expresses as
+ * `GRANT/REVOKE DATABASE ROLE <db>.<role> TO/FROM ...` (without GRANT OPTION or
+ * CASCADE/RESTRICT).
+ */
+export function isDatabaseRoleUsageParams(p: grants.PrivilegeGrantParams): boolean {
+  if (p.isFuture) return false;
+  const kind = p.target.objectType.trim().toUpperCase().replace(/_/g, " ");
+  const privs = p.privileges ?? [];
+  return kind === "DATABASE ROLE" && privs.length === 1 && privs[0].trim().toUpperCase() === "USAGE";
 }
 
 /**

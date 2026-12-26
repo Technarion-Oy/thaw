@@ -21,5 +21,6 @@ Provides the backend logic for viewing, granting, and revoking Snowflake roles a
 ## Gotchas
 
 - `SHOW FUTURE GRANTS` returns `grant_on` and `grant_to` columns instead of `granted_on` and `granted_to`; `ParsePrivilegeGrants` checks both column spellings.
-- `SHOW GRANTS` often returns underscored object types (e.g. `DYNAMIC_TABLE`, `MASKING_POLICY`); `NormalizeObjectType` maps them to Snowflake's space-separated DDL keywords (`DYNAMIC TABLE`, `MASKING POLICY`).
-- `OWNERSHIP` cannot be revoked in Snowflake — `BuildRevokePrivilegeSQL` rejects it with an explanatory error.
+- `SHOW GRANTS` often returns underscored object types (e.g. `DYNAMIC_TABLE`, `MASKING_POLICY`, `DATABASE_ROLE`); `NormalizeObjectType` maps them to Snowflake's space-separated DDL keywords (`DYNAMIC TABLE`, `MASKING POLICY`, `DATABASE ROLE`). `USAGE` on `DATABASE ROLE` emits `GRANT/REVOKE DATABASE ROLE "<db>"."<role>" TO/FROM <grantee>`.
+- Recent Snowflake versions include parameter names and `DEFAULT` values in callable names from `SHOW GRANTS TO ROLE` (e.g. `DB.S."FN(X NUMBER, Y VARCHAR):NUMBER"`); `formatRawCallableRef` strips leading parameter names and defaults so `GRANT/REVOKE ON FUNCTION/PROCEDURE` receives the required types-only signature.
+- `OWNERSHIP` is rejected with action-specific errors in both `BuildGrantPrivilegeSQL` and `BuildRevokePrivilegeSQL` (ownership must be transferred with `GRANT OWNERSHIP`).

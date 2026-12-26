@@ -288,6 +288,56 @@ func TestBuildGrantAndRevokePrivilegeSQL(t *testing.T) {
 			wantGrant:  `GRANT USAGE ON FUNCTION "MY_DB"."PUBLIC"."MY_FN"(VARCHAR, NUMBER) TO ROLE "ANALYST"`,
 			wantRevoke: `REVOKE USAGE ON FUNCTION "MY_DB"."PUBLIC"."MY_FN"(VARCHAR, NUMBER) FROM ROLE "ANALYST"`,
 		},
+		{
+			name: "raw callable name from SHOW GRANTS with named arguments and precision",
+			params: PrivilegeGrantParams{
+				Privileges:  []string{"USAGE"},
+				Target:      ObjectTarget{ObjectType: "FUNCTION", RawName: `DB.S."FN(X NUMBER(38, 0), Y VARCHAR(100)):NUMBER(38,0)"`},
+				GranteeName: "ANALYST",
+			},
+			wantGrant:  `GRANT USAGE ON FUNCTION "DB"."S"."FN"(NUMBER(38, 0), VARCHAR(100)) TO ROLE "ANALYST"`,
+			wantRevoke: `REVOKE USAGE ON FUNCTION "DB"."S"."FN"(NUMBER(38, 0), VARCHAR(100)) FROM ROLE "ANALYST"`,
+		},
+		{
+			name: "raw callable name with defaults, quoted arg name, and multi-word types",
+			params: PrivilegeGrantParams{
+				Privileges:  []string{"USAGE"},
+				Target:      ObjectTarget{ObjectType: "PROCEDURE", RawName: `DB.S."SP(""x"" NUMBER DEFAULT 1, Y DOUBLE PRECISION, DOUBLE PRECISION, Z CHARACTER VARYING(50)):VARCHAR"`},
+				GranteeName: "ANALYST",
+			},
+			wantGrant:  `GRANT USAGE ON PROCEDURE "DB"."S"."SP"(NUMBER, DOUBLE PRECISION, DOUBLE PRECISION, CHARACTER VARYING(50)) TO ROLE "ANALYST"`,
+			wantRevoke: `REVOKE USAGE ON PROCEDURE "DB"."S"."SP"(NUMBER, DOUBLE PRECISION, DOUBLE PRECISION, CHARACTER VARYING(50)) FROM ROLE "ANALYST"`,
+		},
+		{
+			name: "raw DMF callable name with named TABLE argument and column names",
+			params: PrivilegeGrantParams{
+				Privileges:  []string{"USAGE"},
+				Target:      ObjectTarget{ObjectType: "DATA_METRIC_FUNCTION", RawName: `DB.S."MY_DMF(ARG_T TABLE(COL1 NUMBER, COL2 VARCHAR)):NUMBER"`},
+				GranteeName: "ANALYST",
+			},
+			wantGrant:  `GRANT USAGE ON DATA METRIC FUNCTION "DB"."S"."MY_DMF"(TABLE(NUMBER, VARCHAR)) TO ROLE "ANALYST"`,
+			wantRevoke: `REVOKE USAGE ON DATA METRIC FUNCTION "DB"."S"."MY_DMF"(TABLE(NUMBER, VARCHAR)) FROM ROLE "ANALYST"`,
+		},
+		{
+			name: "database role membership from SHOW GRANTS TO ROLE",
+			params: PrivilegeGrantParams{
+				Privileges:  []string{"USAGE"},
+				Target:      ObjectTarget{ObjectType: "DATABASE_ROLE", RawName: `"MY.DB".READER`},
+				GranteeName: "ANALYST",
+			},
+			wantGrant:  `GRANT DATABASE ROLE "MY.DB"."READER" TO ROLE "ANALYST"`,
+			wantRevoke: `REVOKE DATABASE ROLE "MY.DB"."READER" FROM ROLE "ANALYST"`,
+		},
+		{
+			name: "database role membership with structured fields",
+			params: PrivilegeGrantParams{
+				Privileges:  []string{"USAGE"},
+				Target:      ObjectTarget{ObjectType: "DATABASE ROLE", Database: "ANALYTICS", Name: "VIEWER"},
+				GranteeName: "BI_ROLE",
+			},
+			wantGrant:  `GRANT DATABASE ROLE "ANALYTICS"."VIEWER" TO ROLE "BI_ROLE"`,
+			wantRevoke: `REVOKE DATABASE ROLE "ANALYTICS"."VIEWER" FROM ROLE "BI_ROLE"`,
+		},
 	}
 
 	for _, tc := range tests {
@@ -340,6 +390,15 @@ func TestBuildPrivilegeSQLValidationErrors(t *testing.T) {
 			wantSub: "invalid privilege",
 		},
 		{
+			name: "grant ownership returns grant-specific message",
+			fn: func() (string, error) {
+				return BuildGrantPrivilegeSQL(PrivilegeGrantParams{
+					Privileges: []string{"OWNERSHIP"}, Target: ObjectTarget{ObjectType: "WAREHOUSE", Name: "WH"}, GranteeName: "R",
+				})
+			},
+			wantSub: "OWNERSHIP is not supported here",
+		},
+		{
 			name: "revoke ownership rejected",
 			fn: func() (string, error) {
 				return BuildRevokePrivilegeSQL(PrivilegeGrantParams{
@@ -347,6 +406,30 @@ func TestBuildPrivilegeSQLValidationErrors(t *testing.T) {
 				})
 			},
 			wantSub: "OWNERSHIP cannot be revoked",
+		},
+		{
+			name: "grant database role rejects WITH GRANT OPTION",
+			fn: func() (string, error) {
+				return BuildGrantPrivilegeSQL(PrivilegeGrantParams{
+					Privileges:      []string{"USAGE"},
+					Target:          ObjectTarget{ObjectType: "DATABASE ROLE", Database: "DB", Name: "R1"},
+					GranteeName:     "ANALYST",
+					WithGrantOption: true,
+				})
+			},
+			wantSub: "WITH GRANT OPTION is not supported for GRANT DATABASE ROLE",
+		},
+		{
+			name: "revoke database role rejects CASCADE",
+			fn: func() (string, error) {
+				return BuildRevokePrivilegeSQL(PrivilegeGrantParams{
+					Privileges:  []string{"USAGE"},
+					Target:      ObjectTarget{ObjectType: "DATABASE ROLE", Database: "DB", Name: "R1"},
+					GranteeName: "ANALYST",
+					CascadeMode: "CASCADE",
+				})
+			},
+			wantSub: "CASCADE/RESTRICT is not supported for REVOKE DATABASE ROLE",
 		},
 		{
 			name: "future schemas in schema rejected",

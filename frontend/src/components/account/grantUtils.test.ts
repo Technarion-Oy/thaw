@@ -8,6 +8,7 @@ import {
   formatGrantTime,
   formatObjectTargetLabel,
   isChildRoleMembership,
+  isDatabaseRoleUsageParams,
   isRevocablePrivilege,
   partitionRoleGrantsToRole,
   userHasGrantedRole,
@@ -51,16 +52,36 @@ describe("grantUtils", () => {
     expect(isRevocablePrivilege(makeGrant({ privilege: "SELECT" }))).toBe(true);
   });
 
-  it("checks whether a user holds a granted default role", () => {
+  it("checks whether a user holds a granted default role (including implicit PUBLIC and exact case)", () => {
     const granted: grants.RoleGrant[] = [
       { createdOn: "", role: "ANALYST", grantedTo: "USER", granteeName: "JANE", grantedBy: "SECURITYADMIN" },
       { createdOn: "", role: "MyMixedRole", grantedTo: "USER", granteeName: "JANE", grantedBy: "SECURITYADMIN" },
     ];
+    expect(userHasGrantedRole([], "PUBLIC")).toBe(true);
     expect(userHasGrantedRole(granted, "")).toBe(true);
+    expect(userHasGrantedRole(granted, "PUBLIC")).toBe(true);
+    expect(userHasGrantedRole(granted, "public")).toBe(false);
     expect(userHasGrantedRole(granted, "ANALYST")).toBe(true);
-    expect(userHasGrantedRole(granted, "analyst")).toBe(true);
+    expect(userHasGrantedRole(granted, "analyst")).toBe(false);
     expect(userHasGrantedRole(granted, "MyMixedRole")).toBe(true);
     expect(userHasGrantedRole(granted, "SYSADMIN")).toBe(false);
+  });
+
+  it("detects DATABASE ROLE membership revoke params", () => {
+    const dbRoleRow = makeGrant({
+      privilege: "USAGE",
+      grantedOn: "DATABASE ROLE",
+      objectName: "MY_DB.READER",
+      granteeName: "ANALYST",
+    });
+    const params = buildRevokeParamsFromGrant(dbRoleRow, {
+      granteeFallbackKind: "ROLE",
+      granteeFallbackName: "ANALYST",
+    });
+    expect(isDatabaseRoleUsageParams(params)).toBe(true);
+
+    const tableParams = buildRevokeParamsFromGrant(makeGrant());
+    expect(isDatabaseRoleUsageParams(tableParams)).toBe(false);
   });
 
   it("builds revoke params for regular object grants using explicitTarget or rawName", () => {

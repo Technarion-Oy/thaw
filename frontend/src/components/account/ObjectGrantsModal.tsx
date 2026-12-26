@@ -39,7 +39,27 @@ interface Props {
  * second tab for `SHOW FUTURE GRANTS IN DATABASE|SCHEMA`. Supports explicit
  * Grant Privilege and Revoke actions, each with live SQL preview.
  */
-export default function ObjectGrantsModal({ target, onClose }: Props) {
+export default function ObjectGrantsModal({ target: rawTarget, onClose }: Props) {
+  // Stabilize by primitive fields so an inline `target={{ ... }}` prop in a
+  // parent component never triggers redundant SHOW GRANTS reloads on re-render.
+  const target = useMemo<grants.ObjectTarget>(
+    () => ({
+      objectType: rawTarget.objectType,
+      database: rawTarget.database,
+      schema: rawTarget.schema,
+      name: rawTarget.name,
+      args: rawTarget.args,
+      rawName: rawTarget.rawName,
+    }),
+    [
+      rawTarget.objectType,
+      rawTarget.database,
+      rawTarget.schema,
+      rawTarget.name,
+      rawTarget.args,
+      rawTarget.rawName,
+    ],
+  );
   const kindUpper = target.objectType.toUpperCase();
   const hasFutureTab = kindUpper === "DATABASE" || kindUpper === "SCHEMA";
 
