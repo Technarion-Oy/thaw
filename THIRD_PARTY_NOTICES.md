@@ -9262,7 +9262,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 |---------|---------|---------|
 | `@ant-design/colors` | 8.0.1 | MIT |
 | `@ant-design/cssinjs` | 2.1.2 | MIT |
-| `@ant-design/cssinjs-utils` | 2.1.2 | MIT |
+| `@ant-design/cssinjs-utils` | 2.1.3 | MIT |
 | `@ant-design/fast-color` | 3.0.1 | MIT |
 | `@ant-design/icons` | 6.3.4 | MIT |
 | `@ant-design/icons-svg` | 4.6.0 | MIT |
@@ -9283,18 +9283,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | `@rc-component/color-picker` | 3.1.1 | MIT |
 | `@rc-component/context` | 2.0.2 | MIT |
 | `@rc-component/dialog` | 1.10.0 | MIT |
-| `@rc-component/drawer` | 1.4.2 | MIT |
-| `@rc-component/dropdown` | 2.0.1 | MIT |
+| `@rc-component/drawer` | 1.4.4 | MIT |
+| `@rc-component/dropdown` | 2.0.2 | MIT |
 | `@rc-component/form` | 1.8.6 | MIT |
-| `@rc-component/image` | 1.10.0 | MIT |
-| `@rc-component/input` | 1.4.1 | MIT |
-| `@rc-component/input-number` | 1.8.0 | MIT |
-| `@rc-component/listy` | 1.4.0 | MIT |
+| `@rc-component/image` | 1.10.1 | MIT |
+| `@rc-component/input` | 1.4.2 | MIT |
+| `@rc-component/input-number` | 1.8.1 | MIT |
+| `@rc-component/listy` | 1.5.0 | MIT |
 | `@rc-component/mentions` | 1.14.1 | MIT |
-| `@rc-component/menu` | 1.6.2 | MIT |
+| `@rc-component/menu` | 1.6.3 | MIT |
 | `@rc-component/mini-decimal` | 1.1.4 | MIT |
 | `@rc-component/motion` | 1.4.0 | MIT |
-| `@rc-component/mutate-observer` | 2.0.1 | MIT |
+| `@rc-component/mutate-observer` | 2.0.2 | MIT |
 | `@rc-component/notification` | 2.1.1 | MIT |
 | `@rc-component/overflow` | 1.0.1 | MIT |
 | `@rc-component/pagination` | 1.7.0 | MIT |
@@ -9302,17 +9302,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | `@rc-component/portal` | 2.2.1 | MIT |
 | `@rc-component/progress` | 1.1.0 | MIT |
 | `@rc-component/qrcode` | 2.0.0 | MIT |
-| `@rc-component/rate` | 1.0.1 | MIT |
+| `@rc-component/rate` | 1.0.2 | MIT |
 | `@rc-component/resize-observer` | 1.1.2 | MIT |
 | `@rc-component/segmented` | 1.4.0 | MIT |
-| `@rc-component/select` | 1.12.0 | MIT |
-| `@rc-component/slider` | 1.2.1 | MIT |
-| `@rc-component/steps` | 1.2.3 | MIT |
-| `@rc-component/switch` | 1.0.3 | MIT |
-| `@rc-component/table` | 1.12.0 | MIT |
+| `@rc-component/select` | 1.12.1 | MIT |
+| `@rc-component/slider` | 1.2.2 | MIT |
+| `@rc-component/steps` | 1.2.5 | MIT |
+| `@rc-component/switch` | 1.0.4 | MIT |
+| `@rc-component/table` | 1.12.1 | MIT |
 | `@rc-component/tabs` | 2.0.0 | MIT |
-| `@rc-component/tooltip` | 1.5.2 | MIT |
-| `@rc-component/tour` | 2.4.0 | MIT |
+| `@rc-component/tooltip` | 1.5.3 | MIT |
+| `@rc-component/tour` | 2.4.1 | MIT |
 | `@rc-component/tree` | 1.5.3 | MIT |
 | `@rc-component/tree-select` | 1.19.0 | MIT |
 | `@rc-component/trigger` | 3.10.1 | MIT |
@@ -9353,7 +9353,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | `@xyflow/react` | 13.0.2 | MIT |
 | `@xyflow/system` | 1.0.0 | MIT |
 | `adler-32` | 1.3.1 | Apache-2.0 |
-| `antd` | 6.7.1 | MIT |
+| `antd` | 6.7.5 | MIT |
 | `argparse` | 2.0.1 | Python-2.0 |
 | `big-integer` | 1.6.52 | Unlicense |
 | `cfb` | 1.2.2 | Apache-2.0 |
@@ -9489,7 +9489,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### @ant-design/cssinjs-utils
 
-- **Version:** 2.1.2
+- **Version:** 2.1.3
 - **License:** MIT
 
 ```
@@ -10012,7 +10012,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### @rc-component/drawer
 
-- **Version:** 1.4.2
+- **Version:** 1.4.4
 - **License:** MIT
 
 ```
@@ -10042,7 +10042,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @rc-component/dropdown
 
-- **Version:** 2.0.1
+- **Version:** 2.0.2
 - **License:** MIT
 
 ```
@@ -10099,7 +10099,7 @@ SOFTWARE.
 
 ### @rc-component/image
 
-- **Version:** 1.10.0
+- **Version:** 1.10.1
 - **License:** MIT
 
 ```
@@ -10128,7 +10128,7 @@ SOFTWARE.
 
 ### @rc-component/input
 
-- **Version:** 1.4.1
+- **Version:** 1.4.2
 - **License:** MIT
 
 ```
@@ -10157,7 +10157,7 @@ SOFTWARE.
 
 ### @rc-component/input-number
 
-- **Version:** 1.8.0
+- **Version:** 1.8.1
 - **License:** MIT
 
 ```
@@ -10186,7 +10186,7 @@ SOFTWARE.
 
 ### @rc-component/listy
 
-- **Version:** 1.4.0
+- **Version:** 1.5.0
 - **License:** MIT
 
 ```
@@ -10243,7 +10243,7 @@ SOFTWARE.
 
 ### @rc-component/menu
 
-- **Version:** 1.6.2
+- **Version:** 1.6.3
 - **License:** MIT
 
 ```
@@ -10330,7 +10330,7 @@ SOFTWARE.
 
 ### @rc-component/mutate-observer
 
-- **Version:** 2.0.1
+- **Version:** 2.0.2
 - **License:** MIT
 
 ```
@@ -10549,19 +10549,31 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @rc-component/rate
 
-- **Version:** 1.0.1
+- **Version:** 1.0.2
 - **License:** MIT
 
 ```
-The MIT License (MIT)
+MIT License
 
-Copyright (c) 2014-present yiminghe
+Copyright (c) 2019-present react-component
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### @rc-component/resize-observer
@@ -10612,7 +10624,7 @@ SOFTWARE.
 
 ### @rc-component/select
 
-- **Version:** 1.12.0
+- **Version:** 1.12.1
 - **License:** MIT
 
 ```
@@ -10641,7 +10653,7 @@ SOFTWARE.
 
 ### @rc-component/slider
 
-- **Version:** 1.2.1
+- **Version:** 1.2.2
 - **License:** MIT
 
 ```
@@ -10669,7 +10681,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @rc-component/steps
 
-- **Version:** 1.2.3
+- **Version:** 1.2.5
 - **License:** MIT
 
 ```
@@ -10698,24 +10710,36 @@ SOFTWARE.
 
 ### @rc-component/switch
 
-- **Version:** 1.0.3
+- **Version:** 1.0.4
 - **License:** MIT
 
 ```
-The MIT License (MIT)
+MIT License
 
-Copyright (c) 2014-present yiminghe
+Copyright (c) 2019-present react-component
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### @rc-component/table
 
-- **Version:** 1.12.0
+- **Version:** 1.12.1
 - **License:** MIT
 
 ```
@@ -10773,7 +10797,7 @@ SOFTWARE.
 
 ### @rc-component/tooltip
 
-- **Version:** 1.5.2
+- **Version:** 1.5.3
 - **License:** MIT
 
 ```
@@ -10802,7 +10826,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### @rc-component/tour
 
-- **Version:** 2.4.0
+- **Version:** 2.4.1
 - **License:** MIT
 
 ```
@@ -12125,7 +12149,7 @@ SOFTWARE.
 
 ### antd
 
-- **Version:** 6.7.1
+- **Version:** 6.7.5
 - **License:** MIT
 
 ```
